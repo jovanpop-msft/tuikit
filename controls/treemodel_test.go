@@ -3,6 +3,8 @@ package controls
 import (
 	"slices"
 	"testing"
+
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 type tmNode struct {
@@ -103,6 +105,32 @@ func TestTreeModelExpandShowsPlaceholderThenLoads(t *testing.T) {
 	}
 	if got, want := tr.labels(), []string{"srv", "a", "b"}; !slices.Equal(got, want) {
 		t.Errorf("rows after re-expand = %q, want %q", got, want)
+	}
+}
+
+func TestTreeModelPlaceholderIconText(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		icon rune
+	}{{"override", '🖥'}, {"text only", 0}} {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := newTMTree()
+			tr.m.Placeholder = func(*tmNode) TreeNode {
+				return TreeNode{Label: "loading", Icon: tt.icon, IconText: "🖥\uFE0F"}
+			}
+			root := &tmNode{name: "root"}
+			tr.m.AddRoot(root)
+			tr.m.Expand(root)
+			s := tuikittest.NewScreen(40, 30)
+			tr.view.Draw(s)
+			glyph, _, width := s.Get(7, 2)
+			if glyph != "🖥\uFE0F" || width != 2 || s.RuneAt(9, 2) != ' ' {
+				t.Errorf("placeholder icon = %q/%d; want emoji presentation/2 and one separator", glyph, width)
+			}
+			if x, y, ok := s.Find("loading"); !ok || x != 10 || y != 2 {
+				t.Errorf("placeholder label at (%d,%d), found %v; want (10,2)\n%s", x, y, ok, s.Snapshot())
+			}
+		})
 	}
 }
 

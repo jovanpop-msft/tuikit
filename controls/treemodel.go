@@ -90,11 +90,11 @@ type TreeModel[N TreeModelNode[N]] struct {
 	moving bool
 	from   N
 
-	// Row describes n's row: Label, Icon, Dim and HasKids. The model fills in
+	// Row describes n's row: Label, Icon, IconText, Dim and HasKids. The model fills in
 	// ID, Depth, Expanded, Loaded and Tag (n). Required.
 	Row func(n N, depth int) TreeNode
 	// Placeholder describes the row shown under owner while its children load:
-	// Label and Icon. Nil shows Strings.TreeLoading with no icon.
+	// Label, Icon and IconText. Nil shows Strings.TreeLoading with no icon.
 	Placeholder func(owner N) TreeNode
 	// Load starts fetching n's children, on an expand of a node not Loaded or a
 	// Reload of an expanded one. The host delivers them, on the UI goroutine,
@@ -460,7 +460,7 @@ func (m *TreeModel[N]) flatten(flat []TreeNode, n N, depth int) []TreeNode {
 			ph = m.Placeholder(n)
 		}
 		flat = append(flat, TreeNode{
-			ID: it.placeholderID, Label: ph.Label, Icon: ph.Icon, Dim: ph.Dim,
+			ID: it.placeholderID, Label: ph.Label, Icon: ph.Icon, IconText: ph.IconText, Dim: ph.Dim,
 			Depth: depth + 1, Tag: TreePlaceholder[N]{Owner: n},
 		})
 		return flat

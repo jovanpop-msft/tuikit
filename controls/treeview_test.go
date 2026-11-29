@@ -19,6 +19,85 @@ func newTestTreeView() *TreeView {
 	return tv
 }
 
+func TestTreeViewIconTextLayout(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		icon  rune
+		text  string
+		width int
+	}{
+		{"legacy symbol", '▤', "", 1},
+		{"legacy wide icon", '🏫', "", 2},
+		{"emoji presentation", '🖥', "🖥\uFE0F", 2},
+		{"override", '▤', "🛢\uFE0F", 2},
+		{"text only", 0, "🗝\uFE0F", 2},
+		{"no icon", 0, "", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tv := NewTreeView()
+			tv.SetBounds(0, 0, 40, 6)
+			node := TreeNode{ID: 1, Label: "A", Depth: 1, Icon: c.icon, IconText: c.text}
+			tv.SetNodes([]TreeNode{node})
+			s := tuikittest.NewScreen(40, 6)
+			tv.Draw(s)
+			start := node.Depth*2 + 4
+			gap := 0
+			if c.width > 0 {
+				gap = 1
+				glyph, _, width := s.Get(1+start, 1)
+				want := c.text
+				if want == "" {
+					want = string(c.icon)
+				}
+				if glyph != want || width != c.width {
+					t.Errorf("icon = %q/%d, want %q/%d", glyph, width, want, c.width)
+				}
+				if got := s.RuneAt(1+start+c.width, 1); got != ' ' {
+					t.Errorf("separator = %q, want one space", got)
+				}
+			}
+			x, y, ok := s.Find("A")
+			if !ok || x != 1+start+c.width+gap || y != 1 {
+				t.Fatalf("label at (%d,%d), found %v; wrong icon spacing\n%s", x, y, ok, s.Snapshot())
+			}
+			wantWidth := c.width + gap + 1
+			if node.textWidth() != wantWidth || tv.contentW != start+wantWidth {
+				t.Errorf("text/content width = %d/%d, want %d/%d",
+					node.textWidth(), tv.contentW, wantWidth, start+wantWidth)
+			}
+			if !node.onText(start+wantWidth-1) || node.onText(start+wantWidth) {
+				t.Error("hit-testing does not match the rendered label")
+			}
+		})
+	}
+}
+
+func TestTreeViewRuneIconWidthDoesNotAllocate(t *testing.T) {
+	node := TreeNode{Icon: '▤', Label: "node"}
+	width := 0
+	allocs := testing.AllocsPerRun(1000, func() {
+		width = node.textWidth()
+	})
+	if width != 6 || allocs != 0 {
+		t.Fatalf("legacy icon width = %d with %.0f allocations, want 6 with zero allocations", width, allocs)
+	}
+}
+
+func TestTreeViewIconTextHorizontalScroll(t *testing.T) {
+	tv := NewTreeView()
+	tv.SetBounds(0, 0, 12, 6)
+	tv.SetNodes([]TreeNode{{ID: 1, Label: "A long label", Icon: '🖥', IconText: "🖥\uFE0F"}})
+	tv.scrollX = 5 // first visible column is the trailing half of the icon
+	s := tuikittest.NewScreen(12, 6)
+	tv.Draw(s)
+	if s.RuneAt(1, 1) != ' ' || s.RuneAt(2, 1) != ' ' {
+		t.Fatalf("clipped icon or separator overwrote the first columns\n%s", s.Snapshot())
+	}
+	if x, y, ok := s.Find("A"); !ok || x != 3 || y != 1 {
+		t.Fatalf("scrolled label at (%d,%d), found %v\n%s", x, y, ok, s.Snapshot())
+	}
+}
+
 // newTestTreeViewExpandable returns a tree with one collapsed, expandable
 // node. SetNodes clamps sel to a valid index, so this single node starts out
 // selected — matching the common real-world case a click-drag begins from
