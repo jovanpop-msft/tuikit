@@ -70,6 +70,19 @@ func StyleSelected() tcell.Style {
 	return On(active.TreeSelected, active.SelectedText)
 }
 
+// StyleTreeSelected is an ordinary selected tree row, independent of other
+// controls' selection colours.
+func StyleTreeSelected() tcell.Style {
+	bg, fg := active.TreeSelectedBg, active.TreeSelectedText
+	if bg == tcell.ColorDefault {
+		bg = active.TreeSelected
+	}
+	if fg == tcell.ColorDefault {
+		fg = active.SelectedText
+	}
+	return On(bg, fg)
+}
+
 // StyleTreeCurrent is a tree row marked current (TreeNode.Emphasis) when not
 // selected.
 func StyleTreeCurrent() tcell.Style {
