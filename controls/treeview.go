@@ -408,7 +408,7 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 
 		style := theme.StylePanel()
 		if idx == tv.sel {
-			style = theme.StyleSelected()
+			style = theme.StyleTreeSelected()
 			if node.Emphasis {
 				style = theme.StyleTreeCurrentSelected()
 			}

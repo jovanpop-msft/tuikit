@@ -28,16 +28,21 @@ type Palette struct {
 	SelectedText tcell.Color
 
 	// Tree
+	// TreeSelected is the shared selection ground used by StyleSelected.
 	TreeSelected tcell.Color
 	TreeHover    tcell.Color
+	// TreeSelectedBg and TreeSelectedText are tree-only selection colours:
+	// light text on blue, independent of MC's shared black-on-cyan selection.
+	// Unset colours inherit TreeSelected/SelectedText for existing custom palettes.
+	TreeSelectedBg   tcell.Color
+	TreeSelectedText tcell.Color
 	// TreeCurrentText is a tree row marked current (TreeNode.Emphasis), bold on
 	// PanelBg. Its own role, not TextHighlight: in Default, white beside the
 	// 220-gray rows barely stood out, while Light and the mc themes keep their
 	// TextHighlight.
 	TreeCurrentText tcell.Color
 	// TreeCurrentSelectedBg and TreeCurrentSelectedText are the current row's
-	// selection pair: yellow stays visible in Default, while the mc themes
-	// keep their readable black on cyan.
+	// selection pair: yellow on a blue dark enough to keep it readable.
 	TreeCurrentSelectedBg   tcell.Color
 	TreeCurrentSelectedText tcell.Color
 
@@ -180,8 +185,10 @@ var Default = Palette{
 	TextDisabled:  tcell.NewRGBColor(100, 100, 100),
 	SelectedText:  tcell.NewRGBColor(255, 255, 255),
 
-	TreeSelected: tcell.NewRGBColor(0, 122, 204),
-	TreeHover:    tcell.NewRGBColor(62, 62, 64),
+	TreeSelected:     tcell.NewRGBColor(0, 122, 204),
+	TreeHover:        tcell.NewRGBColor(62, 62, 64),
+	TreeSelectedBg:   tcell.NewRGBColor(0, 122, 204),
+	TreeSelectedText: tcell.NewRGBColor(255, 255, 255),
 	// Bright yellow: the ChartHeading teal did not stand out enough.
 	TreeCurrentText: tcell.NewRGBColor(255, 255, 0),
 	// Yellow needs a slightly darker blue than ordinary white selection text.
@@ -335,10 +342,11 @@ var MCRetro = mcSkin(vgaColors)
 
 // mcSkin follows mc's default skin (/usr/share/mc/skins/default.ini) in the
 // colour set c: light grey on blue panels and editor, black on light grey
-// dialogs, cyan menus, input fields and selection, yellow headers, and the
+// dialogs, cyan menus, input fields and shared selection, yellow headers, and the
 // editor colours of mc's sql.syntax. Text on the cyan grounds that stand for an
 // accent (status bar, focused button, selection) is black, as mc's statusbar,
 // dfocus and selected are; white there falls below 3:1 in VGA colours.
+// Tree rows use separate blue selection pairs for readable white/yellow text.
 func mcSkin(c mcColors) Palette {
 	return Palette{
 		Background:    c.Blue,
@@ -359,9 +367,11 @@ func mcSkin(c mcColors) Palette {
 
 		TreeSelected:            c.Cyan,
 		TreeHover:               c.PanelShade,
+		TreeSelectedBg:          Default.TreeSelectedBg,
+		TreeSelectedText:        Default.TreeSelectedText,
 		TreeCurrentText:         c.White,
-		TreeCurrentSelectedBg:   c.Cyan,
-		TreeCurrentSelectedText: c.Black,
+		TreeCurrentSelectedBg:   Default.TreeCurrentSelectedBg,
+		TreeCurrentSelectedText: Default.TreeCurrentSelectedText,
 
 		MenuSelected:      c.Black,
 		MenuHover:         c.Black,
@@ -461,9 +471,11 @@ var Light = Palette{
 
 	TreeSelected:            tcell.NewRGBColor(0, 122, 204),
 	TreeHover:               tcell.NewRGBColor(220, 230, 244),
+	TreeSelectedBg:          tcell.NewRGBColor(0, 122, 204),
+	TreeSelectedText:        tcell.NewRGBColor(255, 255, 255),
 	TreeCurrentText:         tcell.NewRGBColor(0, 0, 0),
-	TreeCurrentSelectedBg:   tcell.NewRGBColor(0, 122, 204),
-	TreeCurrentSelectedText: tcell.NewRGBColor(0, 0, 0),
+	TreeCurrentSelectedBg:   tcell.NewRGBColor(0, 114, 191),
+	TreeCurrentSelectedText: tcell.NewRGBColor(255, 255, 0),
 
 	MenuSelected:      tcell.NewRGBColor(0, 122, 204),
 	MenuHover:         tcell.NewRGBColor(220, 230, 244),

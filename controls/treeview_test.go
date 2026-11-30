@@ -1308,6 +1308,7 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 		{ID: 1, Label: "first"},
 		{ID: 2, Label: "current", Emphasis: true, Dim: true},
 		{ID: 3, Label: "plain"},
+		{ID: 4, Label: "dimmed", Dim: true},
 	})
 	s := tuikittest.NewScreen(40, 10)
 	styleOf := func(label string) tcell.Style {
@@ -1330,18 +1331,66 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 			if styleOf("plain").HasBold() {
 				t.Fatal("a plain row is bold")
 			}
-			tv.SelectID(2)
-			tv.Draw(s)
-			if st := styleOf("current"); !st.HasBold() || st.GetForeground() != p.TreeCurrentSelectedText || st.GetBackground() != p.TreeCurrentSelectedBg {
-				t.Fatal("a selected Emphasis row lost its current selection style")
-			}
-			tv.SelectID(3)
-			tv.Draw(s)
-			if st := styleOf("plain"); st.HasBold() || st.GetForeground() != p.SelectedText || st.GetBackground() != p.TreeSelected {
-				t.Fatal("an ordinary selection acquired the current-row style")
+			for _, focused := range []bool{false, true} {
+				tv.Focus(focused)
+				tv.SelectID(2)
+				tv.Draw(s)
+				if st := styleOf("current"); !st.HasBold() ||
+					st.GetForeground() != tcell.NewRGBColor(255, 255, 0) ||
+					st.GetBackground() != tcell.NewRGBColor(0, 114, 191) {
+					t.Fatalf("focused=%t: selected current row is not yellow on blue: %v", focused, st)
+				}
+				for _, c := range []struct {
+					id    TreeNodeID
+					label string
+				}{{3, "plain"}, {4, "dimmed"}} {
+					tv.SelectID(c.id)
+					tv.Draw(s)
+					if st := styleOf(c.label); st.HasBold() ||
+						st.GetForeground() != tcell.NewRGBColor(255, 255, 255) ||
+						st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
+						t.Fatalf("%s focused=%t: selected row is not white on blue: %v", c.label, focused, st)
+					}
+				}
+
 			}
 			if st := styleOf("current"); !st.HasBold() || st.GetForeground() != p.TreeCurrentText || st.GetBackground() != p.PanelBg {
 				t.Fatal("deselecting a current row did not restore its normal style")
+			}
+		})
+	}
+}
+
+func TestTreeViewCustomSelectionPalette(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	legacyBg, legacyText := tcell.NewRGBColor(10, 50, 100), tcell.NewRGBColor(240, 240, 240)
+	customBg, customText := tcell.NewRGBColor(90, 20, 110), tcell.NewRGBColor(255, 230, 150)
+	for _, c := range []struct {
+		name             string
+		bg, text         tcell.Color
+		wantBg, wantText tcell.Color
+	}{
+		{"legacy", tcell.ColorDefault, tcell.ColorDefault, legacyBg, legacyText},
+		{"background only", customBg, tcell.ColorDefault, customBg, legacyText},
+		{"foreground only", tcell.ColorDefault, customText, legacyBg, customText},
+		{"tree roles", customBg, customText, customBg, customText},
+		{"explicit black", customBg, tcell.NewRGBColor(0, 0, 0), customBg, tcell.NewRGBColor(0, 0, 0)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := theme.Default
+			p.TreeSelected, p.SelectedText = legacyBg, legacyText
+			p.TreeSelectedBg, p.TreeSelectedText = c.bg, c.text
+			theme.SetPalette(p)
+			tv := newTestTreeView()
+			s := tuikittest.NewScreen(40, 10)
+			tv.Draw(s)
+			x, y, found := s.Find("root")
+			if !found {
+				t.Fatal("selected root was not drawn")
+			}
+			if st := s.StyleAt(x, y); st.GetForeground() != c.wantText || st.GetBackground() != c.wantBg {
+				t.Fatalf("selected row style %v, want foreground=%v background=%v", st, c.wantText, c.wantBg)
 			}
 		})
 	}
