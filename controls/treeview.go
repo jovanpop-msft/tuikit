@@ -20,8 +20,9 @@ type TreeNode struct {
 	ID       TreeNodeID
 	Label    string
 	Icon     rune
-	Dim      bool // draw the row in the muted (disabled) foreground; the selection highlight wins
-	Emphasis bool // mark the row current: current-row styles stay bold and distinct when selected, win over Dim
+	IconText string // overrides Icon when nonempty, allowing grapheme-cluster icons
+	Dim      bool   // draw the row in the muted (disabled) foreground; the selection highlight wins
+	Emphasis bool   // mark the row current: current-row styles stay bold and distinct when selected, win over Dim
 	Depth    int
 	Expanded bool
 	Loaded   bool
@@ -44,10 +45,22 @@ func (n *TreeNode) onText(vcol int) bool {
 // it, so it adds no column of its own.
 func (n *TreeNode) textWidth() int {
 	w := core.DisplayWidth(n.Label)
-	if n.Icon != 0 {
+	if n.IconText != "" {
+		w += core.DisplayWidth(n.IconText) + 1
+	} else if n.Icon != 0 {
 		w += core.RuneWidth(n.Icon) + 1
 	}
 	return w
+}
+
+func (n *TreeNode) iconText() string {
+	if n.IconText != "" {
+		return n.IconText
+	}
+	if n.Icon != 0 {
+		return string(n.Icon)
+	}
+	return ""
 }
 
 // TreeView is a collapsible/expandable tree control. The application populates
@@ -412,8 +425,8 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		var line strings.Builder
 		line.WriteString(strings.Repeat(" ", node.Depth*2))
 		line.WriteString(expander)
-		if node.Icon != 0 {
-			line.WriteRune(node.Icon)
+		if icon := node.iconText(); icon != "" {
+			line.WriteString(icon)
 			line.WriteByte(' ')
 		}
 		line.WriteString(node.Label)
