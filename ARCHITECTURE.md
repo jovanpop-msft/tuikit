@@ -315,6 +315,17 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 
 ## Widgets and grids
 
+- **Connected tree prefixes share `core.AppendTreePrefix`.** It takes only
+  visible-row continuation/marker state and geometry, not models or input.
+  `TreeView.SetConnectedBranches` uses plain three-column branches beneath
+  parent content, without a root prefix. `PrefixColumns` supplies drawing and
+  hit-test geometry; click policy and existing gestures stay unchanged.
+  Republish structural row edits through SetNodes; live state flags may change
+  in place. Cached guides are reused, with stale-depth writes bounded at draw.
+  Use `TreeModel.RebuildWithConnectedBranches` when changing mode and projected
+  rows together; it publishes both before clamping horizontal scroll.
+  Hosts with other row widths can use
+  the same formatter without adopting TreeView's input policy.
 - **Read colours at draw time**, from `theme.Active()` or a `theme.Style*()`
   call — never once at construction: `theme.SetPalette` switches live, and a
   captured style keeps the old theme. Build a style with a `theme.Style*()`

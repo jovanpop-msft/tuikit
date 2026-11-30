@@ -163,14 +163,15 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		// double-click on the glyph only toggles (activating from it too would fire on
 		// the second half of an ordinary expand).
 		doubleClick := tv.clicks.Press(node.ID, ev.When())
-		// Only the "[+]"/"[-]" expander glyph toggles expand/collapse; a click
+		// Only the own prefix toggles expand/collapse; a click
 		// elsewhere on the row reselects it, which lets a node be click-dragged into
 		// the query editor without flipping its expand state (a drag starts on the
 		// label). mx is a screen column while the expander's position is virtual
-		// (depth*2..depth*2+4, see Draw), so it must be translated through tv.scrollX
+		// (see prefixGeometry), so it must be translated through tv.scrollX
 		// or this matches only at scrollX==0.
 		vcol := mx - inner.X + tv.scrollX
-		onExpander := node.HasKids && vcol >= node.Depth*2 && vcol < node.Depth*2+4
+		prefixStart, prefixWidth := tv.prefixGeometry(*node)
+		onExpander := node.HasKids && vcol >= prefixStart && vcol < prefixStart+prefixWidth
 		if tv.sel != idx {
 			tv.sel = idx
 			tv.fireSelect()
@@ -181,7 +182,7 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		}
 		// A double-click on the node's text (icon and label) is Enter: the default
 		// action, else expand/collapse. Blank row space past the label only selects.
-		if doubleClick && node.onText(vcol) {
+		if doubleClick && node.onText(vcol, prefixStart+prefixWidth) {
 			if !tv.activateSelected() {
 				tv.toggleExpand()
 			}

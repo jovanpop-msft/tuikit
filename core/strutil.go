@@ -45,6 +45,27 @@ func DisplayWidthAtMost(s string, n int) int {
 	return width
 }
 
+// ClippedTextWidth measures the complete graphemes DrawTextClipped would draw
+// within n columns, stopping before the first one that does not fit.
+func ClippedTextWidth(s string, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	width := 0
+	g := displaywidth.StringGraphemes(s)
+	for g.Next() {
+		w := g.Width()
+		if w <= 0 {
+			continue
+		}
+		if width+w > n {
+			break
+		}
+		width += w
+	}
+	return width
+}
+
 // Truncate clips s to at most n display columns, appending "…" if clipped.
 // Works on display width, not rune count, so wide CJK characters and multi-rune
 // grapheme clusters are handled correctly.

@@ -65,7 +65,7 @@ func TestTreeViewIconTextLayout(t *testing.T) {
 				t.Errorf("text/content width = %d/%d, want %d/%d",
 					node.textWidth(), tv.contentW, wantWidth, start+wantWidth)
 			}
-			if !node.onText(start+wantWidth-1) || node.onText(start+wantWidth) {
+			if !node.onText(start+wantWidth-1, start) || node.onText(start+wantWidth, start) {
 				t.Error("hit-testing does not match the rendered label")
 			}
 		})

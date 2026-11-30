@@ -1,15 +1,80 @@
 package controls
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestTreeModelModeRebuildPreservesHorizontalTail(t *testing.T) {
+	for _, connected := range []bool{false, true} {
+		t.Run(fmt.Sprint(connected), func(t *testing.T) {
+			tr := newTMTree()
+			tr.view.SetBounds(0, 0, 22, 12)
+			mode := connected
+			tr.m.Row = func(n *tmNode, _ int) TreeNode {
+				row := TreeNode{Label: n.name, HasKids: true}
+				if !mode {
+					row.Icon = 'c'
+				}
+				return row
+			}
+			root := &tmNode{name: "root"}
+			tr.m.AddRoot(root)
+			leaf := root
+			for range 6 {
+				child := &tmNode{name: "child"}
+				leaf.Expanded = true
+				tr.m.SetChildren(leaf, []*tmNode{child})
+				leaf = child
+			}
+			leaf.name = strings.Repeat("x", 39) + "Z"
+			tr.m.RebuildWithConnectedBranches(mode)
+			tr.m.Select(leaf)
+			tr.selects = nil
+			tr.view.scrollX = 38
+			mode = !mode
+			tr.m.RebuildWithConnectedBranches(mode)
+			if tr.view.scrollX != 38 || tr.view.contentW != 58 {
+				t.Fatalf("tail lost during mode rebuild: scroll=%d width=%d",
+					tr.view.scrollX, tr.view.contentW)
+			}
+			if tr.selected(t) != leaf || len(tr.selects) != 0 || len(tr.loads) != 0 {
+				t.Fatal("mode rebuild changed selection or started a load")
+			}
+			s := tuikittest.NewScreen(22, 12)
+			tr.view.Draw(s)
+			if s.RuneAt(20, 7) != 'Z' {
+				t.Fatalf("final label character is not visible\n%s", s.Snapshot())
+			}
+		})
+	}
+}
+
 type tmNode struct {
 	TreeItem[*tmNode]
 	name string
+}
+
+func TestTreeModelModeRebuildAllowsProjectionRedraw(t *testing.T) {
+	tr := newTMTree()
+	root, _ := tr.root()
+	s := tuikittest.NewScreen(40, 30)
+	tr.m.Row = func(n *tmNode, _ int) TreeNode {
+		tr.view.Draw(s)
+		if s.RuneAt(2, 1) != '-' || s.RuneAt(5, 1) != 's' {
+			t.Fatalf("projection callback drew old rows in the new mode\n%s", s.Snapshot())
+		}
+		return TreeNode{Label: n.name, HasKids: true}
+	}
+	tr.m.RebuildWithConnectedBranches(true)
+	tr.view.Draw(s)
+	if s.RuneAt(1, 1) != 's' || s.RuneAt(1, 2) != '├' || tr.selected(t) != root {
+		t.Fatalf("projection redraw left mixed layout or selection\n%s", s.Snapshot())
+	}
 }
 
 // tmTree is a model over tmNodes whose Load only records the request; a test
