@@ -4,7 +4,12 @@ All notable changes to tuikit are documented here, newest first, from
 `v0.1.0` onward. `RELEASE.md` carries the current release only, as a short
 summary of the entry below it.
 
-## Unreleased
+## v0.2.0
+
+A bug-fix and polish release driven by goSSMS's Object Explorer: grapheme
+icons and readable selection colours in `TreeView`, column state that follows
+header text in `DataGrid`, and a sweep of press-versus-drag gesture fixes.
+No breaking change; one behaviour change for `DataGrid` hosts (below).
 
 ### Migrating
 
@@ -18,6 +23,62 @@ summary of the entry below it.
   moves to the nearest surviving column to its left, and a block spanning a
   removed or newly inserted column collapses. A host that guarded a changed
   column set with `SetSource` can drop the guard. Row state is unchanged.
+- `theme.Palette` has five new tree fields (`TreeSelectedBg`,
+  `TreeSelectedText`, `TreeCurrentText`, `TreeCurrentSelectedBg`,
+  `TreeCurrentSelectedText`). A custom palette that leaves them unset keeps
+  its old look: each falls back, field by field, to `TreeSelected` /
+  `SelectedText` and the existing text roles.
+
+### New
+
+- **`TreeNode.IconText`** overrides `Icon` with a grapheme cluster (an emoji
+  with a variation selector). Rows, scrolling and mouse hit bounds use the
+  cluster's real width; loading placeholders keep it. Legacy rune icons keep
+  the allocation-free `RuneWidth` path.
+- **`TreeNode.Emphasis`** marks a row current: bold, and distinct from an
+  ordinary selected row; it wins over `Dim`.
+- **Tree styles:** `theme.StyleTreeSelected`, `StyleTreeCurrent`,
+  `StyleTreeCurrentSelected` and the palette fields above: white on blue for a
+  selected row, yellow on blue for a selected current row, in every built-in
+  theme. `StyleSelected` is unchanged, so menus, lists, grids and editors look
+  as before.
+- **DataGrid:** `SetSourcePreservingViewKeyed` and
+  `SetSourceKeepingSelectionKeyed` take a stable key per column instead of the
+  header text, for hosts whose headers repeat or are renamed.
+- **TreeView.NodeIDAt(x, y)** returns the node under a screen cell.
+- **core.Viewport:** `Visible`, `MaxX`, `MaxY`.
+
+### Fixes
+
+- Scrollbars: a drag starts only on a fresh press on the bar. A row press
+  dragged onto the bar column no longer grabs the thumb and jumps the offset
+  (`HandleScrollbarDrag`/`DragH`, `Viewport.HandleScrollbars`, the dialogs'
+  `TrackPress`, `PanelManager`'s combo bar).
+- Button, checkbox and radio box ignore a click that began elsewhere and was
+  dragged onto them; `Toolbar` claims every `Button1` so a press on a gap or
+  divider dragged onto a button does not fire it.
+- `ValueViewer`: a selection drag that crosses Close no longer closes the
+  popup; only a fresh press on Close does. A gesture never survives into the
+  next showing.
+- Editor: a block Backspace/Delete removing a wide glyph that straddles the
+  block's left edge left the cursor past the row's end, and Esc then a typed
+  key panicked. The cursor is clamped, and the block keeps its column.
+- `LogFeed`: row totals stay correct across evictions; lines are stored
+  oldest first, so recording is amortized O(1).
+- `Viewport`: scrollbar maths and visibility with bars drawn inside the rect.
+- `TreeView` keeps emphasis colour on the selected row; selected text is
+  readable in Light and the mc themes.
+- `ListBox` and `DropDown` scrollbar drags follow the same fresh-press rule.
+
+### Changes
+
+- `DataGrid.SetSourcePreservingView`, `SetDataPreservingView`,
+  `SetSourceKeepingSelection` and `SetSourceReordered` map column state by
+  header text (see Migrating).
+- `TreeView` mouse handling moved to `controls/treeview_mouse.go` and is
+  routed by zone (title button, scrollbars, wheel, rows) on one gesture.
+- `ARCHITECTURE.md` § Mouse gestures documents `ValueViewer` as a gesture
+  router and the fresh-press rule for scrollbars.
 
 ## v0.1.0
 

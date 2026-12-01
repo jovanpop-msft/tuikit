@@ -30,7 +30,7 @@ shipped in an application built on tuikit.
 
 ```
 tuikit/
-├── theme/      Colour palette + derived tcell.Style helpers — palette.go, styles.go
+├── theme/      Colour palette + derived tcell.Style helpers — palette.go, styles.go (tree selection/current styles included)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
 │               gutter), screen.go, drawing.go, strutil.go (width,
@@ -132,6 +132,7 @@ tuikit/
 │               a one-row strip of plain tabs plus an optional right-aligned
 │               cell, draw and hit-test over TabStripSegments), treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
+│               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
 │               its mouse handling, by zone, in treeview_mouse.go),
 │               treemodel.go (TreeModel: a lazily loaded tree projected
 │               into a TreeView; host nodes embed TreeItem), listbox.go;
