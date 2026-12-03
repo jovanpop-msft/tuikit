@@ -3,6 +3,8 @@ package editor
 import (
 	"strings"
 	"testing"
+
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // ensureColumnVisible is the horizontal half of ensureCursorVisible. Nothing
@@ -22,6 +24,29 @@ func TestEditorScrollsSidewaysToFollowTheCaret(t *testing.T) {
 	e.ensureCursorVisible()
 	if e.scrollCol != 5 {
 		t.Errorf("scrollCol = %d after the caret moved back to column 5, want 5", e.scrollCol)
+	}
+}
+
+// TestEditorKeepsAWideCaretClusterInView: the rule once kept only the caret's
+// first column in view, so a caret on a wide rune starting in the last content
+// column sat on a clipped (blank) cell and Delete removed a character the user
+// could not see.
+func TestEditorKeepsAWideCaretClusterInView(t *testing.T) {
+	e := widthEditor(strings.Repeat("x", 19)+"漢y", 20, 3)
+	e.Focus(true)
+	e.cursorCol = 19 // on 漢, display columns 19-20
+	e.ensureCursorVisible()
+	if e.scrollCol != 1 {
+		t.Fatalf("scrollCol = %d with the caret on a wide rune at columns 19-20 of a 20-column area, want 1", e.scrollCol)
+	}
+
+	s := tuikittest.NewScreen(20, 3)
+	e.Draw(s)
+	if got := s.RuneAt(18, 0); got != '漢' {
+		t.Errorf("column 18 holds %q, want 漢 under the caret", got)
+	}
+	if cx, _, shown := s.Cursor(); !shown || cx != 18 {
+		t.Errorf("caret at column %d (shown %v), want 18, the cluster's start", cx, shown)
 	}
 }
 

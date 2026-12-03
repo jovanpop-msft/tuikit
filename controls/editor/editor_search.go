@@ -828,11 +828,22 @@ func (e *Editor) ensureColumnVisible() {
 	}
 	// In display columns: a line of wide characters scrolls twice as far per caret
 	// step as an ASCII one, as the eye expects.
+	// The caret's whole cluster must fit, not just its first column: a wide
+	// character starting in the last column is clipped to blank, and the caret
+	// would sit on a character the user cannot see. Past the line's end the caret
+	// is one cell.
 	col := e.cursorDisplayCol()
+	cw := 1
+	if line := e.cursorLine(); e.cursorCol < len(line) {
+		_, cw = core.GraphemeAt(line, e.cursorCol)
+		cw = max(cw, 1)
+	}
+	if col+cw > e.scrollCol+contentW {
+		e.scrollCol = col + cw - contentW
+	}
+	// A view narrower than the cluster shows its start, never scrolls past it.
 	if col < e.scrollCol {
 		e.scrollCol = col
-	} else if col >= e.scrollCol+contentW {
-		e.scrollCol = col - contentW + 1
 	}
 	e.scrollCol = max(0, e.scrollCol)
 }

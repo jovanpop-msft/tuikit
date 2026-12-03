@@ -593,14 +593,25 @@ func (f *InputField) CancelMouseDrag() { f.mouseDragging = false }
 
 // adjustScroll keeps the caret inside the visible box, in display columns so a
 // field of wide characters scrolls twice as far per caret step.
+//
+// The caret's whole cluster must fit, not just its first column: Draw blanks a
+// double-width cluster that starts in the last column (tcell owns both cells),
+// so the caret would sit on a blank cell and Delete would remove a character
+// the user cannot see. At the end of the value the caret is a one-cell block.
 func (f *InputField) adjustScroll() {
 	runes := f.displayRunes()
 	col := core.ColumnOfRune(runes, f.cursor)
+	cw := 1
+	if f.cursor < len(runes) {
+		_, cw = core.GraphemeAt(runes, f.cursor)
+		cw = max(cw, 1)
+	}
+	if col+cw > f.scroll+f.rect.W {
+		f.scroll = col + cw - f.rect.W
+	}
+	// A box narrower than the cluster shows its start, never scrolls past it.
 	if col < f.scroll {
 		f.scroll = col
-	}
-	if col >= f.scroll+f.rect.W {
-		f.scroll = col - f.rect.W + 1
 	}
 	// Keeping the caret visible isn't enough: replacing a long value with a short
 	// one leaves the caret at the new end, and the rule above scrolls the window to
