@@ -80,6 +80,7 @@ var styleFuncs = map[string]func() tcell.Style{
 	"StyleTooltip":             StyleTooltip,
 	"StyleTooltipBorder":       StyleTooltipBorder,
 	"StyleChartSection":        StyleChartSection,
+	"StyleChartSectionText":    StyleChartSectionText,
 	"StyleChartTitle":          StyleChartTitle,
 }
 

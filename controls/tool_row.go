@@ -335,12 +335,17 @@ func (tr *ToolRow) Run(i int, disabled func(int) bool, reason func(int) string, 
 // choice (a refresh rate, Fit) and never shows it hides state the More menu's
 // bullet would reveal only once the cell has overflowed.
 func (tr *ToolRow) Draw(s tcell.Screen, r core.Rect, disabled func(int) bool, moreDim bool) {
+	tr.DrawWithStyle(s, r, theme.StyleMenuBar(), disabled, moreDim)
+}
+
+// DrawWithStyle is Draw with a host-supplied bar style; cell styles are unchanged.
+func (tr *ToolRow) DrawWithStyle(s tcell.Screen, r core.Rect, barStyle tcell.Style, disabled func(int) bool, moreDim bool) {
 	if r.H != 1 {
 		return
 	}
 	disabled = tr.disabledFn(disabled)
 	dim := theme.StyleTooltip().Foreground(theme.Active().TextDim)
-	core.FillRect(s, r, ' ', theme.StyleMenuBar())
+	core.FillRect(s, r, ' ', barStyle)
 	for i, c := range tr.Cells {
 		if c.Rect.IsZero() {
 			continue

@@ -225,6 +225,11 @@ func StyleChartSection() tcell.Style {
 	return On(active.ChartSectionBg, active.ChartHeading)
 }
 
+// StyleChartSectionText is neutral text on a dashboard section strip.
+func StyleChartSectionText() tcell.Style {
+	return On(active.ChartSectionBg, active.ChartSectionText)
+}
+
 // StyleChartTitle is a chart panel's heading, e.g. "SQL SERVER WAITS".
 func StyleChartTitle() tcell.Style {
 	return On(active.PanelBg, active.ChartHeading)

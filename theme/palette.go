@@ -161,6 +161,9 @@ type Palette struct {
 	ChartAxis      tcell.Color
 	ChartPlotBg    tcell.Color
 	ChartSectionBg tcell.Color
+	// ChartSectionText is neutral text on ChartSectionBg; menu hint colours
+	// are only guaranteed readable on MenuBar.
+	ChartSectionText tcell.Color
 	// ChartHeading is a chart's title and its section strip's text, on PanelBg
 	// and ChartSectionBg. Not ChartCyan: a series colour bright enough to plot
 	// on Light's white well is too pale to read as text there.
@@ -255,18 +258,19 @@ var Default = Palette{
 	AlertBg:   tcell.NewRGBColor(220, 50, 50),
 	AlertText: tcell.NewRGBColor(255, 255, 255),
 
-	ChartCyan:      tcell.NewRGBColor(78, 205, 196),
-	ChartGreen:     tcell.NewRGBColor(60, 200, 80),
-	ChartYellow:    tcell.NewRGBColor(212, 160, 23),
-	ChartBlue:      tcell.NewRGBColor(66, 110, 240),
-	ChartRed:       tcell.NewRGBColor(230, 60, 70),
-	ChartPurple:    tcell.NewRGBColor(170, 60, 190),
-	ChartNeutral:   tcell.NewRGBColor(200, 200, 200),
-	ChartGrid:      tcell.NewRGBColor(70, 70, 70),
-	ChartAxis:      tcell.NewRGBColor(150, 150, 150),
-	ChartPlotBg:    tcell.NewRGBColor(0, 0, 0),
-	ChartSectionBg: tcell.NewRGBColor(66, 66, 72),
-	ChartHeading:   tcell.NewRGBColor(78, 205, 196),
+	ChartCyan:        tcell.NewRGBColor(78, 205, 196),
+	ChartGreen:       tcell.NewRGBColor(60, 200, 80),
+	ChartYellow:      tcell.NewRGBColor(212, 160, 23),
+	ChartBlue:        tcell.NewRGBColor(66, 110, 240),
+	ChartRed:         tcell.NewRGBColor(230, 60, 70),
+	ChartPurple:      tcell.NewRGBColor(170, 60, 190),
+	ChartNeutral:     tcell.NewRGBColor(200, 200, 200),
+	ChartGrid:        tcell.NewRGBColor(70, 70, 70),
+	ChartAxis:        tcell.NewRGBColor(150, 150, 150),
+	ChartPlotBg:      tcell.NewRGBColor(0, 0, 0),
+	ChartSectionBg:   tcell.NewRGBColor(66, 66, 72),
+	ChartSectionText: tcell.NewRGBColor(175, 175, 175),
+	ChartHeading:     tcell.NewRGBColor(78, 205, 196),
 }
 
 // mcColors is the 16-colour set a Midnight Commander skin names, plus the
@@ -435,18 +439,19 @@ func mcSkin(c mcColors) Palette {
 		AlertBg:   c.Red,
 		AlertText: c.White,
 
-		ChartCyan:      c.BrightCyan,
-		ChartGreen:     c.BrightGreen,
-		ChartYellow:    c.Yellow,
-		ChartBlue:      c.BrightBlue,
-		ChartRed:       c.BrightRed,
-		ChartPurple:    c.BrightMagenta,
-		ChartNeutral:   c.LightGray,
-		ChartGrid:      c.Gray,
-		ChartAxis:      c.LightGray,
-		ChartPlotBg:    c.Black,
-		ChartSectionBg: c.Gray,
-		ChartHeading:   c.BrightCyan,
+		ChartCyan:        c.BrightCyan,
+		ChartGreen:       c.BrightGreen,
+		ChartYellow:      c.Yellow,
+		ChartBlue:        c.BrightBlue,
+		ChartRed:         c.BrightRed,
+		ChartPurple:      c.BrightMagenta,
+		ChartNeutral:     c.LightGray,
+		ChartGrid:        c.Gray,
+		ChartAxis:        c.LightGray,
+		ChartPlotBg:      c.Black,
+		ChartSectionBg:   c.Gray,
+		ChartSectionText: c.White,
+		ChartHeading:     c.BrightCyan,
 	}
 }
 
@@ -539,18 +544,19 @@ var Light = Palette{
 	AlertBg:   tcell.NewRGBColor(196, 30, 30),
 	AlertText: tcell.NewRGBColor(255, 255, 255),
 
-	ChartCyan:      tcell.NewRGBColor(0, 140, 140),
-	ChartGreen:     tcell.NewRGBColor(30, 150, 50),
-	ChartYellow:    tcell.NewRGBColor(200, 140, 0),
-	ChartBlue:      tcell.NewRGBColor(40, 80, 220),
-	ChartRed:       tcell.NewRGBColor(210, 40, 50),
-	ChartPurple:    tcell.NewRGBColor(150, 50, 170),
-	ChartNeutral:   tcell.NewRGBColor(120, 120, 120),
-	ChartGrid:      tcell.NewRGBColor(200, 200, 200),
-	ChartAxis:      tcell.NewRGBColor(90, 90, 90),
-	ChartPlotBg:    tcell.NewRGBColor(255, 255, 255),
-	ChartSectionBg: tcell.NewRGBColor(218, 220, 228),
-	ChartHeading:   tcell.NewRGBColor(0, 100, 100),
+	ChartCyan:        tcell.NewRGBColor(0, 140, 140),
+	ChartGreen:       tcell.NewRGBColor(30, 150, 50),
+	ChartYellow:      tcell.NewRGBColor(200, 140, 0),
+	ChartBlue:        tcell.NewRGBColor(40, 80, 220),
+	ChartRed:         tcell.NewRGBColor(210, 40, 50),
+	ChartPurple:      tcell.NewRGBColor(150, 50, 170),
+	ChartNeutral:     tcell.NewRGBColor(120, 120, 120),
+	ChartGrid:        tcell.NewRGBColor(200, 200, 200),
+	ChartAxis:        tcell.NewRGBColor(90, 90, 90),
+	ChartPlotBg:      tcell.NewRGBColor(255, 255, 255),
+	ChartSectionBg:   tcell.NewRGBColor(218, 220, 228),
+	ChartSectionText: tcell.NewRGBColor(95, 95, 95),
+	ChartHeading:     tcell.NewRGBColor(0, 100, 100),
 }
 
 // active is the current palette. Package-level state with no lock: SetPalette

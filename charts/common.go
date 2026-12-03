@@ -315,6 +315,7 @@ type historySpec struct {
 	gridEvery  int
 	timeLabel  string
 	interval   time.Duration
+	ageUnit    time.Duration
 	drawCols   func(s tcell.Screen, plot core.Rect, sc Scale)
 }
 
@@ -348,7 +349,7 @@ func (sp historySpec) drawFrame(s tcell.Screen, r core.Rect) (plot, timeRow core
 	sp.drawCols(s, frame.plot, sc)
 
 	drawYAxis(s, frame.axis, frame.plot, sc, levelsFor(sp.yLevels, frame.plot.H))
-	drawTimeAxis(s, frame.timeRow, frame.plot, sp.timeLabel, sp.interval, gridEvery)
+	drawTimeAxis(s, frame.timeRow, frame.plot, sp.timeLabel, sp.interval, gridEvery, sp.ageUnit)
 	DrawLegend(s, frame.legend, LegendItems(sp.series))
 	return frame.plot, frame.timeRow
 }

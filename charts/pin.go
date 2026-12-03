@@ -28,7 +28,10 @@ type Pin struct {
 	// Time is the pinned bucket's moment: its identity and the readout's
 	// caption.
 	Time string
-	Rows []ReadoutRow
+	// Caption overrides only the readout heading, not Time's identity or axis
+	// callout. Empty keeps the default Time heading.
+	Caption string
+	Rows    []ReadoutRow
 
 	// Snapshot marks a pin on a current-sample chart (PlotHit.Snapshot): one
 	// bucket, no time axis, so nothing drifts and the caption follows the
@@ -138,11 +141,46 @@ func (p *Pin) Draw(s tcell.Screen, canvas *core.Buffer, vp *core.Viewport) {
 	callout := p.drawCallout(s, canvas, vp)
 
 	ax, ay := vp.ToScreen(p.Col, p.Row)
-	w, h := ReadoutSize(p.Time, p.Rows)
+	caption := p.Time
+	if p.Caption != "" {
+		caption = p.Caption
+	}
+	w, h := ReadoutSize(caption, p.Rows)
 	if w > view.W || h > view.H {
 		return
 	}
-	DrawReadout(s, PlaceReadout(w, h, ax, ay, view, callout), p.Time, p.Rows)
+	DrawReadout(s, PlaceReadout(w, h, ax, ay, view, callout), caption, p.Rows)
+}
+
+// DrawFitted is Draw with captions/labels shortened and trailing rows omitted
+// to fit the viewport. Optional footer rows reserve space at the bottom.
+// Values are never shortened: a box still too wide is not drawn. The pin's
+// identity and full rows remain unchanged.
+func (p *Pin) DrawFitted(s tcell.Screen, canvas *core.Buffer, vp *core.Viewport, footer ...ReadoutRow) {
+	view := vp.View
+	if view.W <= 0 || view.H <= 0 {
+		return
+	}
+	callout := p.drawCallout(s, canvas, vp)
+	if callout >= view.Y && callout < view.Bottom() {
+		above, below := callout-view.Y, view.Bottom()-callout-1
+		if above >= below {
+			view.H = above
+		} else {
+			view.Y, view.H = callout+1, below
+		}
+	}
+	caption := p.Time
+	if p.Caption != "" {
+		caption = p.Caption
+	}
+	caption, rows := fitReadout(caption, p.Rows, footer, view)
+	w, h := ReadoutSize(caption, rows)
+	if w > view.W || h > view.H {
+		return
+	}
+	ax, ay := vp.ToScreen(p.Col, p.Row)
+	DrawReadout(s, PlaceReadout(w, h, ax, ay, view, callout), caption, rows)
 }
 
 // drawCallout names the pin's moment on its chart's time axis and returns the
