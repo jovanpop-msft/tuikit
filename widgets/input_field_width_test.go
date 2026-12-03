@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -97,6 +98,49 @@ func TestInputFieldClipsAWideRuneAtTheRightEdge(t *testing.T) {
 
 	if got := s.RuneAt(3, 0); got != ' ' {
 		t.Errorf("last box cell = %q, want a blank — a wide rune must not be drawn half in", got)
+	}
+}
+
+// TestInputFieldKeepsAWideCaretClusterInView: the scroll rule once kept only
+// the caret's first column in view, so a caret walked right onto a wide rune in
+// the last column sat on a blank cell (the clip rule above) and Delete removed
+// a character the user could not see; reached from the right, the same caret
+// showed it.
+func TestInputFieldKeepsAWideCaretClusterInView(t *testing.T) {
+	f := NewInputField("", 10, false)
+	f.SetBounds(0, 0)
+	f.Focus(true)
+	f.SetValue("abcdefghi漢x")
+	f.HandleKey(tuikittest.Key(tcell.KeyHome, tcell.ModNone))
+	for range 9 {
+		f.HandleKey(tuikittest.Key(tcell.KeyRight, tcell.ModNone))
+	}
+	if f.cursor != 9 || f.scroll != 1 {
+		t.Fatalf("after Home, Right x9: cursor=%d scroll=%d, want 9 and 1 (漢 fully in view)", f.cursor, f.scroll)
+	}
+
+	s := tuikittest.NewScreen(20, 2)
+	f.Draw(s)
+	// Box columns 0-9 are screen 1-10; scroll 1 puts 漢 (value column 9) at
+	// box columns 8-9.
+	if got := s.RuneAt(9, 0); got != '漢' {
+		t.Errorf("box column 8 = %q, want 漢 under the caret", got)
+	}
+	if got, want := s.StyleAt(9, 0), theme.StyleActiveBlock(); got != want {
+		t.Errorf("style at the cluster's start = %v, want the caret block %v", got, want)
+	}
+
+	// The same caret approached from the right shows 漢 too (the view there
+	// stays further right, which is fine: the caret's cluster is whole).
+	g := NewInputField("", 10, false)
+	g.SetBounds(0, 0)
+	g.Focus(true)
+	g.SetValue("abcdefghi漢x")
+	g.HandleKey(tuikittest.Key(tcell.KeyEnd, tcell.ModNone))
+	g.HandleKey(tuikittest.Key(tcell.KeyLeft, tcell.ModNone))
+	g.HandleKey(tuikittest.Key(tcell.KeyLeft, tcell.ModNone))
+	if g.cursor != 9 || 9 < g.scroll || 11 > g.scroll+10 {
+		t.Errorf("End, Left x2: cursor=%d scroll=%d, want 9 with 漢 (columns 9-10) inside the 10-column view", g.cursor, g.scroll)
 	}
 }
 
