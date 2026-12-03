@@ -96,8 +96,12 @@ func (m *inputMonkey) step() string {
 // check is the per-step invariant: the caret is a rune index into the value,
 // and the view starts no later than the column that keeps the value's tail
 // (plus the caret's cell after it) filling the box — any later and the field
-// draws blank over text that is there.
-func (m *inputMonkey) check() error {
+// draws blank over text that is there. When chased (the step moved the caret
+// or changed the value), the caret's whole cluster is inside the box too: a
+// wide rune half off the right edge is drawn blank, and a caret on it would
+// let Delete remove a character the user cannot see. SetWidth and
+// ShowFromStart deliberately leave the caret off screen until the next edit.
+func (m *inputMonkey) check(chased bool) error {
 	f := m.f
 	f.Draw(m.s)
 	_ = f.SelectedText()
@@ -107,6 +111,16 @@ func (m *inputMonkey) check() error {
 	width := core.ColumnOfRune(f.value, len(f.value))
 	if last := max(0, width-f.Width()+1); f.scroll < 0 || f.scroll > last {
 		return fmt.Errorf("scroll = %d over %q (%d columns, box %d), want 0..%d", f.scroll, string(f.value), width, f.Width(), last)
+	}
+	if chased {
+		runes := f.displayRunes()
+		col, cw := core.ColumnOfRune(runes, f.cursor), 1
+		if f.cursor < len(runes) {
+			_, cw = core.GraphemeAt(runes, f.cursor)
+		}
+		if col < f.scroll || (col+cw > f.scroll+f.Width() && cw <= f.Width()) {
+			return fmt.Errorf("caret cluster at columns %d..%d outside the view %d..%d over %q", col, col+cw-1, f.scroll, f.scroll+f.Width()-1, string(f.value))
+		}
 	}
 	return nil
 }
@@ -138,9 +152,18 @@ func runInputFieldMonkey(t *testing.T, seed uint64) {
 				failure = fmt.Sprintf("panic: %v\n%s", p, debug.Stack())
 			}
 		}()
+		chased := false
 		for range inputMonkeyOps {
-			m.ops = append(m.ops, m.step())
-			if err := m.check(); err != nil {
+			cursor, value := m.f.cursor, string(m.f.value)
+			op := m.step()
+			m.ops = append(m.ops, op)
+			switch {
+			case strings.HasPrefix(op, "SetWidth") || op == "ShowFromStart":
+				chased = false
+			case m.f.cursor != cursor || string(m.f.value) != value:
+				chased = true
+			}
+			if err := m.check(chased); err != nil {
 				failure = err
 				return
 			}
