@@ -112,7 +112,7 @@ func (h HistoryChart) drawColumns(s tcell.Screen, plot core.Rect, sc Scale) {
 		})
 		for _, si := range order {
 			v := h.Series[si].AtBucket(idx, buckets)
-			if v <= 0 {
+			if !plotted(v) {
 				continue
 			}
 			cells := composeStack(plot.H, []segment{{

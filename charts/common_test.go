@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -181,5 +182,54 @@ func TestLayoutPlotDropsChromeWhenCramped(t *testing.T) {
 	narrow := layoutPlot(core.Rect{X: 0, Y: 0, W: 4, H: 6}, 9, 1)
 	if narrow.plot.W != 4 || narrow.plot.X != 0 {
 		t.Errorf("narrow plot = %+v, want the full width", narrow.plot)
+	}
+}
+
+// assertSameCells fails unless got and want hold identical cells (glyph and
+// style) — for "this input draws exactly what that one does".
+func assertSameCells(t *testing.T, got, want *core.Buffer, what string) {
+	t.Helper()
+	w, h := want.Size()
+	for y := range h {
+		for x := range w {
+			gs, gst, _ := got.Get(x, y)
+			ws, wst, _ := want.Get(x, y)
+			if gs != ws || gst != wst {
+				t.Fatalf("%s: cell (%d,%d) = %q %v, want %q %v\ngot:  %q\nwant: %q",
+					what, x, y, gs, gst.GetForeground(), ws, wst.GetForeground(), got.Row(y), want.Row(y))
+			}
+		}
+	}
+}
+
+// countFg counts the block cells drawn in colour col.
+func countFg(c *core.Buffer, col tcell.Color) int {
+	n := 0
+	w, h := c.Size()
+	for y := range h {
+		for x := range w {
+			if isBlock(c.RuneAt(x, y)) && c.StyleAt(x, y).GetForeground() == col {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestPlottedRejectsNonFiniteAndNonPositive(t *testing.T) {
+	for _, v := range []float64{0, -1, math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if plotted(v) {
+			t.Errorf("plotted(%v) = true, want false", v)
+		}
+	}
+	if !plotted(0.001) {
+		t.Error("plotted(0.001) = false, want true")
+	}
+}
+
+func TestMaxValueSkipsNonFinite(t *testing.T) {
+	got := maxValue([]Series{{Values: []float64{3, math.Inf(1), math.NaN(), 7}}})
+	if got != 7 {
+		t.Errorf("maxValue = %v, want 7: a non-finite value is no sample", got)
 	}
 }
