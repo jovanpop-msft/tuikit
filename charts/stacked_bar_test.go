@@ -1,6 +1,8 @@
 package charts
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -181,5 +183,36 @@ func TestStackedBarDegenerateRects(t *testing.T) {
 
 	if got := rowBlocks(c, 0); got != 0 {
 		t.Errorf("degenerate rect drew %d block columns", got)
+	}
+}
+
+// NaN and ±Inf are no sample: the segments after them draw exactly as if the
+// value were 0, and the total stays finite. Adding NaN to the running total
+// once drew an empty bar under a correct total; +Inf filled the bar and made
+// the total (and the default scale) infinite.
+func TestStackedBarNonFiniteValueIsAGap(t *testing.T) {
+	draw := func(lower float64, sc Scale) *core.Buffer {
+		c := core.NewBuffer(30, 2)
+		StackedBar{
+			Series: []Series{
+				{Label: "A", Color: colA, Values: []float64{lower}},
+				{Label: "B", Color: colB, Values: []float64{50}},
+			},
+			Scale:     sc,
+			ShowTotal: true,
+		}.Draw(c, c.Rect())
+		return c
+	}
+	for _, sc := range []Scale{{Min: 0, Max: 100}, {}} {
+		want := draw(0, sc)
+		if countFg(want, colB) == 0 {
+			t.Fatalf("scale %+v: baseline drew no B segment", sc)
+		}
+		if !strings.Contains(want.Row(0), "50") {
+			t.Fatalf("scale %+v: baseline total = %q, want 50", sc, want.Row(0))
+		}
+		for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			assertSameCells(t, draw(bad, sc), want, fmt.Sprintf("scale %+v, A = %v", sc, bad))
+		}
 	}
 }

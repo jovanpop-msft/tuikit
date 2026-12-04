@@ -1,6 +1,8 @@
 package charts
 
 import (
+	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -553,5 +555,24 @@ func TestSeriesAtBucketAlignsNewestEnds(t *testing.T) {
 	}
 	if got := s.AtBucket(2, 3); got != 9 {
 		t.Errorf("AtBucket on a full-length series = %v, want At's value 9", got)
+	}
+}
+
+// A +Inf bucket is no sample: it once drew a full-height column and, on an
+// auto scale, made Max infinite so every finite bucket drew as 0 cells.
+func TestHistoryChartNonFiniteBucketIsAGap(t *testing.T) {
+	draw := func(bad float64) *core.Buffer {
+		c := core.NewBuffer(30, 10)
+		h := bareHistory([]Series{{Label: "a", Color: colA, Values: []float64{2, 4, bad, 6, 3}}}, 0)
+		h.Scale = Scale{}
+		h.Draw(c, c.Rect())
+		return c
+	}
+	want := draw(0)
+	if countFg(want, colA) == 0 {
+		t.Fatal("baseline drew nothing")
+	}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		assertSameCells(t, draw(bad), want, fmt.Sprintf("bucket = %v", bad))
 	}
 }

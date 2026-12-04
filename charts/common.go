@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"math"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -13,11 +14,23 @@ import (
 //
 // Short is an abbreviated Label for when a legend can't fit the full text. Empty
 // Short means Label is as short as it goes and clipping is all that is left.
+//
+// A NaN or ±Inf in Values is no sample: nothing is drawn for it, a stack skips
+// it (the series above it keep their heights), it never sets an automatic
+// scale, and readouts show n/a (FormatValue).
 type Series struct {
 	Label  string
 	Short  string
 	Color  tcell.Color
 	Values []float64
+}
+
+// plotted reports whether v draws anything: a positive, finite value. Zero and
+// negatives sit at or below the baseline; NaN and ±Inf are no sample (see
+// Series). Letting NaN or +Inf through a stacking loop poisons the running
+// total, so every series stacked after it draws as 0 cells.
+func plotted(v float64) bool {
+	return v > 0 && !math.IsInf(v, 0)
 }
 
 // At returns the value at index i counted from the oldest (leftmost) end, or 0
@@ -66,12 +79,13 @@ func maxLen(series []Series) int {
 }
 
 // maxValue is the largest single value across every series, for scaling a
-// chart whose series are drawn independently.
+// chart whose series are drawn independently. Non-finite values are skipped:
+// one +Inf would make the scale infinite and every finite value 0 cells.
 func maxValue(series []Series) float64 {
 	max := 0.0
 	for _, s := range series {
 		for _, v := range s.Values {
-			if v > max {
+			if plotted(v) && v > max {
 				max = v
 			}
 		}
@@ -80,14 +94,15 @@ func maxValue(series []Series) float64 {
 }
 
 // maxStackTotal is the largest per-bucket sum across every series, for scaling
-// a stacked history (buckets aligned at the newest end, as AtBucket reads them). Negative values don't contribute (a stack has no meaning
-// below its baseline; the column renderer drops them too).
+// a stacked history (buckets aligned at the newest end, as AtBucket reads them).
+// Only plotted values contribute: a stack has no meaning below its baseline,
+// NaN and ±Inf are no sample, and the column renderer drops all of them too.
 func maxStackTotal(series []Series) float64 {
 	max := 0.0
 	for i, n := 0, maxLen(series); i < n; i++ {
 		total := 0.0
 		for _, s := range series {
-			if v := s.AtBucket(i, n); v > 0 {
+			if v := s.AtBucket(i, n); plotted(v) {
 				total += v
 			}
 		}

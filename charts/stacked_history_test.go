@@ -1,6 +1,8 @@
 package charts
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/radix29/tuikit/core"
@@ -143,5 +145,36 @@ func TestStackedHistoryAlignsShorterSeriesAtNewestBucket(t *testing.T) {
 	long[9] = 5
 	if got := maxStackTotal(series); got != 8 {
 		t.Errorf("maxStackTotal = %v, want 8 (newest bucket 5 + 3)", got)
+	}
+}
+
+// NaN and ±Inf are no sample. A stack once added them to its running total,
+// which made every series above draw as 0 cells (NaN) or filled the column
+// with the bad series (+Inf); an auto scale also went infinite on +Inf. The
+// series above must draw exactly as if the bad value were 0.
+func TestStackedHistoryNonFiniteValueIsAGap(t *testing.T) {
+	draw := func(lower float64, max float64) *core.Buffer {
+		c := core.NewBuffer(40, 12)
+		chart := bareStacked([]Series{
+			{Label: "a", Color: colA, Values: []float64{10, lower, 20}},
+			{Label: "b", Color: colB, Values: []float64{30, 50, 40}},
+		}, max)
+		if max == 0 {
+			chart.Scale = Scale{}
+		}
+		chart.Draw(c, c.Rect())
+		return c
+	}
+	for _, scale := range []struct {
+		name string
+		max  float64
+	}{{"fixed", 100}, {"auto", 0}} {
+		want := draw(0, scale.max)
+		if countFg(want, colB) == 0 {
+			t.Fatalf("%s: baseline drew no upper series", scale.name)
+		}
+		for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			assertSameCells(t, draw(bad, scale.max), want, fmt.Sprintf("%s scale, lower = %v", scale.name, bad))
+		}
 	}
 }

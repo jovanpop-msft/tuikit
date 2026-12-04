@@ -101,7 +101,7 @@ func (h StackedHistoryChart) drawColumns(s tcell.Screen, plot core.Rect, sc Scal
 		prevCells := 0.0
 		for _, ser := range h.Series {
 			v := ser.AtBucket(idx, buckets)
-			if v <= 0 {
+			if !plotted(v) {
 				continue
 			}
 			running += v

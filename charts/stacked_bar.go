@@ -43,7 +43,7 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 
 	total := 0.0
 	for _, ser := range b.Series {
-		if v := ser.At(b.Index); v > 0 {
+		if v := ser.At(b.Index); plotted(v) {
 			total += v
 		}
 	}
@@ -84,7 +84,7 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 	running, prevCells := 0.0, 0.0
 	for _, ser := range b.Series {
 		v := ser.At(b.Index)
-		if v <= 0 {
+		if !plotted(v) {
 			continue
 		}
 		running += v
@@ -106,7 +106,7 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 		DrawLegend(s, core.Rect{X: r.X, Y: r.Y + barRows, W: r.W, H: legendRows}, LegendItems(b.Series))
 	}
 	if len(segs) == 0 {
-		// Every series was zero or negative: blank plot, nothing for a click to report.
+		// No series had a plotted value: blank plot, nothing for a click to report.
 		// Saying so keeps "the zero Rect means nothing was drawn" true.
 		return core.Rect{}
 	}
