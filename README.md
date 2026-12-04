@@ -128,7 +128,8 @@ tuikit/
 │               draw, scroll, hit-test, keys for both hosts),
 │               toolbar.go (ToolbarButton.On: a toggle painted selected
 │               while on, at a fixed width), tool_row.go (a panel's text toolbar: layout,
-│               hit-test, "More ▾"; drawn by the host), tab_bar.go (TabBar:
+│               hit-test, "More ▾", KeepVisible priority and MinWidth; hidden-cell
+│               menus anchor under More; drawn by the host), tab_bar.go (TabBar:
 │               a one-row strip of plain tabs plus an optional right-aligned
 │               cell, draw and hit-test over TabStripSegments), treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
