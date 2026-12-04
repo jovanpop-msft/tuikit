@@ -31,6 +31,9 @@ type StackedHistoryChart struct {
 	// Interval is how much time one bucket covers. Zero draws no time scale.
 	Interval time.Duration
 
+	// AgeUnit selects explicit age units; see HistoryChart.AgeUnit.
+	AgeUnit time.Duration
+
 	// GridEvery is the column spacing of the dotted time dividers; 0 picks
 	// a spacing from the plot width.
 	GridEvery int
@@ -53,6 +56,7 @@ func (h StackedHistoryChart) spec() historySpec {
 		gridEvery:  h.GridEvery,
 		timeLabel:  h.TimeLabel,
 		interval:   h.Interval,
+		ageUnit:    h.AgeUnit,
 		drawCols:   h.drawColumns,
 	}
 }

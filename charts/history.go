@@ -36,6 +36,12 @@ type HistoryChart struct {
 	// Interval is how much time one bucket covers. Zero draws no time scale.
 	Interval time.Duration
 
+	// AgeUnit expresses ages in this duration, rounded to tenths where needed.
+	// Minute, hour and 24-hour units include min/h/day suffixes; other units
+	// remain numeric. Zero keeps the default seconds/minutes format.
+	// It does not change the bucket interval.
+	AgeUnit time.Duration
+
 	// GridEvery is the column spacing of the dotted time dividers; 0 picks
 	// a spacing from the plot width.
 	GridEvery int
@@ -57,6 +63,7 @@ func (h HistoryChart) spec() historySpec {
 		gridEvery:  h.GridEvery,
 		timeLabel:  h.TimeLabel,
 		interval:   h.Interval,
+		ageUnit:    h.AgeUnit,
 		drawCols:   h.drawColumns,
 	}
 }

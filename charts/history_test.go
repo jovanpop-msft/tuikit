@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,6 +220,122 @@ func TestHistoryChartDrawsATimeScale(t *testing.T) {
 	}
 	if !strings.HasSuffix(strings.TrimRight(row, " "), "11:56:23") {
 		t.Errorf("time row = %q, want the sample time at the right edge", row)
+	}
+}
+
+func TestHistoryChartsLabelFullSpanAtLeftOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		span   time.Duration
+		unit   time.Duration
+		origin string
+	}{
+		{"native seconds", 30 * time.Second, 0, "-30s"},
+		{"native minutes", 5 * time.Minute, 0, "-5:00"},
+		{"minutes", time.Hour, time.Minute, "-60min"},
+		{"six hours", 6 * time.Hour, time.Hour, "-6h"},
+		{"24 hours", 24 * time.Hour, time.Hour, "-24h"},
+		{"days", 7 * 24 * time.Hour, 24 * time.Hour, "-7day"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, stacked := range []bool{false, true} {
+				c := core.NewBuffer(90, 12)
+				r := core.Rect{X: 3, Y: 2, W: 84, H: 8}
+				h := HistoryChart{
+					Scale: Scale{Min: 0, Max: 10}, YLevels: 2,
+					TimeLabel: "12:00", AgeUnit: tc.unit, LegendRows: -1,
+				}
+				h.Interval = tc.span / time.Duration(h.Plot(r).W)
+				var plot, row core.Rect
+				if stacked {
+					plot, row = (StackedHistoryChart{
+						Scale: h.Scale, YLevels: h.YLevels, TimeLabel: h.TimeLabel,
+						AgeUnit: h.AgeUnit, Interval: h.Interval, LegendRows: -1,
+					}).DrawFrame(c, r)
+				} else {
+					plot, row = h.DrawFrame(c, r)
+				}
+				text := c.Row(row.Y)
+				if !strings.HasPrefix(text[plot.X:], tc.origin+" ") ||
+					!strings.HasSuffix(strings.TrimSpace(text), "12:00") {
+					t.Fatalf("stacked=%t: axis %q must start at plot X=%d with %q and retain its timestamp",
+						stacked, text, plot.X, tc.origin)
+				}
+			}
+		})
+	}
+}
+
+func TestTimeScaleReservesOriginAndTimestampBeforeInteriorLabels(t *testing.T) {
+	c := core.NewBuffer(20, 3)
+	plot := core.Rect{X: 3, W: 14, H: 1}
+	row := core.Rect{X: 3, Y: 1, W: 14, H: 1}
+	drawTimeAxis(c, row, plot, "12:00", time.Hour, 2, time.Hour)
+	if got := strings.Fields(c.Row(row.Y)); !slices.Equal(got, []string{"-14h", "-6h", "12:00"}) {
+		t.Fatalf("axis endpoints overlap or a neighboring label was partially rendered: %q", c.Row(row.Y))
+	}
+}
+
+func TestTimeScaleEndpointsDoNotRequireInteriorDividers(t *testing.T) {
+	for _, tc := range []struct {
+		interval, unit time.Duration
+		origin         string
+	}{
+		{2 * time.Second, 0, "-20s"},
+		{24 * time.Hour / 10, time.Hour, "-24h"},
+	} {
+		c := core.NewBuffer(10, 3)
+		plot, row := core.Rect{W: 10, H: 1}, core.Rect{Y: 1, W: 10, H: 1}
+		drawTimeAxis(c, row, plot, "17:25", tc.interval, 0, tc.unit)
+		if got := strings.Fields(c.Row(1)); !slices.Equal(got, []string{tc.origin, "17:25"}) {
+			t.Fatalf("endpoints that fit were omitted: %q", c.Row(1))
+		}
+	}
+}
+
+func TestHistoryChartsUseExplicitAgeUnits(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		unit     time.Duration
+		interval time.Duration
+		want     string
+	}{
+		{"minutes", time.Minute, time.Minute, "-10min"},
+		{"hours", time.Hour, 6 * time.Minute, "-1h"},
+		{"days", 24 * time.Hour, 3 * time.Hour, "-1.3day"},
+		{"fractional hours", time.Hour, 3 * time.Minute, "-0.5h"},
+		{"custom unit", 2 * time.Minute, time.Minute, "-5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, stacked := range []bool{false, true} {
+				c := core.NewBuffer(64, 8)
+				series := []Series{{Color: colA, Values: make([]float64, 64)}}
+				var row core.Rect
+				if stacked {
+					_, row = (StackedHistoryChart{
+						Series: series, Scale: Scale{Min: 0, Max: 10}, YLevels: 2,
+						TimeLabel: "12:00", Interval: tc.interval, AgeUnit: tc.unit,
+						GridEvery: 10, LegendRows: -1,
+					}).DrawFrame(c, c.Rect())
+				} else {
+					_, row = (HistoryChart{
+						Series: series, Scale: Scale{Min: 0, Max: 10}, YLevels: 2,
+						TimeLabel: "12:00", Interval: tc.interval, AgeUnit: tc.unit,
+						GridEvery: 10, LegendRows: -1,
+					}).DrawFrame(c, c.Rect())
+				}
+				text := strings.TrimSpace(c.Row(row.Y))
+				if !strings.HasSuffix(text, "12:00") || !slices.Contains(strings.Fields(text), tc.want) {
+					t.Fatalf("stacked=%t: axis %q omits scaled age %q or right-edge time", stacked, text, tc.want)
+				}
+				for _, label := range strings.Fields(text) {
+					suffix := strings.TrimLeft(tc.want, "-0123456789.")
+					if label != "12:00" && (strings.Contains(label, ":") || !strings.HasSuffix(label, suffix)) {
+						t.Fatalf("scaled age uses an inconsistent unit or default clock format: %q", label)
+					}
+				}
+			}
+		})
 	}
 }
 

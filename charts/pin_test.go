@@ -195,3 +195,107 @@ func TestPinDrawNoRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestPinCaptionDoesNotChangeTheAxisOrIdentity(t *testing.T) {
+	for _, fitted := range []bool{false, true} {
+		hits, vp := pinFixture()
+		vp.View.W, vp.View.H = 60, 14
+		hits[0].TimeRow = core.Rect{X: 5, Y: 11, W: 50, H: 1}
+		canvas := core.NewBuffer(60, 14)
+		screen := core.NewBuffer(60, 14)
+		p := PinAt(hits, vp, 13, 3, func(int) string { return "17:26" })
+		p.Caption = "03 Dec 17:23"
+		original := *p
+		original.Rows = slices.Clone(p.Rows)
+		if fitted {
+			p.DrawFitted(screen, canvas, vp, ReadoutRow{Label: "Details", Value: "D"})
+		} else {
+			p.Draw(screen, canvas, vp)
+		}
+		if !strings.Contains(strings.Join(screen.Rows(), "\n"), "03 Dec 17:23") {
+			t.Fatal("the readout lost its custom heading")
+		}
+		if row := screen.Row(11); !strings.Contains(row, "17:26") || strings.Contains(row, "Dec") {
+			t.Fatalf("the heading changed the axis callout: %q", row)
+		}
+		if p.Time != original.Time || p.Caption != original.Caption || !slices.Equal(p.Rows, original.Rows) {
+			t.Fatal("drawing changed the pin's identity, caption or source values")
+		}
+	}
+}
+
+func TestPinDrawFittedPreservesValuesAndFooterWithoutChangingPin(t *testing.T) {
+	p := Pin{
+		Time: strings.Repeat("\u754c", 30),
+		Rows: []ReadoutRow{
+			{Label: strings.Repeat("\u754c", 20), Value: "123.45", Color: colA},
+			{Label: "second", Value: "67.89", Color: colB},
+			{Label: "hidden", Value: "999", Color: colA},
+		},
+		Col: 8, Row: 3,
+	}
+	original := p
+	original.Rows = slices.Clone(p.Rows)
+	vp := &core.Viewport{View: core.Rect{X: 3, Y: 2, W: 24, H: 6}}
+	c := core.NewBuffer(32, 10)
+	c.Fill('!', theme.StylePanel())
+	p.DrawFitted(c, nil, vp, ReadoutRow{Label: "Details", Value: "D", Color: colA})
+	text := strings.Join(c.Rows(), "\n")
+	for _, want := range []string{"123.45", "67.89", "Details"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("fitted readout omitted %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "999") {
+		t.Fatal("fitted readout did not reserve space for its footer")
+	}
+	if p.Time != original.Time || !slices.Equal(p.Rows, original.Rows) {
+		t.Fatal("fitting changed the pin's identity or full details")
+	}
+	for y := range c.Rect().H {
+		for x := range c.Rect().W {
+			if !vp.View.Contains(x, y) {
+				if str, _, _ := c.Get(x, y); str != "!" {
+					t.Fatalf("fitted pin drew outside its viewport at %d,%d", x, y)
+				}
+			}
+		}
+	}
+}
+
+func TestPinDrawFittedDoesNotClipNumericValues(t *testing.T) {
+	p := Pin{Time: "time", Rows: []ReadoutRow{{Label: "value", Value: "12345678901234567890"}}}
+	vp := &core.Viewport{View: core.Rect{W: 12, H: 6}}
+	c := core.NewBuffer(12, 6)
+	c.Fill('!', theme.StylePanel())
+	p.DrawFitted(c, nil, vp)
+	for _, row := range c.Rows() {
+		if row != strings.Repeat("!", 12) {
+			t.Fatalf("a value too wide for the box was partially rendered: %q", row)
+		}
+	}
+}
+
+func TestPinDrawFittedPreservesTheFullAxisCallout(t *testing.T) {
+	for _, size := range []core.Rect{{W: 12, H: 10}, {W: 24, H: 6}} {
+		p := Pin{
+			Time: "123456789",
+			Rows: []ReadoutRow{{Label: "first", Value: "1"}, {Label: "second", Value: "2"}},
+			Col:  size.W / 2, Row: 1,
+			Plot:    core.Rect{W: size.W, H: size.H - 1},
+			TimeRow: core.Rect{Y: size.H - 1, W: size.W, H: 1},
+		}
+		canvas, screen := core.NewBuffer(size.W, size.H), core.NewBuffer(size.W, size.H)
+		p.DrawFitted(screen, canvas, &core.Viewport{View: size}, ReadoutRow{Label: "Details", Value: "D"})
+		if !strings.Contains(screen.Row(size.H-1), p.Time) {
+			t.Fatal("fitting shortened or overpainted the source-time callout")
+		}
+		text := strings.Join(screen.Rows()[:size.H-1], "\n")
+		if !strings.Contains(text, "D") || size.H == 6 && strings.Contains(text, "second") {
+			t.Fatal("fitting failed to reserve the footer above the callout")
+		}
+		if p.Caption != "" || p.Time != "123456789" || len(p.Rows) != 2 {
+			t.Fatal("fitting changed the source pin")
+		}
+	}
+}

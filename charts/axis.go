@@ -3,6 +3,7 @@ package charts
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -66,17 +67,17 @@ func drawTimeLabel(s tcell.Screen, row core.Rect, text string) {
 }
 
 // drawTimeAxis writes the horizontal scale under a history plot: the newest
-// sample's time under the rightmost column and an age ("-30s", "-1m") at each
-// time divider. interval is the time one column covers; zero falls back to the
-// centred sample time alone.
+// sample's time under the rightmost column, the full visible span at the left
+// edge, and an age ("-30s", "-1:00") at each time divider. interval is the time
+// one column covers; zero falls back to the centred sample time alone.
 //
 // Labels are laid out right to left and dropped, not truncated, when they would
 // touch their neighbour: a half-written age reads as a different number.
-func drawTimeAxis(s tcell.Screen, row, plot core.Rect, now string, interval time.Duration, gridEvery int) {
+func drawTimeAxis(s tcell.Screen, row, plot core.Rect, now string, interval time.Duration, gridEvery int, unit time.Duration) {
 	if row.W <= 0 || row.H <= 0 {
 		return
 	}
-	if interval <= 0 || gridEvery <= 0 {
+	if interval <= 0 || plot.W <= 0 {
 		drawTimeLabel(s, row, now)
 		return
 	}
@@ -93,18 +94,50 @@ func drawTimeAxis(s tcell.Screen, row, plot core.Rect, now string, interval time
 	}
 
 	// The dividers labelled are those drawPlotBackground draws, at the same spacing
-	// and right edge. The unit comes from the oldest so one axis never mixes "-100s"
-	// with "-2.5m".
+	// and right edge. Unless explicitly set, the age format comes from the
+	// oldest column so every divider on one axis uses the same units.
 	oldest := time.Duration(plot.W-1) * interval
+	leftEdge := max(row.X, plot.X)
+	origin := formatAxisAge(time.Duration(plot.W)*interval, oldest, unit)
+	if end := leftEdge + core.DisplayWidth(origin); origin != "" && end < leftmost {
+		core.DrawText(s, leftEdge, row.Y, style, origin)
+		leftEdge = end + 1
+	}
+	if gridEvery <= 0 {
+		return
+	}
 	for x := plot.Right() - 1 - gridEvery; x > plot.X; x -= gridEvery {
-		text := formatAge(time.Duration(plot.Right()-1-x)*interval, oldest)
+		text := formatAxisAge(time.Duration(plot.Right()-1-x)*interval, oldest, unit)
+		if text == "" {
+			continue
+		}
 		start := x - core.DisplayWidth(text) + 1
-		if start < row.X || x >= leftmost-1 {
+		if start < leftEdge || x >= leftmost-1 {
 			continue
 		}
 		core.DrawText(s, start, row.Y, style, text)
 		leftmost = start
 	}
+}
+
+func formatAxisAge(d, span, unit time.Duration) string {
+	if unit <= 0 {
+		return formatAge(d, span)
+	}
+	value := math.Round(float64(d)/float64(unit)*10) / 10
+	if value == 0 {
+		return ""
+	}
+	suffix := ""
+	switch unit {
+	case time.Minute:
+		suffix = "min"
+	case time.Hour:
+		suffix = "h"
+	case 24 * time.Hour:
+		suffix = "day"
+	}
+	return "-" + strconv.FormatFloat(value, 'f', -1, 64) + suffix
 }
 
 // formatAge renders how far back a plot column sits. span is the age of the

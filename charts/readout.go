@@ -35,6 +35,23 @@ func ReadoutSize(caption string, rows []ReadoutRow) (w, h int) {
 	return w + 2 + readoutPad*2, len(rows) + 3
 }
 
+// fitReadout keeps values whole, shortening only captions/labels and omitting
+// trailing rows. Footer rows reserve space before the other rows are fitted.
+func fitReadout(caption string, rows, footer []ReadoutRow, view core.Rect) (string, []ReadoutRow) {
+	textW := max(view.W-2-readoutPad*2, 0)
+	caption = core.Truncate(caption, textW)
+	rowCount := max(view.H-3, 0)
+	footer = footer[:min(len(footer), rowCount)]
+	rows = rows[:min(len(rows), rowCount-len(footer))]
+	fitted := make([]ReadoutRow, 0, len(rows)+len(footer))
+	fitted = append(fitted, rows...)
+	fitted = append(fitted, footer...)
+	for i := range fitted {
+		fitted[i].Label = core.Truncate(fitted[i].Label, max(textW-core.DisplayWidth(fitted[i].Value)-3, 0))
+	}
+	return caption, fitted
+}
+
 // PlaceReadout positions a w×h box next to the pinned point (ax, ay),
 // flipped to whichever side of it fits and clamped into view. A readout that
 // hangs off the viewport is worse than no readout: the numbers it exists to

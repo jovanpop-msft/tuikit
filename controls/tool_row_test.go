@@ -448,3 +448,24 @@ func TestToolRowDrawNeedsOneRow(t *testing.T) {
 		t.Errorf("style at 0,0 = %v, want untouched", got)
 	}
 }
+
+func TestToolRowDrawWithStyleChangesOnlyTheBar(t *testing.T) {
+	tr := newTestToolRow("A", "B", "A long hidden cell")
+	tr.Cells[1].Selected = true
+	r := core.Rect{W: 22, H: 1}
+	tr.Layout(r, "")
+	if tr.More.Rect.IsZero() {
+		t.Fatal("test needs an overflow cell")
+	}
+	s := tuikittest.NewScreen(r.W, r.H)
+	bar := theme.StylePanel()
+	tr.DrawWithStyle(s, r, bar, nil, false)
+	if got := s.StyleAt(0, 0); got != bar {
+		t.Fatalf("bar style = %v, want the supplied style", got)
+	}
+	if cellStyle(s, tr.Cells[0]) != theme.StyleTooltip() ||
+		cellStyle(s, tr.Cells[1]) != theme.StyleMenuSelected().Bold(true) ||
+		cellStyle(s, tr.More) != theme.StyleTooltip() {
+		t.Fatal("custom bar style changed a button or overflow style")
+	}
+}
