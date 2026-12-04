@@ -36,8 +36,8 @@ func TestToolRowPlacesEveryCellThatFits(t *testing.T) {
 }
 
 // TestToolRowMenuAnchorDropsBelowTheCellOrTheFallback: a shown cell and More
-// anchor one row under their left edge; a hidden cell, an index past the row,
-// and More when nothing overflowed all fall back to the host's rect, so a menu
+// anchor one row under their left edge; a hidden cell uses More. An index past
+// the row and More when nothing overflowed fall back to the host's rect, so a menu
 // never opens at the screen origin.
 func TestToolRowMenuAnchorDropsBelowTheCellOrTheFallback(t *testing.T) {
 	tr := newTestToolRow("Refresh", "A much longer label", "B")
@@ -53,7 +53,7 @@ func TestToolRowMenuAnchorDropsBelowTheCellOrTheFallback(t *testing.T) {
 	}{
 		{"shown cell", 0, tr.Cells[0].Rect.X, 3},
 		{"More", -1, tr.More.Rect.X, 3},
-		{"hidden cell", 1, 40, 10},
+		{"hidden cell", 1, tr.More.Rect.X, 3},
 		{"past the row", 7, 40, 10},
 	} {
 		if x, y := tr.MenuAnchor(c.i, fb); x != c.wx || y != c.wy {
@@ -65,6 +65,69 @@ func TestToolRowMenuAnchorDropsBelowTheCellOrTheFallback(t *testing.T) {
 	tr.Layout(core.Rect{X: 5, Y: 2, W: 30, H: 1}, "")
 	if x, y := tr.MenuAnchor(-1, fb); x != 40 || y != 10 {
 		t.Errorf("More with nothing hidden: anchor (%d,%d), want the fallback (40,10)", x, y)
+	}
+}
+
+func TestToolRowKeepsDropdownVisibleAcrossActionWidths(t *testing.T) {
+	for _, width := range []int{9, 20, 29, 32, 60, 80, 83, 110} {
+		for _, action := range []string{"Pause", "Continue"} {
+			tr := newTestToolRow("5 min", "15 min", "30 min", action, "Refresh now", "History: 24 h [v]")
+			history := len(tr.Cells) - 1
+			tr.Cells[history].KeepVisible = true
+			called := false
+			tr.Cells[history].Action = func() { called = true }
+			r := core.Rect{X: 7, Y: 3, W: width, H: 1}
+			tr.Layout(r, "Refresh rate:")
+			cell := tr.Cells[history].Rect
+			if width < 29 {
+				if cell.IsZero() && (tr.More.Rect.IsZero() || !slices.Contains(tr.Hidden, history)) {
+					t.Fatal("a hidden dropdown must remain reachable through More")
+				}
+				continue
+			}
+			if cell.IsZero() || !r.Contains(cell.X, cell.Y) || cell.Right() > r.Right() {
+				t.Fatalf("width %d, %s: kept dropdown is hidden or outside row: %+v", width, action, cell)
+			}
+			if !tr.More.Rect.IsZero() && tr.More.Rect.Right() >= cell.X {
+				t.Fatal("More must not replace or overlap the kept dropdown")
+			}
+			x, y := tr.MenuAnchor(history, r)
+			if x != cell.X || y != cell.Bottom() {
+				t.Fatal("dropdown menu did not anchor immediately below its cell")
+			}
+			var menu recordingMenu
+			tr.Press(r, cell.X+1, cell.Y, &menu, r)
+			if !called || len(menu.items) != 0 {
+				t.Fatal("clicking the kept dropdown must run its action without opening overflow")
+			}
+			tr.Layout(core.Rect{X: r.X, Y: r.Y, W: 180, H: 1}, "Refresh rate:")
+			if !tr.PrefixShown(core.Rect{X: r.X, Y: r.Y, W: 180, H: 1}) || len(tr.Hidden) != 0 {
+				t.Fatal("widening the row must restore prefix and ordinary controls")
+			}
+		}
+	}
+}
+
+func TestToolRowReservesMinimumWidthForKeptCell(t *testing.T) {
+	tr := newTestToolRow("Refresh", "History")
+	tr.Cells[1].KeepVisible = true
+	tr.Cells[1].MinWidth = 25
+	r := core.Rect{W: 35, H: 1}
+	tr.Layout(r, "")
+	cell := tr.Cells[1].Rect
+	if cell.W != 25 || cell.Right() > r.Right() || tr.More.Rect.IsZero() ||
+		tr.More.Rect.Right() >= cell.X || tr.CellAt(cell.Right()-1, cell.Y) != 1 {
+		t.Fatal("minimum width must participate in fitting, placement, and hit testing")
+	}
+}
+
+func TestToolRowKeepVisibleDoesNotHideFittingPrefix(t *testing.T) {
+	tr := newTestToolRow("A", "B")
+	tr.Cells[1].KeepVisible = true
+	r := core.Rect{W: 15, H: 1}
+	tr.Layout(r, "Label:")
+	if !tr.PrefixShown(r) || len(tr.Hidden) != 0 || !tr.More.Rect.IsZero() {
+		t.Fatal("keeping a cell visible must not hide a prefix when the whole row fits")
 	}
 }
 
