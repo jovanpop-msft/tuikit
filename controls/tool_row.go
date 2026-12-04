@@ -26,6 +26,12 @@ type ToolCell struct {
 	Disabled bool
 	Action   func()
 
+	// KeepVisible hides ordinary cells first when space runs out. Kept cells
+	// follow More when the row overflows, and enter More only as a last resort.
+	KeepVisible bool
+	// MinWidth reserves cell columns including the two padding columns.
+	MinWidth int
+
 	// Reason is what to tell the user when they click the cell while it is
 	// disabled — the rights they are missing, typically. Swallowing the click
 	// silently is the thing the context-gating rule exists to prevent. Empty
@@ -37,6 +43,10 @@ type ToolCell struct {
 	// "neither drawn nor hit-tested". Truncating instead would put half a label
 	// on the row and still accept clicks on it.
 	Rect core.Rect
+}
+
+func (c ToolCell) width() int {
+	return max(core.DisplayWidth(c.Label)+2, c.MinWidth)
 }
 
 // ToolRow is a panel's one-row text toolbar: layout, hit-testing, the "More ▾"
@@ -52,9 +62,8 @@ type ToolRow struct {
 	// fitted or the row is too narrow even for it.
 	More ToolCell
 
-	// Hidden holds the indexes of the Cells Layout could not place — always a
-	// suffix of the row, so the overflow menu holds the row's tail rather than
-	// a scattered subset of it.
+	// Hidden holds the indexes of the Cells Layout could not place, in cell
+	// order. It is a suffix unless a cell opts into KeepVisible.
 	Hidden []int
 
 	// NoOverflow drops the cells that do not fit instead of collapsing them
@@ -78,6 +87,8 @@ type ToolRow struct {
 	// a row whose reasons are whole sentences and whose labels carry a value
 	// ("Metric: Duration ▾"), where the prefix reads as a second colon clause.
 	ReasonOnly bool
+
+	prefixHidden bool
 }
 
 // MenuShower is what OverflowMenu pops its menu on; *ContextMenu is one.
@@ -150,8 +161,9 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 // placed plus one gap — More included — which is where a host puts whatever shares
 // the row (a filter field, a right-aligned status).
 //
-// Cells that do not fit are hidden right to left by the same policy Toolbar uses
-// (hideToFit), with room for More taken out of the row first, or the cell that
+// Cells that do not fit are hidden right to left, ordinary cells before
+// KeepVisible cells, by the policy Toolbar uses (hideToFit), with room for More
+// taken out of the row first, or the cell that
 // stands in for the overflow would overflow. More is placed even when it holds the
 // whole row: a menu that is the entire toolbar still reaches every action. It also
 // takes the prefix's place on a row too narrow for both, since a label naming
@@ -159,6 +171,7 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 // for More itself goes without (see PrefixShown).
 func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	tr.More, tr.Hidden = ToolCell{}, nil
+	tr.prefixHidden = false
 	for i := range tr.Cells {
 		tr.Cells[i].Rect = core.Rect{}
 	}
@@ -172,9 +185,33 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	moreW := core.DisplayWidth(Strings.More) + 2
 
 	shown := make([]bool, len(tr.Cells))
-	order := make([]int, len(tr.Cells))
+	order := make([]int, 0, len(tr.Cells))
+	keptWidth, totalWidth, ordinary := 0, x0, false
 	for i := range shown {
-		shown[i], order[i] = true, len(tr.Cells)-1-i
+		shown[i] = true
+		w := tr.Cells[i].width() + ToolRowGap
+		totalWidth += w
+		if tr.Cells[i].KeepVisible {
+			keptWidth += w
+		} else {
+			ordinary = true
+		}
+	}
+	for _, kept := range []bool{false, true} {
+		for i := len(tr.Cells) - 1; i >= 0; i-- {
+			if tr.Cells[i].KeepVisible == kept {
+				order = append(order, i)
+			}
+		}
+	}
+	if keptWidth > 0 && totalWidth-ToolRowGap > r.Right() {
+		if ordinary && !tr.NoOverflow {
+			keptWidth += moreW + ToolRowGap
+		}
+		if x0+keptWidth-ToolRowGap > r.Right() {
+			x0 = r.X + 1
+			tr.prefixHidden = prefix != ""
+		}
 	}
 	need := func(shown []bool) int {
 		x, placed, hidden := x0, false, false
@@ -183,7 +220,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 				hidden = true
 				continue
 			}
-			x += core.DisplayWidth(c.Label) + 2 + ToolRowGap
+			x += c.width() + ToolRowGap
 			placed = true
 		}
 		if hidden && !tr.NoOverflow {
@@ -197,15 +234,21 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	}
 	hideToFit(shown, order, need, r.W)
 
-	x := x0
 	for i := range tr.Cells {
 		if !shown[i] {
 			tr.Hidden = append(tr.Hidden, i)
-			continue
 		}
-		w := core.DisplayWidth(tr.Cells[i].Label) + 2
+	}
+	x := x0
+	place := func(i int) {
+		w := tr.Cells[i].width()
 		tr.Cells[i].Rect = core.Rect{X: x, Y: r.Y, W: w, H: 1}
 		x += w + ToolRowGap
+	}
+	for i := range tr.Cells {
+		if shown[i] && (len(tr.Hidden) == 0 || tr.NoOverflow || !tr.Cells[i].KeepVisible) {
+			place(i)
+		}
 	}
 	if len(tr.Hidden) == 0 || tr.NoOverflow {
 		return x
@@ -217,13 +260,18 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 		tr.More = ToolCell{Label: Strings.More, Rect: core.Rect{X: x, Y: r.Y, W: moreW, H: 1}}
 		x += moreW + ToolRowGap
 	}
+	for i := range tr.Cells {
+		if shown[i] && tr.Cells[i].KeepVisible {
+			place(i)
+		}
+	}
 	return x
 }
 
 // PrefixShown reports whether the prefix Layout was given still has its place
 // — More takes it on a row too narrow for both. r is the rect Layout was given.
 func (tr *ToolRow) PrefixShown(r core.Rect) bool {
-	return tr.More.Rect.IsZero() || tr.More.Rect.X > r.X+1
+	return !tr.prefixHidden && (tr.More.Rect.IsZero() || tr.More.Rect.X > r.X+1)
 }
 
 // CellAt returns the index of the cell under (mx, my), or -1. A hidden cell is
@@ -238,8 +286,9 @@ func (tr *ToolRow) CellAt(mx, my int) int {
 }
 
 // MenuAnchor is where a popup for cell i (i < 0: the More cell) drops: one row
-// below the cell's left edge, or one row below fallback's top-left when the cell
-// is hidden (zero Rect) or i is past the row. A host passes its own rect as
+// below the cell's left edge. A hidden cell uses More's anchor instead. An
+// index past the row or a missing More falls back to one row below fallback's
+// top-left. A host passes its own rect as
 // fallback, so a menu reached by key binding for a cell folded into More still
 // opens inside the panel rather than at the screen origin.
 func (tr *ToolRow) MenuAnchor(i int, fallback core.Rect) (x, y int) {
@@ -249,6 +298,9 @@ func (tr *ToolRow) MenuAnchor(i int, fallback core.Rect) (x, y int) {
 		r = tr.More.Rect
 	case i < len(tr.Cells):
 		r = tr.Cells[i].Rect
+		if r.IsZero() {
+			r = tr.More.Rect
+		}
 	}
 	if r.IsZero() {
 		r = fallback
