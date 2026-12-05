@@ -107,8 +107,17 @@ type DataGrid struct {
 	selRow    int
 	scrollRow int
 	scrollCol int
-	status    string
-	active    bool
+
+	// revealPending is a SetSelectedRow/SetSelectedCell made while the grid
+	// had no data rows to show (before its first SetBounds, as a property
+	// page builds its form): it could not scroll then, so the first SetBounds
+	// with room scrolls the selection into view. Without it a sheet opened on
+	// row 240 of 400 showed the top rows, the selection off-screen. An
+	// explicit SetScroll drops it; after SetData it reveals row 0, a no-op.
+	revealPending bool
+
+	status string
+	active bool
 
 	// statusStyle, when set, overrides the status bar's default
 	// GridHeader/TextDim look — the query-results grid's yellow bar. A func,
@@ -313,7 +322,12 @@ func (g *DataGrid) SetBounds(x, y, w, h int) {
 	}
 	g.rect = r
 	g.computeColWidths()
+	reveal := g.revealPending
 	g.SetScroll(g.scrollRow, g.scrollCol)
+	if reveal {
+		g.revealPending = g.dataRows() == 0
+		g.ensureVisible(g.dataRows())
+	}
 }
 
 // Bounds is the rectangle SetBounds last placed the grid at — what a
@@ -673,6 +687,7 @@ func (g *DataGrid) SetScroll(row, col int) {
 	// "last column that fits". The viewport counts as at least one row: on a grid
 	// too short for a data row the bound was rows.Len(), past the last row, and
 	// the grid drew blank once it grew until a key moved the selection.
+	g.revealPending = false
 	g.scrollRow = core.Clamp(row, 0, max(0, g.rows.Len()-max(1, g.dataRows())))
 	g.scrollCol = core.Clamp(col, 0, max(0, len(g.columns)-1))
 }
@@ -694,6 +709,7 @@ func (g *DataGrid) SetSelectedRow(i int) {
 	}
 	g.selRow = core.Clamp(i, 0, g.rows.Len()-1)
 	g.ensureVisible(g.dataRows())
+	g.revealPending = g.dataRows() == 0
 }
 
 // SetSelectedCell sets the selected row and column (both clamped) and scrolls
@@ -710,6 +726,7 @@ func (g *DataGrid) SetSelectedCell(row, col int) {
 	g.selCol = core.Clamp(col, 0, max(0, len(g.columns)-1))
 	g.ensureVisible(g.dataRows())
 	g.ensureVisibleCol()
+	g.revealPending = g.dataRows() == 0
 }
 
 // Focus sets the focused state, dimming the selection highlight when false.

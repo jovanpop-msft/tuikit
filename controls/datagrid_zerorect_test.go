@@ -77,6 +77,56 @@ func TestSelectionOnALaidOutGridStillScrolls(t *testing.T) {
 	}
 }
 
+// A selection made before layout is revealed by the first SetBounds with room
+// for a row: a property page builds its grid, selects the row it was opened
+// on, and is laid out only when shown — it opened at the top, the selection
+// off-screen. Through SetDataPreservingView too (the page's redraw after the
+// select). An explicit SetScroll in between drops the reveal; SetData's row 0
+// needs none.
+func TestSelectionBeforeLayoutIsRevealedAtTheFirstSetBounds(t *testing.T) {
+	rows := make([][]string, 100)
+	for i := range rows {
+		rows[i] = []string{fmt.Sprint(i)}
+	}
+	for name, c := range map[string]struct {
+		act  func(*DataGrid)
+		want int
+	}{
+		"SetSelectedRow":  {func(g *DataGrid) { g.SetSelectedRow(60) }, 60 - 7 + 1},
+		"SetSelectedCell": {func(g *DataGrid) { g.SetSelectedCell(60, 0) }, 60 - 7 + 1},
+		"then SetDataPreservingView": {func(g *DataGrid) {
+			g.SetSelectedRow(60)
+			g.SetDataPreservingView([]string{"n"}, rows)
+		}, 60 - 7 + 1},
+		"on a laid-out grid too short, then grown": {func(g *DataGrid) {
+			g.SetBounds(0, 0, 20, 2)
+			g.SetSelectedRow(60)
+		}, 60 - 7 + 1},
+		"then SetScroll":          {func(g *DataGrid) { g.SetSelectedRow(60); g.SetScroll(10, 0) }, 10},
+		"then SetData":            {func(g *DataGrid) { g.SetSelectedRow(60); g.SetData([]string{"n"}, rows) }, 0},
+		"a row on the first page": {func(g *DataGrid) { g.SetSelectedRow(3) }, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetData([]string{"n"}, rows)
+			c.act(g)
+			g.SetBounds(0, 0, 20, 10) // 7 data rows
+			if got := g.ScrollRow(); got != c.want {
+				t.Errorf("ScrollRow() = %d, want %d", got, c.want)
+			}
+			if g.revealPending {
+				t.Error("still pending after the reveal")
+			}
+			// Revealed once: a later resize keeps what the user scrolled to.
+			g.SetScroll(0, 0)
+			g.SetBounds(0, 0, 20, 12)
+			if got := g.ScrollRow(); got != 0 {
+				t.Errorf("after a second SetBounds ScrollRow() = %d, want the 0 set since", got)
+			}
+		})
+	}
+}
+
 // A grid under three rows high shows no data rows. dataRows was once negative
 // there, so PgDn paged backwards (selRow -2 on a one-row grid) and PgUp past the
 // last row; growing the grid and pressing any key copied the bad row into
