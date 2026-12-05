@@ -397,6 +397,12 @@ func (m *TreeModel[N]) Reload(n N) {
 	}
 }
 
+// RebuildWithConnectedBranches changes the prefix mode and projects replacement
+// rows together, so horizontal scroll is clamped against the final row widths.
+func (m *TreeModel[N]) RebuildWithConnectedBranches(on bool) {
+	m.rebuild(&on)
+}
+
 // Rebuild projects the tree into the TreeView, releases the nodes retired
 // since the last one, and puts the selection back on the node it belongs to.
 //
@@ -408,6 +414,10 @@ func (m *TreeModel[N]) Reload(n N) {
 // higher reload re-created is resolved the same way first. With the whole root
 // gone, the clamped row is reported.
 func (m *TreeModel[N]) Rebuild() {
+	m.rebuild(nil)
+}
+
+func (m *TreeModel[N]) rebuild(connectedBranches *bool) {
 	var prev N
 	has, onPlaceholder := false, false
 	if tn := m.view.SelectedNode(); tn != nil {
@@ -421,6 +431,9 @@ func (m *TreeModel[N]) Rebuild() {
 	flat := make([]TreeNode, 0, 32)
 	for _, r := range m.roots {
 		flat = m.flatten(flat, r, 0)
+	}
+	if connectedBranches != nil {
+		m.view.connectedBranches = *connectedBranches
 	}
 	m.view.SetNodes(flat)
 	m.release()
