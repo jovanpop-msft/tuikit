@@ -33,7 +33,7 @@ tuikit/
 ├── theme/      Colour palette + derived tcell.Style helpers — palette.go, styles.go (tree selection/current styles included)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
-│               gutter), screen.go, drawing.go, strutil.go (width,
+│               gutter), screen.go, drawing.go, strutil.go (width, ClippedTextWidth,
 │               truncate, wrap, pad; FormatThousands; FormatBytes: a
 │               binary-unit size, unit chosen after rounding; FormatClock:
 │               a truncating HH:MM:SS;
@@ -49,6 +49,9 @@ tuikit/
 │               LineWheel),
 │               wrap_hanging.go (WrapHanging: wrap keeping spacing, hung
 │               under a line's second column),
+│               treeprefix.go (AppendTreePrefix: connected branches and
+│               optional expansion markers; PrefixColumns: the shared
+│               draw/hit-test geometry, including configurable level width),
 │               runecol.go (rune index ↔ display column), wordutil.go (word
 │               boundaries for Editor and InputField), clip_screen.go
 │               (ClipScreen: a tcell.Screen that drops writes outside a clip

@@ -32,10 +32,8 @@ type TreeNode struct {
 }
 
 // onText reports whether virtual column vcol (scrollX already added) falls
-// on n's icon or label, as Draw lays the row out: indent, 4-column expander,
-// then "icon " and the label.
-func (n *TreeNode) onText(vcol int) bool {
-	start := n.Depth*2 + 4
+// on n's icon or label, starting at the rendered content column.
+func (n *TreeNode) onText(vcol, start int) bool {
 	return vcol >= start && vcol < start+n.textWidth()
 }
 
@@ -69,7 +67,10 @@ func (n *TreeNode) iconText() string {
 type TreeView struct {
 	rect core.Rect
 
-	nodes []TreeNode // flat, ordered visible list
+	nodes              []TreeNode // flat, ordered visible list
+	connectedBranches  bool
+	branchGuides       []treeBranchGuide
+	branchContinuation []bool
 
 	sel    int
 	scroll int
@@ -143,6 +144,75 @@ func NewTreeView() *TreeView {
 
 // SetTitle sets the text drawn in the tree's top border.
 func (tv *TreeView) SetTitle(title string) { tv.title = title }
+
+type treeBranchGuide struct {
+	parent      int
+	nextSibling bool
+}
+
+var treeBranchLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
+
+// SetConnectedBranches opts into plain tree branches underneath parent content.
+// Input policy, selection and gesture state stay unchanged; hit areas follow
+// the rendered prefix. Roots have no prefix, only their text.
+func (tv *TreeView) SetConnectedBranches(on bool) {
+	if tv.connectedBranches == on {
+		return
+	}
+	tv.connectedBranches = on
+	tv.rebuildBranchGuides()
+	tv.measureContent()
+}
+
+func (tv *TreeView) prefixGeometry(n TreeNode) (start, width int) {
+	if tv.connectedBranches {
+		return treeBranchLayout.PrefixColumns(core.TreePrefixRow{Depth: n.Depth})
+	}
+	return n.Depth * 2, 4
+}
+
+func (tv *TreeView) rebuildBranchGuides() {
+	if !tv.connectedBranches {
+		tv.branchGuides = nil
+		return
+	}
+	if cap(tv.branchGuides) < len(tv.nodes) {
+		tv.branchGuides = make([]treeBranchGuide, len(tv.nodes), max(len(tv.nodes), 2*cap(tv.branchGuides)))
+	} else {
+		tv.branchGuides = tv.branchGuides[:len(tv.nodes)]
+	}
+	for i, node := range tv.nodes {
+		parent := i - 1
+		for parent >= 0 && tv.nodes[parent].Depth > node.Depth {
+			parent = tv.branchGuides[parent].parent
+		}
+		if parent >= 0 && tv.nodes[parent].Depth == node.Depth {
+			tv.branchGuides[parent].nextSibling = true
+			parent = tv.branchGuides[parent].parent
+		}
+		tv.branchGuides[i] = treeBranchGuide{parent: parent}
+	}
+}
+
+func (tv *TreeView) appendConnectedPrefix(line *strings.Builder, idx int) {
+	node := tv.nodes[idx]
+	count := max(0, node.Depth-1)
+	if cap(tv.branchContinuation) < count {
+		tv.branchContinuation = make([]bool, count, max(count, 2*cap(tv.branchContinuation)))
+	} else {
+		tv.branchContinuation = tv.branchContinuation[:count]
+		clear(tv.branchContinuation)
+	}
+	for p := tv.branchGuides[idx].parent; p >= 0; p = tv.branchGuides[p].parent {
+		if depth := tv.nodes[p].Depth; depth > 0 && depth <= count {
+			tv.branchContinuation[depth-1] = tv.branchGuides[p].nextSibling
+		}
+	}
+	core.AppendTreePrefix(line, core.TreePrefixRow{
+		Depth: node.Depth, LastSibling: !tv.branchGuides[idx].nextSibling,
+		Continuation: tv.branchContinuation,
+	}, treeBranchLayout)
+}
 
 // SetTitleButton pins a clickable "[label]" to the right end of the top
 // border, before the optional close button. A click on it runs action; while on reports
@@ -288,6 +358,8 @@ func (tv *TreeView) Focused() bool { return tv.active }
 
 // SetNodes replaces the entire visible node list, typically rebuilt in OnExpand
 // after loading children.
+// Republish depth or row-order edits through SetNodes; state flags may change
+// in place, but structural guides are rebuilt only here or when mode changes.
 //
 // The selection follows the selected node's ID, and its row keeps its screen line
 // unless that would leave blank rows below the last node while rows hide above (a
@@ -304,6 +376,7 @@ func (tv *TreeView) SetNodes(nodes []TreeNode) {
 	}
 	line := tv.sel - tv.scroll
 	tv.nodes = nodes
+	tv.rebuildBranchGuides()
 	if i := tv.indexOf(prevID); hadSel && i >= 0 {
 		tv.sel = i
 		tv.scroll = max(0, i-line)
@@ -315,8 +388,12 @@ func (tv *TreeView) SetNodes(nodes []TreeNode) {
 	// iteration: nothing renders until an arrow key recomputes scroll.
 	tv.ensureVisible(tv.rect.Inner(1).H)
 
+	tv.measureContent()
+}
+
+func (tv *TreeView) measureContent() {
 	tv.contentW = 0
-	for _, n := range nodes {
+	for _, n := range tv.nodes {
 		if w := tv.lineWidth(n); w > tv.contentW {
 			tv.contentW = w
 		}
@@ -334,11 +411,10 @@ func (tv *TreeView) indexOf(id TreeNodeID) int {
 	return -1
 }
 
-// lineWidth returns n's rendered row width in display columns: indent (2 per
-// depth level) + the 4-column expander field + the icon and its separating
-// space, if any + the label.
+// lineWidth returns n's rendered width, including its prefix and icon separator.
 func (tv *TreeView) lineWidth(n TreeNode) int {
-	return n.Depth*2 + 4 + n.textWidth()
+	start, width := tv.prefixGeometry(n)
+	return start + width + n.textWidth()
 }
 
 // SelectID selects the node with the given ID, if present, and fires OnSelect,
@@ -397,15 +473,6 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		node := tv.nodes[idx]
 		y := inner.Y + row
 
-		expander := "    "
-		if node.HasKids {
-			if node.Expanded {
-				expander = "[-] "
-			} else {
-				expander = "[+] "
-			}
-		}
-
 		style := theme.StylePanel()
 		if idx == tv.sel {
 			style = theme.StyleTreeSelected()
@@ -423,8 +490,20 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		// and drawn through DrawTextOffset, so tv.scrollX shifts it uniformly and wide
 		// glyphs measure by display column, not rune.
 		var line strings.Builder
-		line.WriteString(strings.Repeat(" ", node.Depth*2))
-		line.WriteString(expander)
+		if tv.connectedBranches {
+			tv.appendConnectedPrefix(&line, idx)
+		} else {
+			expander := "    "
+			if node.HasKids {
+				if node.Expanded {
+					expander = "[-] "
+				} else {
+					expander = "[+] "
+				}
+			}
+			line.WriteString(strings.Repeat(" ", node.Depth*2))
+			line.WriteString(expander)
+		}
 		if icon := node.iconText(); icon != "" {
 			line.WriteString(icon)
 			line.WriteByte(' ')
@@ -645,8 +724,13 @@ func (tv *TreeView) SelectionAnchor() (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	inner := tv.rect.Inner(1)
-	// n.Depth*2 is a virtual column (see Draw's row-line layout), translated back
+	// The prefix starts at a virtual column, translated back
 	// through tv.scrollX like the expander hit-test and clamped, so a node scrolled
 	// left of the panel still pops its menu on screen.
-	return inner.X + max(0, n.Depth*2-tv.scrollX), inner.Y + (tv.sel - tv.scroll), true
+	start, _ := tv.prefixGeometry(*n)
+	offset := max(0, start-tv.scrollX)
+	if tv.connectedBranches {
+		offset = min(offset, max(0, inner.W-1))
+	}
+	return inner.X + offset, inner.Y + (tv.sel - tv.scroll), true
 }

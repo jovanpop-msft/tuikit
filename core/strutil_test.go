@@ -28,6 +28,28 @@ func TestDisplayWidth(t *testing.T) {
 	}
 }
 
+func TestClippedTextWidth(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		limit int
+		want  int
+	}{
+		{"abc", -1, 0},
+		{"abc", 2, 2},
+		{"\u754cScan", 1, 0},
+		{"\u754cScan", 2, 2},
+		{"a\u754cb", 2, 1},
+		{"e\u0301x", 1, 1},
+		{"\u0301x", 1, 1},
+		{"\U0001f1fa\U0001f1f8x", 1, 0},
+		{"\U0001f1fa\U0001f1f8x", 3, 3},
+	} {
+		if got := ClippedTextWidth(c.text, c.limit); got != c.want {
+			t.Fatalf("clipped width of %q at %d = %d, want %d", c.text, c.limit, got, c.want)
+		}
+	}
+}
+
 func TestTruncate(t *testing.T) {
 	cases := []struct {
 		s    string
