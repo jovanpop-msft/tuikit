@@ -5,8 +5,135 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func assertMenuTextStyle(t *testing.T, s *tuikittest.Screen, text string, fg, bg tcell.Color) {
+	t.Helper()
+	x, y, found := s.Find(text)
+	if !found {
+		t.Fatalf("%q not drawn:\n%s", text, s.Snapshot())
+	}
+	if got, want := s.StyleAt(x, y), theme.On(bg, fg); got != want {
+		t.Fatalf("%q style = %v, want %v", text, got, want)
+	}
+}
+
+func TestMenuBarColorsFollowOpenState(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	mb := newTestMenuBar()
+	s := tuikittest.NewScreen(40, 15)
+	custom := theme.Default
+	custom.MenuBarOpenText = tcell.NewRGBColor(220, 190, 90)
+	for name, p := range map[string]theme.Palette{
+		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Custom": custom,
+	} {
+		t.Run(name, func(t *testing.T) {
+			theme.SetPalette(p)
+			mb.Close()
+			mb.hoverMenu = -1
+			mb.Draw(s)
+			assertMenuTextStyle(t, s, "Edit", p.MenuText, p.MenuBar)
+			mb.Open()
+			mb.Draw(s)
+			want := p.MenuText
+			if name == "MCRetro" {
+				want = tcell.NewRGBColor(255, 255, 255)
+			} else if name == "Custom" {
+				want = tcell.NewRGBColor(220, 190, 90)
+			}
+			assertMenuTextStyle(t, s, "Edit", want, p.MenuBar)
+			assertMenuTextStyle(t, s, "File", p.MenuSelectedText, p.MenuSelected)
+			if s.StyleAt(35, 0) != theme.StyleMenuBar() {
+				t.Fatal("opening the menu changed the unused bar/toolbar ground")
+			}
+			mb.Close()
+			mb.Draw(s)
+			assertMenuTextStyle(t, s, "Edit", p.MenuText, p.MenuBar)
+		})
+	}
+}
+
+func TestPopupMenuColorsAcrossHostsAndCascades(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	items := []MenuItem{
+		{Label: "Selected", Shortcut: "Ctrl+S"},
+		{Label: "Checked", Shortcut: "Ctrl+C", Checked: func() bool { return true }},
+		{Label: "Disabled", Shortcut: "Ctrl+D", Enabled: func() bool { return false }},
+		{Label: "Cascade", Sub: []MenuItem{
+			{Label: "Nested selected"},
+			{Label: "Nested normal", Shortcut: "Alt+N"},
+			{Label: "Nested disabled", Enabled: func() bool { return false }},
+		}},
+	}
+	custom := theme.Default
+	custom.PopupMenuText = tcell.NewRGBColor(230, 170, 120)
+	custom.PopupMenuShortcutText = tcell.NewRGBColor(120, 210, 240)
+	for name, p := range map[string]theme.Palette{
+		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Custom": custom,
+	} {
+		for _, host := range []string{"bar", "context"} {
+			t.Run(name+"/"+host, func(t *testing.T) {
+				p := p
+				theme.SetPalette(p)
+				s := tuikittest.NewScreen(100, 30)
+				var draw func()
+				var key func(tcell.Key)
+				if host == "bar" {
+					mb := NewMenuBar()
+					mb.SetBounds(0, 0, 100)
+					mb.SetMenus([]Menu{{Label: "File", Items: items}})
+					mb.Open()
+					draw = func() { mb.Draw(s); mb.DrawOverlay(s) }
+					key = func(k tcell.Key) { mb.HandleKey(tcell.NewEventKey(k, "", 0)) }
+				} else {
+					cm := &ContextMenu{}
+					cm.Show(2, 2, items)
+					cm.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+					draw = func() { cm.DrawOverlay(s) }
+					key = func(k tcell.Key) { cm.HandleKey(tcell.NewEventKey(k, "", 0)) }
+				}
+				label, suffix := p.MenuText, p.MenuTextDim
+				if name == "MCRetro" {
+					label, suffix = tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(255, 255, 255)
+				} else if name == "Custom" {
+					label, suffix = tcell.NewRGBColor(230, 170, 120), tcell.NewRGBColor(120, 210, 240)
+				}
+				draw()
+				assertMenuTextStyle(t, s, "Selected", p.MenuSelectedText, p.MenuSelected)
+				assertMenuTextStyle(t, s, "Ctrl+S", p.MenuSelectedText, p.MenuSelected)
+				assertMenuTextStyle(t, s, "Checked", label, p.MenuBar)
+				assertMenuTextStyle(t, s, MenuTick, label, p.MenuBar)
+				assertMenuTextStyle(t, s, "Ctrl+C", suffix, p.MenuBar)
+				assertMenuTextStyle(t, s, "Disabled", p.TextDisabled, p.MenuBar)
+				assertMenuTextStyle(t, s, "Ctrl+D", p.TextDisabled, p.MenuBar)
+				assertMenuTextStyle(t, s, "▸", suffix, p.MenuBar)
+				if name == "Custom" {
+					p.PopupMenuText = tcell.NewRGBColor(200, 220, 130)
+					p.PopupMenuShortcutText = tcell.NewRGBColor(190, 150, 230)
+					theme.SetPalette(p)
+					label, suffix = tcell.NewRGBColor(200, 220, 130), tcell.NewRGBColor(190, 150, 230)
+					draw()
+					assertMenuTextStyle(t, s, "Checked", label, p.MenuBar)
+					assertMenuTextStyle(t, s, "Ctrl+C", suffix, p.MenuBar)
+				}
+				key(tcell.KeyDown)
+				key(tcell.KeyDown)
+				key(tcell.KeyRight)
+				draw()
+				assertMenuTextStyle(t, s, "Nested selected", p.MenuSelectedText, p.MenuSelected)
+				assertMenuTextStyle(t, s, "Nested normal", label, p.MenuBar)
+				assertMenuTextStyle(t, s, "Alt+N", suffix, p.MenuBar)
+				assertMenuTextStyle(t, s, "Nested disabled", p.TextDisabled, p.MenuBar)
+			})
+		}
+	}
+}
 
 func newTestMenuBar() *MenuBar {
 	mb := NewMenuBar()

@@ -9,7 +9,26 @@ import (
 	"github.com/clipperhouse/displaywidth"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 )
+
+func TestGridVerticalSeparatorRune(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	p := theme.Default
+	for _, tc := range []struct{ input, want rune }{
+		{0, '|'}, {'|', '|'}, {'│', '│'}, {'!', '!'},
+		{-1, '|'}, {0xD800, '|'}, {0x110000, '|'},
+		{'\t', '|'}, {'\n', '|'}, {'\u0301', '|'}, {'\u200D', '|'},
+		{'界', '|'}, {'🙂', '|'},
+	} {
+		p.GridVerticalSeparatorRune = tc.input
+		theme.SetPalette(p)
+		if got := GridVerticalSeparatorRune(); got != tc.want {
+			t.Errorf("%U resolved to %U, want %U", tc.input, got, tc.want)
+		}
+	}
+}
 
 func TestBlendColor(t *testing.T) {
 	black := tcell.NewRGBColor(0, 0, 0)

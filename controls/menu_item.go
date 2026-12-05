@@ -186,8 +186,8 @@ func menuRowStyles(enabled, selected bool) (label, suffix tcell.Style) {
 		st := theme.StyleMenuSelected()
 		return st, st
 	default:
-		return theme.StyleMenuBar(),
-			theme.StyleMenuDim()
+		return theme.StylePopupMenu(),
+			theme.StylePopupMenuShortcut()
 	}
 }
 

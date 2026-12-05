@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -11,7 +12,6 @@ import (
 // lineMarks reads row y back as one character per column: 'h' for a cell on
 // the current-line background, 's' for the selection style, '.' otherwise.
 func lineMarks(s *tuikittest.Screen, y, w int) string {
-	p := theme.Active()
 	sel := theme.StyleSelected()
 	var sb strings.Builder
 	for x := range w {
@@ -19,13 +19,34 @@ func lineMarks(s *tuikittest.Screen, y, w int) string {
 		switch {
 		case st == sel:
 			sb.WriteByte('s')
-		case st.GetBackground() == p.GridRowAlt:
+		case st.GetBackground() == theme.StyleEditorCurrentLine().GetBackground():
 			sb.WriteByte('h')
 		default:
 			sb.WriteByte('.')
 		}
 	}
 	return sb.String()
+}
+
+func TestCurrentLineBackgroundIndependentOfGridRows(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, wrap := range []bool{false, true} {
+		e := styleEditor("aaaa bbbb cccc\nx", 6, 5)
+		e.SetWrapMode(wrap)
+		e.SetCurrentLineHighlight(true)
+		p := theme.Default
+		p.GridRowAlt = p.PanelBg
+		for _, bg := range []tcell.Color{tcell.NewRGBColor(10, 20, 30), tcell.NewRGBColor(40, 50, 60)} {
+			p.EditorCurrentLineBg = bg
+			theme.SetPalette(p)
+			s := tuikittest.NewScreen(6, 5)
+			e.Draw(s)
+			if got := s.StyleAt(0, 0).GetBackground(); got != bg {
+				t.Errorf("wrap=%v: current line background=%v, want %v", wrap, got, bg)
+			}
+		}
+	}
 }
 
 // The cursor's line is shaded across the whole content width, padding

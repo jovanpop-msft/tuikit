@@ -155,7 +155,7 @@ func (d *PropertiesDialog) Draw(s tcell.Screen) {
 	hdrStyle := theme.StyleGridHeader()
 	core.FillRect(s, core.Rect{X: inner.X, Y: inner.Y + 1, W: inner.W, H: 1}, ' ', hdrStyle)
 	core.DrawTextClipped(s, inner.X+1, inner.Y+1, keyW, hdrStyle, Strings.PropertyCol)
-	core.PutRune(s, inner.X+keyW+2, inner.Y+1, '|', hdrStyle)
+	core.PutRune(s, inner.X+keyW+2, inner.Y+1, core.GridVerticalSeparatorRune(), hdrStyle)
 	core.DrawTextClipped(s, inner.X+keyW+4, inner.Y+1, inner.W-keyW-4, hdrStyle, Strings.ValueCol)
 
 	keyStyle := theme.StyleDialogAccent().Bold(true)
@@ -186,7 +186,7 @@ func (d *PropertiesDialog) Draw(s tcell.Screen) {
 		}
 		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}, ' ', vs)
 		core.DrawTextClipped(s, inner.X+1, y, keyW, ks, pr.Key)
-		core.PutRune(s, inner.X+keyW+2, y, '|', vs)
+		core.PutRune(s, inner.X+keyW+2, y, core.GridVerticalSeparatorRune(), vs)
 		core.DrawTextClipped(s, inner.X+keyW+4, y, inner.W-keyW-4, vs, pr.Value)
 	}
 	if len(d.rows) > dataH {

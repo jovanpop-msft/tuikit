@@ -31,8 +31,8 @@ type Palette struct {
 	// TreeSelected is the shared selection ground used by StyleSelected.
 	TreeSelected tcell.Color
 	TreeHover    tcell.Color
-	// TreeSelectedBg and TreeSelectedText are tree-only selection colours:
-	// light text on blue, independent of MC's shared black-on-cyan selection.
+	// TreeSelectedBg and TreeSelectedText are the tree-only selection pair,
+	// independent of the shared selection colours.
 	// Unset colours inherit TreeSelected/SelectedText for existing custom palettes.
 	TreeSelectedBg   tcell.Color
 	TreeSelectedText tcell.Color
@@ -59,6 +59,11 @@ type Palette struct {
 	MenuText    tcell.Color
 	MenuTextDim tcell.Color
 	MenuLine    tcell.Color
+	// Optional menu foregrounds: unset roles inherit MenuText/MenuTextDim at
+	// draw time. Selected and disabled styles keep their existing roles.
+	MenuBarOpenText       tcell.Color
+	PopupMenuText         tcell.Color
+	PopupMenuShortcutText tcell.Color
 	// MenuTextHighlight is an emphasised word on a MenuBar ground (the
 	// dashboard header's instance name). Not a chart colour: mc's cyan bar
 	// leaves only its black readable in the Tango colours, so StyleMenuBarEmphasis
@@ -70,6 +75,15 @@ type Palette struct {
 	GridRowAlt   tcell.Color
 	GridSelected tcell.Color
 	GridBorder   tcell.Color
+	// GridInactiveSelectionBg is optional; unset inherits GridRowAlt.
+	GridInactiveSelectionBg tcell.Color
+	// GridVerticalSeparatorRune is optional; zero or invalid glyphs use ASCII '|'.
+	GridVerticalSeparatorRune rune
+	// GridShowParentRow replaces the separator in grids with OnParentClick.
+	GridShowParentRow bool
+	// GridFolderPrefix is display-only decoration for host-identified folders.
+	// Empty leaves folder names unchanged.
+	GridFolderPrefix string
 	// GridHeaderText is column-heading text on GridHeader.
 	GridHeaderText tcell.Color
 	// GridStatusBg and GridStatusText are the results grids' status line and the
@@ -85,6 +99,8 @@ type Palette struct {
 	EditorComment tcell.Color
 	EditorNumber  tcell.Color
 	EditorLineNum tcell.Color
+	// EditorCurrentLineBg is optional; unset inherits GridRowAlt.
+	EditorCurrentLineBg tcell.Color
 	// EditorMatch backs every find/replace hit except the current one, which
 	// wears the selection colour; the two must stay distinguishable.
 	EditorMatch tcell.Color
@@ -290,15 +306,16 @@ type mcColors struct {
 	DialogDim, DialogRed tcell.Color
 }
 
-// vgaColors are the VGA text-mode colours.
+// vgaColors start from VGA, with panel, cyan, grey and off-panel shades matched
+// to the Windows Midnight Commander comparison.
 var vgaColors = mcColors{
-	Black:         tcell.NewRGBColor(0, 0, 0),
-	Blue:          tcell.NewRGBColor(0, 0, 170),
+	Black:         tcell.NewRGBColor(12, 12, 12),
+	Blue:          tcell.NewRGBColor(0, 55, 218),
 	Green:         tcell.NewRGBColor(0, 170, 0),
-	Cyan:          tcell.NewRGBColor(0, 170, 170),
+	Cyan:          tcell.NewRGBColor(58, 150, 221),
 	Red:           tcell.NewRGBColor(170, 0, 0),
 	Brown:         tcell.NewRGBColor(170, 85, 0),
-	LightGray:     tcell.NewRGBColor(170, 170, 170),
+	LightGray:     tcell.NewRGBColor(204, 204, 204),
 	Gray:          tcell.NewRGBColor(85, 85, 85),
 	BrightBlue:    tcell.NewRGBColor(85, 85, 255),
 	BrightGreen:   tcell.NewRGBColor(85, 255, 85),
@@ -307,8 +324,8 @@ var vgaColors = mcColors{
 	BrightMagenta: tcell.NewRGBColor(255, 85, 255),
 	Yellow:        tcell.NewRGBColor(255, 255, 85),
 	White:         tcell.NewRGBColor(255, 255, 255),
-	PanelShade:    tcell.NewRGBColor(0, 0, 120),
-	RowShade:      tcell.NewRGBColor(0, 0, 140),
+	PanelShade:    tcell.NewRGBColor(0, 43, 170),
+	RowShade:      tcell.NewRGBColor(0, 48, 191),
 	DialogDim:     tcell.NewRGBColor(60, 60, 60),
 	DialogRed:     tcell.NewRGBColor(128, 0, 0),
 }
@@ -341,8 +358,24 @@ var tangoColors = mcColors{
 // softer blue, grey and teal mc shows in a modern Linux terminal.
 var MC = mcSkin(tangoColors)
 
-// MCRetro is mc's default skin in the original VGA colours.
-var MCRetro = mcSkin(vgaColors)
+// MCRetro follows mc's default skin with Windows MC colours and scoped overrides.
+var MCRetro = func() Palette {
+	p := mcSkin(vgaColors)
+	p.TreeSelectedBg = vgaColors.Cyan
+	p.TreeSelectedText = vgaColors.Black
+	p.BorderActive = p.Border
+	p.GridHeaderText = tcell.NewRGBColor(249, 241, 165)
+	p.MenuBarOpenText = vgaColors.White
+	p.PopupMenuText = vgaColors.White
+	p.PopupMenuShortcutText = vgaColors.White
+	p.GridRowAlt = p.PanelBg
+	p.GridVerticalSeparatorRune = '│'
+	p.GridShowParentRow = true
+	p.GridFolderPrefix = "/"
+	p.EditorCurrentLineBg = vgaColors.RowShade
+	p.GridInactiveSelectionBg = vgaColors.RowShade
+	return p
+}()
 
 // mcSkin follows mc's default skin (/usr/share/mc/skins/default.ini) in the
 // colour set c: light grey on blue panels and editor, black on light grey

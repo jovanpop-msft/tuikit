@@ -4,9 +4,39 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDataGridInactiveSelectionHasIndependentBackground(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	g := NewDataGrid()
+	g.SetBounds(0, 0, 40, 8)
+	g.SetCellCursor(true)
+	g.SetSource([]string{"name", "n"}, groupedSource())
+	p := theme.Default
+	p.GridRowAlt = p.PanelBg
+	for _, bg := range []tcell.Color{tcell.NewRGBColor(10, 20, 30), tcell.NewRGBColor(40, 50, 60)} {
+		p.GridInactiveSelectionBg = bg
+		theme.SetPalette(p)
+		for _, row := range []int{0, 1} {
+			g.SetSelectedRow(row)
+			g.Focus(false)
+			s := tuikittest.NewScreen(40, 8)
+			g.Draw(s)
+			if got, want := s.StyleAt(2, row+2), theme.On(bg, p.TextHighlight); got != want {
+				t.Errorf("row=%d: inactive selection=%v, want %v", row, got, want)
+			}
+			g.Focus(true)
+			g.Draw(s)
+			if got, want := s.StyleAt(2, row+2), theme.StyleGridSelected(); got != want {
+				t.Errorf("row=%d: active selection=%v, want %v", row, got, want)
+			}
+		}
+	}
+}
 
 // kindSource is a RowSource whose rows carry a kind: the Extended Events
 // viewer's grouped view, reduced to its shape.
@@ -27,6 +57,53 @@ func groupedSource() kindSource {
 			{"b", "2"},
 		},
 		kinds: []RowKind{RowGroup, RowNormal, RowMarked},
+	}
+}
+
+func TestDataGridVerticalSeparatorsFollowLivePalette(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	g := NewDataGrid()
+	g.SetBounds(0, 0, 40, 8)
+	g.SetRowNumbers(true)
+	g.SetSource([]string{"Name", "Count", "Total", "Max"}, kindSource{
+		rows:  [][]string{{"group", "", "12", "34"}, {"a", "1", "2", "3"}},
+		kinds: []RowKind{RowGroup, RowNormal},
+	})
+	custom := theme.Default
+	custom.GridVerticalSeparatorRune = '!'
+	invalid := custom
+	invalid.GridVerticalSeparatorRune = '界'
+	for _, tc := range []struct {
+		name string
+		p    theme.Palette
+		want rune
+	}{
+		{"Dark", theme.Default, '|'}, {"Light", theme.Light, '|'},
+		{"MC", theme.MC, '|'}, {"Retro", theme.MCRetro, '│'},
+		{"custom", custom, '!'}, {"invalid", invalid, '|'},
+	} {
+		theme.SetPalette(tc.p)
+		s := tuikittest.NewScreen(40, 8)
+		g.Draw(s)
+		gw := g.gutterWidth()
+		for _, y := range []int{0, 2, 3} {
+			x := gw - 1
+			check := func() {
+				t.Helper()
+				if got, _, _ := s.Get(x, y); got != string(tc.want) {
+					t.Errorf("%s separator at (%d,%d) = %q, want %q", tc.name, x, y, got, tc.want)
+				}
+			}
+			check()
+			for col, width := range g.colWidths {
+				x += width
+				if y == 2 && col == 0 {
+					continue
+				}
+				check()
+			}
+		}
 	}
 }
 

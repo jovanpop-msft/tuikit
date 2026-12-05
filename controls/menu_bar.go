@@ -127,11 +127,15 @@ func (mb *MenuBar) Open() {
 func (mb *MenuBar) Draw(s tcell.Screen) {
 	barStyle := theme.StyleMenuBar()
 	core.FillRect(s, mb.rect, ' ', barStyle)
+	labelStyle := barStyle
+	if mb.openMenu >= 0 {
+		labelStyle = theme.StyleMenuBarOpen()
+	}
 
 	col := mb.rect.X + 1
 	for i, m := range mb.menus {
 		label := " " + m.Label + " "
-		st := barStyle
+		st := labelStyle
 		if i == mb.openMenu || i == mb.hoverMenu {
 			st = theme.StyleMenuSelected()
 		}

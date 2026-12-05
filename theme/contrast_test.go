@@ -21,6 +21,14 @@ var paletteFloor = map[string]float64{
 	"MC": contrastRatio(tangoColors.Black, tangoColors.Green),
 }
 
+// Retro intentionally matches MC's white-on-cyan menus (3.188:1). This fixed
+// criterion applies only to these new menu pairs, never other text or palettes.
+var paletteStyleFloor = map[[2]string]float64{
+	{"MCRetro", "StyleMenuBarOpen"}:       3.18,
+	{"MCRetro", "StylePopupMenu"}:         3.18,
+	{"MCRetro", "StylePopupMenuShortcut"}: 3.18,
+}
+
 // contrastExempt names the styles whose foreground is not text to be read, so
 // the floor does not apply: disabled controls (WCAG exempts inactive UI),
 // frame lines and the chart's dot grid, which recede on purpose.
@@ -40,48 +48,53 @@ var contrastExempt = map[string]bool{
 // styleFuncs is every Style* function, by name. A new one belongs here: the
 // contrast test only checks what it is given.
 var styleFuncs = map[string]func() tcell.Style{
-	"StyleDefault":             StyleDefault,
-	"StylePanel":               StylePanel,
-	"StyleBorder":              StyleBorder,
-	"StyleActiveBorder":        StyleActiveBorder,
-	"StyleMenuBar":             StyleMenuBar,
-	"StyleDisabled":            StyleDisabled,
-	"StyleStatusBar":           StyleStatusBar,
-	"StyleSelected":            StyleSelected,
-	"StyleTreeSelected":        StyleTreeSelected,
-	"StyleTreeCurrent":         StyleTreeCurrent,
-	"StyleTreeCurrentSelected": StyleTreeCurrentSelected,
-	"StyleMenuSelected":        StyleMenuSelected,
-	"StyleMenuBarEmphasis":     StyleMenuBarEmphasis,
-	"StyleAlert":               StyleAlert,
-	"StyleSearchMatch":         StyleSearchMatch,
-	"StyleDialog":              StyleDialog,
-	"StyleButton":              StyleButton,
-	"StyleButtonActive":        StyleButtonActive,
-	"StyleInput":               StyleInput,
-	"StyleControlDisabled":     StyleControlDisabled,
-	"StyleDialogDim":           StyleDialogDim,
-	"StyleDialogLine":          StyleDialogLine,
-	"StyleDialogAccent":        StyleDialogAccent,
-	"StyleDialogError":         StyleDialogError,
-	"StyleMenuDim":             StyleMenuDim,
-	"StyleMenuLine":            StyleMenuLine,
-	"StyleActiveBlock":         StyleActiveBlock,
-	"StyleScrollThumb":         StyleScrollThumb,
-	"StyleButtonDisabled":      StyleButtonDisabled,
-	"StyleGridHeader":          StyleGridHeader,
-	"StyleGridRow":             StyleGridRow,
-	"StyleGridRowAlt":          StyleGridRowAlt,
-	"StyleGridSelected":        StyleGridSelected,
-	"StyleGridStatus":          StyleGridStatus,
-	"StyleChartPlot":           StyleChartPlot,
-	"StyleChartGrid":           StyleChartGrid,
-	"StyleChartAxis":           StyleChartAxis,
-	"StyleTooltip":             StyleTooltip,
-	"StyleTooltipBorder":       StyleTooltipBorder,
-	"StyleChartSection":        StyleChartSection,
-	"StyleChartSectionText":    StyleChartSectionText,
-	"StyleChartTitle":          StyleChartTitle,
+	"StyleDefault":              StyleDefault,
+	"StylePanel":                StylePanel,
+	"StyleBorder":               StyleBorder,
+	"StyleActiveBorder":         StyleActiveBorder,
+	"StyleMenuBar":              StyleMenuBar,
+	"StyleMenuBarOpen":          StyleMenuBarOpen,
+	"StylePopupMenu":            StylePopupMenu,
+	"StylePopupMenuShortcut":    StylePopupMenuShortcut,
+	"StyleDisabled":             StyleDisabled,
+	"StyleStatusBar":            StyleStatusBar,
+	"StyleSelected":             StyleSelected,
+	"StyleTreeSelected":         StyleTreeSelected,
+	"StyleTreeCurrent":          StyleTreeCurrent,
+	"StyleTreeCurrentSelected":  StyleTreeCurrentSelected,
+	"StyleMenuSelected":         StyleMenuSelected,
+	"StyleMenuBarEmphasis":      StyleMenuBarEmphasis,
+	"StyleAlert":                StyleAlert,
+	"StyleSearchMatch":          StyleSearchMatch,
+	"StyleDialog":               StyleDialog,
+	"StyleButton":               StyleButton,
+	"StyleButtonActive":         StyleButtonActive,
+	"StyleInput":                StyleInput,
+	"StyleControlDisabled":      StyleControlDisabled,
+	"StyleDialogDim":            StyleDialogDim,
+	"StyleDialogLine":           StyleDialogLine,
+	"StyleDialogAccent":         StyleDialogAccent,
+	"StyleDialogError":          StyleDialogError,
+	"StyleMenuDim":              StyleMenuDim,
+	"StyleMenuLine":             StyleMenuLine,
+	"StyleActiveBlock":          StyleActiveBlock,
+	"StyleScrollThumb":          StyleScrollThumb,
+	"StyleButtonDisabled":       StyleButtonDisabled,
+	"StyleGridHeader":           StyleGridHeader,
+	"StyleGridRow":              StyleGridRow,
+	"StyleGridRowAlt":           StyleGridRowAlt,
+	"StyleGridSelected":         StyleGridSelected,
+	"StyleGridInactiveSelected": StyleGridInactiveSelected,
+	"StyleEditorCurrentLine":    StyleEditorCurrentLine,
+	"StyleGridStatus":           StyleGridStatus,
+	"StyleChartPlot":            StyleChartPlot,
+	"StyleChartGrid":            StyleChartGrid,
+	"StyleChartAxis":            StyleChartAxis,
+	"StyleTooltip":              StyleTooltip,
+	"StyleTooltipBorder":        StyleTooltipBorder,
+	"StyleChartSection":         StyleChartSection,
+	"StyleChartSectionText":     StyleChartSectionText,
+	"StyleChartTitle":           StyleChartTitle,
 }
 
 var palettes = map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro}
@@ -141,6 +154,9 @@ func TestEveryStyleMeetsTheContrastFloor(t *testing.T) {
 			}
 			floor := minTextContrast
 			if f, ok := paletteFloor[pname]; ok {
+				floor = f
+			}
+			if f, ok := paletteStyleFloor[[2]string{pname, sname}]; ok {
 				floor = f
 			}
 			got := contrastRatio(fg, bg)

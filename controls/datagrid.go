@@ -62,6 +62,13 @@ type NullSource interface {
 	IsNull(row, col int) bool
 }
 
+// CellPrefixSource optionally decorates ordinary data cells at draw/measure
+// time. Row, copying, Show Value and numeric classification retain raw text.
+// A changed prefix requires RefreshColumnWidths, like changed row content.
+type CellPrefixSource interface {
+	CellPrefix(row, col int) string
+}
+
 // colWidthSampleRows caps how many rows computeColWidths inspects, so sizing
 // columns never scans a million-row source.
 const colWidthSampleRows = 200
@@ -161,6 +168,14 @@ type DataGrid struct {
 	// cell-selection drag crossing a separator resized the column, reaching the
 	// right edge grabbed the scrollbar, and crossing a sortable header re-sorted.
 	gesture core.Gesture[gridZone]
+	// Parent presses survive source resets until the physical release.
+	parentPress  core.Gesture[gridZone]
+	parentLayout bool
+	// A data press reset by SetData is still not a fresh parent click.
+	parentMousePress core.PressLatch
+	parentClicks     core.ClickTracker[int]
+	// Explicit focus only; empty-source focus is derived in parentRowFocused.
+	parentFocused bool
 
 	// resizeCol/StartX/StartW record a gridResize gesture's grab point and the
 	// width there, so each motion resolves against the original grab instead of
@@ -277,6 +292,12 @@ type DataGrid struct {
 	// its separator, which resizes the column), handed the column index. nil
 	// leaves the header inert.
 	OnHeaderClick func(col int)
+	// OnParentClick enables the palette's optional parent row. Only its first
+	// cell activates on double-click, or Enter while the parent row is focused.
+	// The row is not part of the source or data selection.
+	OnParentClick func()
+	// CanNavigateParent gates the action, not the display. Nil permits it.
+	CanNavigateParent func() bool
 }
 
 // NewDataGrid creates a DataGrid.
@@ -376,6 +397,8 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	// and a drag in progress refers to the old rows and columns.
 	g.gesture.Release()
 	g.rowClicks.Reset()
+	g.parentClicks.Reset()
+	g.parentFocused = false
 	// The indicator names a column of the old set; a host that sorted re-sets it.
 	g.sortCol, g.sortDesc = -1, false
 	// Alignments, like the indicator, describe the old set's columns.
@@ -487,7 +510,8 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	} else {
 		cm = columnMap(g.columns, columns)
 	}
-	selRow, selCol := g.SelectedCell()
+	selRow, selCol := g.CursorCell()
+	parentFocused := g.parentFocused && g.parentRowVisible()
 	block, anchorRow, anchorCol := g.blockSelecting, g.selAnchorRow, g.selAnchorCol
 	marking, markLo, markHi, markFlips := g.marking, g.markLo, g.markHi, g.markFlips
 	scrollRow, scrollCol := g.scrollRow, g.scrollCol
@@ -516,6 +540,7 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	g.restoreOverrideWidths(moved)
 	g.SetScroll(scrollRow, survivingCol(cm, scrollCol))
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
+	g.restoreParentFocus(parentFocused)
 	if !keepSelection {
 		return
 	}
@@ -651,9 +676,9 @@ func (g *DataGrid) SetStatusStyle(style func() tcell.Style) {
 	g.statusStyle = style
 }
 
-// SelectedRow returns the currently selected row index, or -1 if empty.
+// SelectedRow returns the selected data row, or -1 if empty or parent-focused.
 func (g *DataGrid) SelectedRow() int {
-	if g.rows.Len() == 0 {
+	if g.rows.Len() == 0 || g.parentRowFocused() {
 		return -1
 	}
 	return g.selRow
@@ -729,6 +754,14 @@ func (g *DataGrid) SetSelectedCell(row, col int) {
 	g.revealPending = g.dataRows() == 0
 }
 
+// SetCursorCell restores the data cursor like SetSelectedCell, but keeps visible
+// parent chrome focused instead of turning the remembered cursor into selection.
+func (g *DataGrid) SetCursorCell(row, col int) {
+	parentFocused := g.parentFocused && g.parentRowVisible()
+	g.SetSelectedCell(row, col)
+	g.restoreParentFocus(parentFocused)
+}
+
 // Focus sets the focused state, dimming the selection highlight when false.
 func (g *DataGrid) Focus(v bool) { g.active = v }
 
@@ -744,8 +777,20 @@ func (g *DataGrid) SetCellCursor(enabled bool) {
 }
 
 // SelectedCell returns the selected row and column. col is only meaningful
-// when cell-cursor mode is enabled.
-func (g *DataGrid) SelectedCell() (row, col int) { return g.selRow, g.selCol }
+// when cell-cursor mode is enabled. Both are -1 while the parent row has focus.
+func (g *DataGrid) SelectedCell() (row, col int) {
+	if g.parentRowFocused() {
+		return -1, -1
+	}
+	return g.CursorCell()
+}
+
+// CursorCell returns the remembered data cursor for preserving view state,
+// including while the parent row has focus. Unlike SelectedCell, it does not
+// imply a data selection or that the indexed row exists.
+func (g *DataGrid) CursorCell() (row, col int) {
+	return g.selRow, g.selCol
+}
 
 // CellCursorEnabled reports whether cell-cursor mode is on.
 func (g *DataGrid) CellCursorEnabled() bool { return g.cellCursor }

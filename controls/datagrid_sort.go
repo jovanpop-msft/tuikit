@@ -67,7 +67,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 			newPerm[i] = i
 		}
 	}
-	row, col := g.SelectedCell()
+	row, col := g.CursorCell()
 	shown := g.rows.Len()
 	if oldPerm != nil {
 		shown = len(oldPerm)
@@ -98,7 +98,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 	g.SetSourcePreservingView(columns, rows)
 	if !marking {
 		if i := slices.Index(newPerm, orig); i >= 0 {
-			g.SetSelectedCell(i, col)
+			g.SetCursorCell(i, col)
 		}
 		return
 	}
@@ -119,7 +119,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 		return at[r] - 1
 	}
 	if i := pos(orig); i >= 0 {
-		g.SetSelectedCell(i, col)
+		g.SetCursorCell(i, col)
 	}
 	if allRun {
 		g.setAllMarkedReordered(flips, shown, under, pos, oldPerm, newPerm)

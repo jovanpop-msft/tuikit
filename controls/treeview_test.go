@@ -1323,6 +1323,10 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
+			wantText, wantBg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
+			if name == "MCRetro" {
+				wantText, wantBg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
+			}
 			tv.SelectID(1)
 			tv.Draw(s)
 			if st := styleOf("current"); !st.HasBold() || st.GetForeground() != p.TreeCurrentText || st.GetBackground() != p.PanelBg {
@@ -1347,9 +1351,9 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 					tv.SelectID(c.id)
 					tv.Draw(s)
 					if st := styleOf(c.label); st.HasBold() ||
-						st.GetForeground() != tcell.NewRGBColor(255, 255, 255) ||
-						st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
-						t.Fatalf("%s focused=%t: selected row is not white on blue: %v", c.label, focused, st)
+						st.GetForeground() != wantText ||
+						st.GetBackground() != wantBg {
+						t.Fatalf("%s focused=%t: selected row colors = %v, want %v on %v", c.label, focused, st, wantText, wantBg)
 					}
 				}
 

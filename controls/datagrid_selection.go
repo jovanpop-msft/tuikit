@@ -85,6 +85,7 @@ func (g *DataGrid) ClearMarkedRows() {
 // collapseSelection drops a Shift-extended block (re-anchoring on the cursor)
 // and any Ctrl+click marks: what a programmatic cursor move leaves behind.
 func (g *DataGrid) collapseSelection() {
+	g.parentFocused = false
 	g.blockSelecting = false
 	g.selAnchorRow, g.selAnchorCol = g.selRow, g.selCol
 	g.ClearMarkedRows()
@@ -175,8 +176,11 @@ func (g *DataGrid) rowMarked(row int) bool {
 // SelectionBounds returns the inclusive row/col rectangle of the current
 // selection: just the active cell (selRow, selCol) when no multi-cell block
 // selection is active. Exported so a host embedding the grid can tell the two
-// apart.
+// apart. All bounds are -1 while the parent row has focus.
 func (g *DataGrid) SelectionBounds() (r0, c0, r1, c1 int) {
+	if g.parentRowFocused() {
+		return -1, -1, -1, -1
+	}
 	if !g.blockSelecting {
 		return g.selRow, g.selCol, g.selRow, g.selCol
 	}

@@ -21,6 +21,51 @@ func screenRow(s tcell.Screen, y, x0, x1 int) string {
 	return b.String()
 }
 
+type prefixedGridRows struct {
+	SliceRowSource
+	prefix string
+}
+
+func (r *prefixedGridRows) CellPrefix(row, col int) string {
+	if row == 0 && col == 0 {
+		return r.prefix
+	}
+	return ""
+}
+
+func TestGridCellPrefixIsMeasuredButNotData(t *testing.T) {
+	rows := &prefixedGridRows{
+		SliceRowSource: SliceRowSource{{"FolderLong", "42"}, {"file", "7"}},
+		prefix:         "/",
+	}
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.SetSource([]string{"Name", "Count"}, rows)
+	s := tuikittest.NewMockScreen(t, 40, 10)
+	g.Draw(s)
+	if got := screenRow(s, 2, 0, g.ColumnWidth(0)); got != " /FolderLong|" {
+		t.Fatalf("prefixed cell = %q, want full /FolderLong", got)
+	}
+	if got := screenRow(s, 0, 0, g.ColumnWidth(0)); !strings.HasPrefix(got, " Name ") {
+		t.Fatalf("header was decorated: %q", got)
+	}
+	if got := g.SelectedCellsText(); got != "FolderLong" {
+		t.Errorf("copy = %q, want raw FolderLong", got)
+	}
+	var value string
+	g.OnShowValue = func(_ int, _, text string) bool { value = text; return true }
+	g.ShowValue()
+	if value != "FolderLong" || strings.Contains(g.allRowsText(true), "/FolderLong") {
+		t.Error("Show Value or Copy All included the display prefix")
+	}
+	rows.prefix = "界/"
+	g.RefreshColumnWidths()
+	g.Draw(s)
+	if got := g.ColumnWidth(0); got != 15 {
+		t.Errorf("wide prefix column width = %d, want 15", got)
+	}
+}
+
 // TestGridRightAlignsOnlyMarkedColumns: an AlignRight column ends its cells at
 // its right padding, its header stays left, an unmarked column stays left, a
 // cell too wide for the column is cut at the right as a left-aligned one is,

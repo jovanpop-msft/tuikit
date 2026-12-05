@@ -141,7 +141,8 @@ tuikit/
 │               treemodel.go (TreeModel: a lazily loaded tree projected
 │               into a TreeView; host nodes embed TreeItem), listbox.go;
 │               DataGrid: datagrid.go (state/source/widths), _draw, _input,
-│               _overlay (right-click menu, "Show Value"), _sort (a host's
+│               _overlay (right-click menu, "Show Value"), _parent (optional
+│               parent row in the separator slot), _sort (a host's
 │               column sort: PermutedSource, SetSourceReordered, SortMenuItems),
 │               _textcell (a pre-rendered text cell read for sorting and
 │               SetAutoAlign: TextCellKey, CompareTextCells, ClassifyTextCell);
@@ -333,6 +334,11 @@ the arrow and reports the header click, never sorts) shows its order through
 `PermutedSource` and swaps it in with `SetSourceReordered`, which keeps the
 cursor on its row, not its index.
 
+`CellPrefixSource` adds display-only prefixes to ordinary data cells. Prefixes
+participate in column sizing, but `Row`, copy, Show Value and numeric
+classification use raw text; headers and group rows are unchanged. Call
+`RefreshColumnWidths` when prefixes change, just as for backfilled cell content.
+
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling
 wide CJK and grapheme clusters; `core.DrawText`, `DrawTextClipped`,
@@ -379,6 +385,59 @@ last but takes no input.
 **Theming is global but swappable**: `theme.Active()`; `theme.SetPalette(p)`
 at startup or on a theme switch reskins everything. `Active()` returns the
 live palette: read it, never write through it.
+
+`Palette.MenuBarOpenText`, `PopupMenuText` and `PopupMenuShortcutText` override
+plain open-bar labels and popup labels/shortcuts. Unset (`tcell.ColorDefault`)
+roles inherit the live `MenuText`/`MenuTextDim`, including terminal defaults;
+selected/disabled rows and closed-bar labels retain their existing styles.
+MC Retro sets these overrides to white; the other built-ins leave them unset.
+Customize by copying a built-in or using keyed palette literals.
+
+`Palette.GridVerticalSeparatorRune` sets DataGrid and PropertiesDialog column
+separators. Glyphs must be valid, printable, one-cell runes; unset or invalid
+values retain ASCII `|`. MC Retro uses `│`. The value is read live between draws.
+
+`Palette.GridFolderPrefix` is a host-consumed string for identified folder cells,
+usually through `CellPrefixSource`: `/` in MC Retro, empty in the other built-ins.
+Custom palettes may use any prefix without a theme-name check.
+
+`Palette.GridShowParentRow` replaces DataGrid's header separator with a parent
+row only when the host wires `OnParentClick`. MC Retro alone enables it by
+default; any palette can opt in. The first column always shows `/..`; two or more
+columns add `UP--DIR`, then blank cells, independent of headings. Only a
+double-click in the first cell activates navigation; a navigable single click
+only focuses its chrome.
+`CanNavigateParent` gates that action (nil permits it), not the display, so a
+root may keep the row with an inert click. The row follows horizontal columns
+but stays above scrolling data; it is never copied, sorted or counted as data.
+Its default width includes the labels, with existing caps and dragged overrides
+preserved. Held parent presses survive source resets until release. Pending
+double-clicks are cleared when the data source changes.
+When this row is visible, plain Up from the first data row gives it keyboard
+focus; Enter invokes the parent action and Down returns to the first data row.
+The remembered data cursor is separate: `SelectedRow`, `SelectedCell` and
+`SelectionBounds` report -1 while parent-focused, and selected-row/copy APIs
+report no data selection. Plain source replacement and explicit data-selection
+setters clear parent focus; preserving/reorder updates keep it while visible.
+Separator-mode grids retain their existing key behavior.
+An empty source automatically selects visible parent chrome; Enter needs no Up.
+This fallback is not preserved as deliberate focus when rows arrive: a fresh
+populated view starts on its first data row.
+Hosts preserving view state across reloads use `CursorCell` for the remembered
+data position even while the parent has focus. It does not imply a data
+selection or an existing row; clipboard and object actions still use the
+selected-row APIs.
+`SetCursorCell` restores that position without dropping visible parent focus;
+`SetSelectedCell` still explicitly selects data and leaves the parent.
+`ParentRowAt` shares the visible chrome hit area with the host. Hosts consuming
+an intervening key or fresh press outside the grid call `ResetParentClickPair`;
+it cancels pairing without releasing physical gesture ownership.
+
+`Palette.EditorCurrentLineBg` and `GridInactiveSelectionBg` separately control
+the editor's current-line background and selected grid cells/rows after focus
+leaves the grid. Unset roles inherit the live `GridRowAlt`. MC Retro retains
+its darker shade for both highlights while ordinary grid rows share `PanelBg`.
+Text selection and focused grid selection keep their existing styles.
 
 **Package-level settings belong to the UI goroutine.** None has a lock; set
 each before the first Draw (or, for a runtime change, between frames):

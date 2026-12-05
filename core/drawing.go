@@ -1,8 +1,12 @@
 package core
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/clipperhouse/displaywidth"
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 )
 
 // ---------------------------------------------------------------------------
@@ -169,6 +173,16 @@ func putGrapheme(s tcell.Screen, x, y int, grapheme string, style tcell.Style) {
 // SetContent.
 func PutRune(s tcell.Screen, x, y int, r rune, style tcell.Style) {
 	s.Put(x, y, RuneString(r), style)
+}
+
+// GridVerticalSeparatorRune resolves the live palette glyph to one printable
+// cell. An unset or invalid glyph preserves the legacy ASCII separator.
+func GridVerticalSeparatorRune() rune {
+	r := theme.Active().GridVerticalSeparatorRune
+	if !utf8.ValidRune(r) || !unicode.IsPrint(r) || DisplayWidth(RuneString(r)) != 1 {
+		return '|'
+	}
+	return r
 }
 
 // asciiRunes holds every ASCII character at its own index, so a one-byte slice

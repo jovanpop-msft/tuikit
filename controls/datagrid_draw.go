@@ -12,6 +12,7 @@ import (
 // Draw renders the data grid. If the cell-content popup is open, call
 // DrawOverlay afterwards, once every other widget in the frame has drawn.
 func (g *DataGrid) Draw(s tcell.Screen) {
+	g.syncParentLayout()
 	// A RefreshColumnWidths since the last frame takes effect now (see there).
 	if g.widthsDirty {
 		g.computeColWidths()
@@ -27,9 +28,12 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 	nulls, _ := g.rows.(NullSource)
 	g.drawRow(s, g.rect.Y, -1, g.headerCells(), nil, theme.StyleGridHeader(), gw, 1, 0)
 	sep := theme.On(theme.Active().GridHeader, theme.Active().GridBorder)
-	core.DrawHLine(s, g.rect.X, g.rect.Y+1, g.rect.W, sep)
+	if !g.drawParentRow(s) {
+		core.DrawHLine(s, g.rect.X, g.rect.Y+1, g.rect.W, sep)
+	}
 
 	r0, c0, r1, c1 := g.SelectionBounds()
+	parentFocused := g.parentRowFocused()
 	dataH := g.dataRows()
 	for row := range dataH {
 		dataIdx := g.scrollRow + row
@@ -46,7 +50,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 		if kind == RowMarked {
 			style = style.Foreground(theme.Active().Warning)
 		}
-		if dataIdx == g.selRow && !g.cellCursor {
+		if !parentFocused && dataIdx == g.selRow && !g.cellCursor {
 			style = theme.StyleGridSelected()
 		}
 		if gw > 0 {
@@ -54,8 +58,8 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 		}
 		cells := g.rows.Row(dataIdx)
 		if kind == RowGroup {
-			g.drawGroupRow(s, y, cells, gw, dataIdx == g.selRow || g.rowMarked(dataIdx) ||
-				(g.cellCursor && dataIdx >= r0 && dataIdx <= r1))
+			g.drawGroupRow(s, y, cells, gw, !parentFocused && (dataIdx == g.selRow || g.rowMarked(dataIdx) ||
+				(g.cellCursor && dataIdx >= r0 && dataIdx <= r1)))
 			continue
 		}
 		// A Ctrl+click-marked row is highlighted whole: the marked set is rows,
@@ -148,7 +152,7 @@ func (g *DataGrid) drawGutterCell(s tcell.Screen, y int, text string, style tcel
 	gstyle := style.Foreground(p.TextDim)
 	core.FillRect(s, core.Rect{X: g.rect.X, Y: y, W: w, H: 1}, ' ', gstyle)
 	core.DrawTextRight(s, g.rect.X, y, w-1, gstyle, text)
-	core.PutRune(s, g.rect.X+w-1, y, '|', style.Foreground(p.GridBorder))
+	core.PutRune(s, g.rect.X+w-1, y, core.GridVerticalSeparatorRune(), style.Foreground(p.GridBorder))
 }
 
 // drawRow renders cells starting at the scrollCol-th column, at screen x
@@ -167,7 +171,7 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 	p := theme.Active()
 	selSt := theme.StyleGridSelected()
 	if !g.active {
-		selSt = theme.On(p.GridRowAlt, p.TextHighlight)
+		selSt = theme.StyleGridInactiveSelected()
 	}
 	col := g.rect.X + xOffset
 	for i := g.scrollCol; i < len(g.colWidths); i++ {
@@ -182,7 +186,7 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 		}
 		var cell string
 		if i < len(cells) {
-			cell = cells[i]
+			cell = g.displayCell(row, i, cells[i])
 		}
 		cellStyle, sepStyle := style, style
 		if selected {
@@ -206,7 +210,7 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 		}
 		core.DrawTextLine(s, col+1+pad, y, avail-2-pad, cellStyle, cell)
 		if col+cw-1 < g.rect.Right() {
-			core.PutRune(s, col+cw-1, y, '|', sepStyle.Foreground(p.GridBorder))
+			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(p.GridBorder))
 		}
 		col += cw
 	}
@@ -222,8 +226,7 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 	if selected {
 		st = theme.StyleGridSelected()
 		if !g.active {
-			p := theme.Active()
-			st = theme.On(p.GridRowAlt, p.TextHighlight)
+			st = theme.StyleGridInactiveSelected()
 		}
 	}
 	r := core.Rect{X: g.rect.X + xOffset, Y: y, W: g.rect.W - xOffset, H: 1}
@@ -253,7 +256,7 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 	}
 	sep := st.Foreground(theme.Active().GridBorder)
 	if stopX > r.X {
-		core.PutRune(s, stopX-1, y, '|', sep)
+		core.PutRune(s, stopX-1, y, core.GridVerticalSeparatorRune(), sep)
 	}
 	col = stopX
 	for i := stop; i < len(g.colWidths) && col < r.Right(); i++ {
@@ -263,7 +266,7 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 			core.DrawTextLine(s, col+1, y, avail-2, st, cells[i])
 		}
 		if col+cw-1 < r.Right() {
-			core.PutRune(s, col+cw-1, y, '|', sep)
+			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sep)
 		}
 		col += cw
 	}
