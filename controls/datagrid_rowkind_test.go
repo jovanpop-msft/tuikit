@@ -9,6 +9,46 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestDataGridTextColorIsIndependentOfPanelText(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, tc := range []struct {
+		name string
+		p    theme.Palette
+	}{
+		{"Dark", theme.Default}, {"Light", theme.Light},
+		{"MC", theme.MC}, {"MCRetro", theme.MCRetro},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme.SetPalette(tc.p)
+			want := tc.p.Text
+			if tc.name == "MCRetro" {
+				want = tcell.NewRGBColor(255, 255, 255)
+			}
+			g := newTestDataGrid()
+			g.SetCellCursor(true)
+			g.Focus(true)
+			g.SetData([]string{"Name", "Value"}, [][]string{
+				{"one", "first"}, {"two", "second"},
+			})
+			g.SetSelectedCell(0, 0)
+			s := tuikittest.NewScreen(40, 10)
+			g.Draw(s)
+			valueX := g.ColumnWidth(0) + 1
+			for _, point := range [][2]int{{valueX, 2}, {1, 3}, {valueX, 3}} {
+				if got := s.StyleAt(point[0], point[1]).GetForeground(); got != want {
+					t.Errorf("grid text at %v = %v, want %v", point, got, want)
+				}
+			}
+			if s.StyleAt(1, 2) != theme.StyleGridSelected() ||
+				s.StyleAt(1, 0) != theme.StyleGridHeader() ||
+				theme.StylePanel().GetForeground() != tc.p.Text {
+				t.Fatal("grid text changed selection, headings or ordinary panel text")
+			}
+		})
+	}
+}
+
 func TestDataGridInactiveSelectionHasIndependentBackground(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
@@ -64,7 +104,7 @@ func TestDataGridCellEmphasisPreservesSemanticAndSelectionStyles(t *testing.T) {
 			t.Errorf("emphasis at %v = %v, want %v", point, got, p.GridEmphasisText)
 		}
 	}
-	if s.StyleAt(valueX, 3).GetForeground() != p.Text ||
+	if s.StyleAt(valueX, 3).GetForeground() != p.GridText ||
 		s.StyleAt(valueX, 4).GetForeground() != p.TextDim ||
 		s.StyleAt(1, 5).GetForeground() != p.Warning ||
 		s.StyleAt(1, 0).GetForeground() != p.GridHeaderText {

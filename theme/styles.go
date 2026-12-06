@@ -200,15 +200,21 @@ func StyleGridHeader() tcell.Style {
 	return On(active.GridHeader, active.GridHeaderText).Bold(true)
 }
 func StyleGridRow() tcell.Style {
-	return On(active.PanelBg, active.Text)
+	return On(active.PanelBg, gridText())
 }
 func StyleGridRowAlt() tcell.Style {
-	return On(active.GridRowAlt, active.Text)
+	return On(active.GridRowAlt, gridText())
+}
+func gridText() tcell.Color {
+	if active.GridText == tcell.ColorDefault {
+		return active.Text
+	}
+	return active.GridText
 }
 func StyleGridEmphasis() tcell.Style {
 	fg := active.GridEmphasisText
 	if fg == tcell.ColorDefault {
-		fg = active.Text
+		fg = gridText()
 	}
 	return On(active.PanelBg, fg)
 }

@@ -71,12 +71,14 @@ type Palette struct {
 	MenuTextHighlight tcell.Color
 
 	// Grid
+	// GridText is ordinary grid text; unset inherits Text.
+	GridText     tcell.Color
 	GridHeader   tcell.Color
 	GridRowAlt   tcell.Color
 	GridSelected tcell.Color
 	GridBorder   tcell.Color
 	// GridEmphasisText is static emphasis for host-marked data cells.
-	// Unset inherits Text; selection and NULL styles keep their own foregrounds.
+	// Unset inherits GridText/Text; selection and NULL keep their own foregrounds.
 	GridEmphasisText tcell.Color
 	// GridInactiveSelectionBg is optional; unset inherits GridRowAlt.
 	GridInactiveSelectionBg tcell.Color
@@ -373,6 +375,7 @@ var MCRetro = func() Palette {
 	p.PopupMenuText = vgaColors.White
 	p.PopupMenuShortcutText = vgaColors.White
 	p.GridRowAlt = p.PanelBg
+	p.GridText = vgaColors.White
 	p.GridVerticalSeparatorRune = '│'
 	p.GridShowParentRow = true
 	p.GridFolderPrefix = "/"
