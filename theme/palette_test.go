@@ -39,6 +39,7 @@ func TestSetPaletteReplacesWhatActiveReads(t *testing.T) {
 // inherit; Retro explicitly sets them.
 func TestPalettesSetEveryColour(t *testing.T) {
 	optional := map[string]bool{
+		"GridText":                true,
 		"MenuBarOpenText":         true,
 		"PopupMenuText":           true,
 		"PopupMenuShortcutText":   true,
@@ -97,8 +98,42 @@ func TestOptionalHighlightRolesFollowLiveLegacyColors(t *testing.T) {
 		if got, want := StyleEditorCurrentLine(), On(bg, p.Text); got != want {
 			t.Errorf("editor fallback=%v, want %v", got, want)
 		}
+
 		if got, want := StyleGridInactiveSelected(), On(bg, p.TextHighlight); got != want {
 			t.Errorf("inactive selection fallback=%v, want %v", got, want)
 		}
+	}
+}
+
+func TestOptionalGridTextFollowsLiveLegacyColors(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	p := Default
+	p.GridText, p.GridEmphasisText = tcell.ColorDefault, tcell.ColorDefault
+	for _, text := range []tcell.Color{
+		tcell.NewRGBColor(210, 220, 230),
+		tcell.NewRGBColor(240, 200, 160),
+		tcell.ColorDefault,
+	} {
+		p.Text = text
+		SetPalette(p)
+		for name, style := range map[string]tcell.Style{
+			"row": StyleGridRow(), "alternate": StyleGridRowAlt(), "emphasis": StyleGridEmphasis(),
+		} {
+			if got := style.GetForeground(); got != text {
+				t.Errorf("%s fallback = %v, want live legacy text %v", name, got, text)
+			}
+		}
+	}
+	p.Text = tcell.NewRGBColor(210, 220, 230)
+	p.GridText = tcell.NewRGBColor(250, 240, 230)
+	SetPalette(p)
+	for _, style := range []tcell.Style{StyleGridRow(), StyleGridRowAlt(), StyleGridEmphasis()} {
+		if style.GetForeground() != p.GridText {
+			t.Error("explicit grid text did not override legacy text")
+		}
+	}
+	if StylePanel().GetForeground() != p.Text {
+		t.Error("grid text override changed ordinary panel text")
 	}
 }

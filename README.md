@@ -406,11 +406,16 @@ values retain ASCII `|`. MC Retro uses `│`. The value is read live between dra
 usually through `CellPrefixSource`: `/` in MC Retro, empty in the other built-ins.
 Custom palettes may use any prefix without a theme-name check.
 
+`Palette.GridText` sets ordinary grid text independently of panel/tree text.
+MC Retro uses pure white (`#FFFFFF`); unset inherits the live `Text`, preserving
+the other built-ins and legacy custom palettes. Selection, NULL, marked-row and
+heading foregrounds keep their existing roles.
+
 `Palette.GridEmphasisText` colors important cells identified by a
 `CellEmphasisSource`, independently of cursor selection. MC Retro uses readable
 orange (`#FFB440`); other built-ins use their ordinary text color. Unset inherits
-`Text`. The foreground changes only on ordinary unselected data cells; NULL,
-marked-row, header, group and selection styles retain priority. Raw rows,
+`GridText`, then `Text`. The foreground changes only on ordinary unselected data
+cells; NULL, marked-row, header, group and selection styles retain priority. Raw rows,
 copying and sorting stay unchanged; `PermutedSource` forwards emphasis flags.
 
 `Palette.GridShowParentRow` replaces DataGrid's header separator with a parent
