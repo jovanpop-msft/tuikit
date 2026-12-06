@@ -130,6 +130,9 @@ func (g *DataGrid) ShowValue() {
 // with its column name. A host claiming the value via OnShowValue displays it
 // instead and the popup doesn't open.
 func (g *DataGrid) openViewer() {
+	if g.parentRowFocused() {
+		return
+	}
 	// Row, not rows.Row: nil past the end, as on an empty grid or after a refresh
 	// shrank the source under an open menu.
 	cells := g.Row(g.selRow)

@@ -17,6 +17,7 @@ func (g *DataGrid) computeColWidths() {
 	g.widthsDirty = false
 	g.autoAligns = nil
 	if g.errorMode {
+		g.recordParentLayout(g.parentRowConfigured())
 		g.naturalWidths = nil
 		g.colWidths = []int{g.rect.W - 2}
 		if w := g.overrideWidth(0); w > 0 {
@@ -50,7 +51,8 @@ func (g *DataGrid) computeColWidths() {
 			if i >= first && i < len(natural) {
 				// Measured as drawn: TruncateLine shows a line break as a
 				// space, which DisplayWidth counts as nothing.
-				if w := core.DisplayWidthAtMost(core.TruncateLine(cell, cellLimit), cellLimit) + 2; w > natural[i] {
+				display := g.displayCell(r, i, cell, cellLimit)
+				if w := core.DisplayWidthAtMost(core.TruncateLine(display, cellLimit), cellLimit) + 2; w > natural[i] {
 					natural[i] = w
 				}
 				if seen != nil && seen[i] != CellText {
@@ -73,6 +75,15 @@ func (g *DataGrid) computeColWidths() {
 	g.applyColWidths()
 }
 
+func (g *DataGrid) displayCell(row, col int, text string, limit int) string {
+	if row >= 0 {
+		if source, ok := g.rows.(CellPrefixSource); ok && g.RowKindAt(row) != RowGroup {
+			return core.PrefixTextLine(source.CellPrefix(row, col), text, limit)
+		}
+	}
+	return text
+}
+
 // reapplyColWidths is computeColWidths for a change that leaves the content
 // alone — an override set, the fill flag flipped — reusing the measured widths.
 // A separator drag calls it per motion event: rescanning there cost up to
@@ -91,9 +102,20 @@ func (g *DataGrid) reapplyColWidths() {
 // applyColWidths derives colWidths from naturalWidths: the clamp, the dragged
 // overrides, then the fill.
 func (g *DataGrid) applyColWidths() {
+	parent := g.parentRowConfigured()
+	policyChanged := parent != g.parentLayout
+	_, dragging := g.gesture.Owner()
+	var oldWidths []int
+	if policyChanged && dragging {
+		oldWidths = slices.Clone(g.colWidths)
+	}
+	g.recordParentLayout(parent)
 	maxW := g.maxCellWidthOrDefault()
 	g.colWidths = append(g.colWidths[:0], g.naturalWidths...)
 	for i := range g.colWidths {
+		if parent && i < 2 {
+			g.colWidths[i] = max(g.colWidths[i], core.DisplayWidth(g.parentCell(i))+2)
+		}
 		g.colWidths[i] = core.Clamp(g.colWidths[i], 6, maxW)
 		if w := g.overrideWidth(i); w > 0 {
 			g.colWidths[i] = w
@@ -103,6 +125,13 @@ func (g *DataGrid) applyColWidths() {
 	// out to the rect would make the drag look ignored.
 	if g.fillLastColumn && len(g.colWidths) > 0 && g.overrideWidth(len(g.colWidths)-1) == 0 {
 		g.growLastColumnToFill()
+	}
+	if policyChanged && dragging && !slices.Equal(oldWidths, g.colWidths) {
+		// Policy changes must not turn the held resize/select into a new press.
+		g.parentPress = g.gesture
+		g.gesture.Release()
+		g.rowClicks.Reset()
+		g.sepClicks.Reset()
 	}
 }
 

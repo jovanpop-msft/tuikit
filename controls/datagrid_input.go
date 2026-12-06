@@ -37,12 +37,17 @@ const extendSelectionMods = tcell.ModShift | tcell.ModAlt
 // one answer false, so a host (propsheet.Form, a panel's focus cycling) can use
 // the key itself. An open context menu or "Show Value" popup takes every key.
 func (g *DataGrid) HandleKey(ev *tcell.EventKey) bool {
+	g.parentClicks.Reset()
 	if g.ctxMenu.OverlayActive() {
 		g.ctxMenu.HandleKey(ev)
 		return true
 	}
 	if g.viewer.HandleKey(ev) {
 		return true
+	}
+	g.syncParentLayout()
+	if bound, acted := g.handleParentKey(ev); bound {
+		return acted
 	}
 	// Ctrl+Space is the keyboard equivalent of right-clicking the selected cell. An
 	// editable grid (see editable) has no context menu there, so it falls through to
@@ -204,13 +209,31 @@ const (
 
 // HandleMouse handles mouse events.
 func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
+	g.parentMousePress.Release(ev)
+	primary := ev
+	if ev.Buttons()&tcell.Button1 != 0 && ev.Buttons() != tcell.Button1 {
+		x, y := ev.Position()
+		primary = tcell.NewEventMouse(x, y, tcell.Button1, ev.Modifiers())
+	}
+	parentFresh := g.parentMousePress.Fresh(primary) && ev.Buttons() == tcell.Button1
+	if ev.Buttons() != tcell.ButtonNone && ev.Buttons() != tcell.Button1 {
+		g.parentClicks.Reset()
+	}
+	_, parentHeld := g.parentPress.Owner()
+	parentReleased := parentHeld && ev.Buttons() == tcell.ButtonNone
+	if parentReleased {
+		g.parentPress.Release()
+		g.gesture.Release()
+	}
 	// A right-click outside the open menu dismisses it and falls through
 	// (core.MouseHandler), so it opens a fresh menu on the cell it landed on.
 	if core.RouteOverlay(&g.ctxMenu, ev) {
+		g.parentClicks.Reset()
 		return true
 	}
 	// The popup, while showing, and the tail of the gesture that closed it.
 	if g.viewer.HandleMouse(ev) {
+		g.parentClicks.Reset()
 		return true
 	}
 	// A release ends the gesture wherever it lands. Plain motion is claimed only
@@ -219,7 +242,15 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		_, held := g.gesture.Owner()
 		g.gesture.Release()
-		return held
+		return held || parentReleased
+	}
+	g.syncParentLayout()
+	mx, my := ev.Position()
+	if parentFresh && !g.onParentCell(mx, my) {
+		g.parentClicks.Reset()
+	}
+	if _, held := g.parentPress.Owner(); held {
+		return true
 	}
 	// Ahead of the bounds test: a held drag keeps its zone after leaving the grid,
 	// so a thumb dragged below it still reaches the end and a selection dragged
@@ -227,11 +258,28 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	if g.gesture.Route(ev, g.routeDrag) {
 		return true
 	}
-	mx, my := ev.Position()
 	if !g.rect.Contains(mx, my) {
 		return false
 	}
 	if ev.Buttons() == tcell.Button1 {
+		if g.onParentCell(mx, my) {
+			g.gesture.Arm(ev, gridInert)
+			g.parentPress.Arm(ev, gridInert)
+			g.rowClicks.Reset()
+			g.sepClicks.Reset()
+			if parentFresh {
+				if g.CanNavigateParent != nil && !g.CanNavigateParent() {
+					g.parentClicks.Reset()
+				} else {
+					g.focusParentRow()
+					if g.parentClicks.Press(0, ev.When()) {
+						g.parentFocused = false
+						g.OnParentClick()
+					}
+				}
+			}
+			return true
+		}
 		z, doubleRow := g.press(ev)
 		g.gesture.Arm(ev, z)
 		// After the press has moved the selection onto the row, and after Arm: a host
@@ -259,6 +307,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		// a spreadsheet does.
 		if row := g.rowAtY(my); g.cellCursor && row >= 0 {
 			if col, ok := g.colAt(mx); ok {
+				g.parentFocused = false
 				if !g.selectionContains(row, col) && !g.rowMarked(row) {
 					prevRow := g.selRow
 					g.selRow, g.selCol = row, col
@@ -353,7 +402,9 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 			return gridInert, doubleRow
 		}
 		if ev.Modifiers()&tcell.ModCtrl != 0 {
+			// Chrome has no data selection for markRow to seed.
 			g.markRow(row)
+			g.parentFocused = false
 			g.selRow, g.selCol = row, col
 			g.selAnchorRow, g.selAnchorCol = row, col
 			g.blockSelecting = false
@@ -366,13 +417,14 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 		// including under Shift, which extends from the anchor rather than adding to the
 		// marked set.
 		g.ClearMarkedRows()
-		if ev.Modifiers()&extendSelectionMods != 0 {
+		if ev.Modifiers()&extendSelectionMods != 0 && !g.parentFocused {
 			if !g.blockSelecting {
 				g.selAnchorRow, g.selAnchorCol = g.selRow, g.selCol
 			}
 		} else {
 			g.selAnchorRow, g.selAnchorCol = row, col
 		}
+		g.parentFocused = false
 		g.selRow, g.selCol = row, col
 		g.blockSelecting = g.selRow != g.selAnchorRow || g.selCol != g.selAnchorCol
 		if g.selRow != prevRow && g.OnSelectRow != nil {
@@ -380,6 +432,7 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 		}
 		return gridCells, doubleRow
 	}
+	g.parentFocused = false
 	g.selRow = row
 	if g.cellCursor {
 		if col, ok := g.colAt(mx); ok {
@@ -535,6 +588,7 @@ func (g *DataGrid) inGutter(x int) bool {
 func (g *DataGrid) rowHeaderPress(ev *tcell.EventMouse, row int) gridZone {
 	if ev.Modifiers()&tcell.ModCtrl != 0 {
 		g.markRow(row)
+		g.parentFocused = false
 		g.selRow, g.selCol = row, 0
 		g.selAnchorRow, g.selAnchorCol = row, 0
 		g.blockSelecting = false
@@ -544,13 +598,14 @@ func (g *DataGrid) rowHeaderPress(ev *tcell.EventMouse, row int) gridZone {
 		return gridMark
 	}
 	g.ClearMarkedRows()
-	if ev.Modifiers()&extendSelectionMods != 0 {
+	if ev.Modifiers()&extendSelectionMods != 0 && !g.parentFocused {
 		if !g.blockSelecting {
 			g.selAnchorRow = g.selRow
 		}
 	} else {
 		g.selAnchorRow = row
 	}
+	g.parentFocused = false
 	g.selectRowsTo(row)
 	return gridRowHeader
 }

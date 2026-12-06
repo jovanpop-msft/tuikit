@@ -35,15 +35,70 @@ func TestSetPaletteReplacesWhatActiveReads(t *testing.T) {
 	}
 }
 
-// Each palette must set every colour: a field left zero renders as the terminal's
-// default and silently mixes the user's terminal theme into the UI.
+// Each palette must set every mandatory colour. Only named overrides may
+// inherit; Retro explicitly sets them.
 func TestPalettesSetEveryColour(t *testing.T) {
+	optional := map[string]bool{
+		"MenuBarOpenText":         true,
+		"PopupMenuText":           true,
+		"PopupMenuShortcutText":   true,
+		"EditorCurrentLineBg":     true,
+		"GridInactiveSelectionBg": true,
+	}
 	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro} {
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
-			if v.Field(i).Interface().(tcell.Color) == tcell.ColorDefault {
+			c, ok := v.Field(i).Interface().(tcell.Color)
+			if ok && c == tcell.ColorDefault &&
+				(name == "MCRetro" || !optional[v.Type().Field(i).Name]) {
 				t.Errorf("%s.%s is unset", name, v.Type().Field(i).Name)
 			}
+		}
+	}
+}
+
+func TestOptionalMenuRolesFollowLiveLegacyColors(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	custom := Default
+	for _, c := range []struct{ text, dim tcell.Color }{
+		{tcell.NewRGBColor(210, 220, 230), tcell.NewRGBColor(120, 130, 140)},
+		{tcell.NewRGBColor(240, 200, 160), tcell.NewRGBColor(100, 150, 200)},
+		{tcell.ColorDefault, tcell.ColorDefault},
+	} {
+		custom.MenuText, custom.MenuTextDim = c.text, c.dim
+		SetPalette(custom)
+		for name, st := range map[string]tcell.Style{
+			"open bar": StyleMenuBarOpen(),
+			"popup":    StylePopupMenu(),
+		} {
+			if want := On(custom.MenuBar, c.text); st != want {
+				t.Errorf("%s fallback = %v, want exact legacy style %v", name, st, want)
+			}
+
+		}
+		if got, want := StylePopupMenuShortcut(), On(custom.MenuBar, c.dim); got != want {
+			t.Errorf("shortcut fallback = %v, want exact legacy style %v", got, want)
+		}
+	}
+}
+
+func TestOptionalHighlightRolesFollowLiveLegacyColors(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	p := Default
+	for _, bg := range []tcell.Color{
+		tcell.NewRGBColor(10, 20, 30),
+		tcell.NewRGBColor(40, 50, 60),
+		tcell.ColorDefault,
+	} {
+		p.GridRowAlt = bg
+		SetPalette(p)
+		if got, want := StyleEditorCurrentLine(), On(bg, p.Text); got != want {
+			t.Errorf("editor fallback=%v, want %v", got, want)
+		}
+		if got, want := StyleGridInactiveSelected(), On(bg, p.TextHighlight); got != want {
+			t.Errorf("inactive selection fallback=%v, want %v", got, want)
 		}
 	}
 }

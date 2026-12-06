@@ -62,7 +62,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 			def: bgStyle, sel: selStyle,
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(lineIdx), matchStyle: matchStyle,
-			curLine: e.lineHighlight && lineIdx == e.cursorRow, curLineBg: p.GridRowAlt,
+			curLine: e.lineHighlight && lineIdx == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
 		}
 		if e.highlight != nil {
 			spec.styles = e.runStyles(e.highlight(e.doc, lineIdx), len(line), bgStyle)
@@ -424,7 +424,7 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 			def: bgStyle, sel: selStyle,
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(vl.row), matchStyle: matchStyle,
-			curLine: e.lineHighlight && vl.row == e.cursorRow, curLineBg: p.GridRowAlt,
+			curLine: e.lineHighlight && vl.row == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
 		}
 		if e.highlight != nil {
 			// Runs are scanned per column rather than expanded into a per-rune map:

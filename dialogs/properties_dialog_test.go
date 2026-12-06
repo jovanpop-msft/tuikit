@@ -7,8 +7,33 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestPropertiesDialogVerticalSeparatorFollowsLivePalette(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	d := newTestPropertiesDialog(2)
+	for _, tc := range []struct {
+		p    theme.Palette
+		want string
+	}{
+		{theme.Default, "|"}, {theme.Light, "|"}, {theme.MC, "|"},
+		{theme.MCRetro, "│"},
+	} {
+		theme.SetPalette(tc.p)
+		s := tuikittest.NewScreen(80, 30)
+		d.Draw(s)
+		r := d.InnerRect()
+		x := r.X + d.keyW + 2
+		for _, y := range []int{r.Y + 1, r.Y + 2, r.Y + 3} {
+			if got, _, _ := s.Get(x, y); got != tc.want {
+				t.Errorf("separator at (%d,%d) = %q, want %q", x, y, got, tc.want)
+			}
+		}
+	}
+}
 
 func newTestPropertiesDialog(n int) *PropertiesDialog {
 	scr := tuikittest.NewScreen(80, 30)

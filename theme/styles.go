@@ -26,6 +26,27 @@ func StyleMenuBar() tcell.Style {
 	return On(active.MenuBar, active.MenuText)
 }
 
+func StyleMenuBarOpen() tcell.Style {
+	if active.MenuBarOpenText == tcell.ColorDefault {
+		return StyleMenuBar()
+	}
+	return On(active.MenuBar, active.MenuBarOpenText)
+}
+
+func StylePopupMenu() tcell.Style {
+	if active.PopupMenuText == tcell.ColorDefault {
+		return StyleMenuBar()
+	}
+	return On(active.MenuBar, active.PopupMenuText)
+}
+
+func StylePopupMenuShortcut() tcell.Style {
+	if active.PopupMenuShortcutText == tcell.ColorDefault {
+		return StyleMenuDim()
+	}
+	return On(active.MenuBar, active.PopupMenuShortcutText)
+}
+
 // StyleMenuDim is secondary text on a MenuBar ground: shortcut hints, a tab's
 // close mark, scroll arrows.
 func StyleMenuDim() tcell.Style {
@@ -184,8 +205,31 @@ func StyleGridRow() tcell.Style {
 func StyleGridRowAlt() tcell.Style {
 	return On(active.GridRowAlt, active.Text)
 }
+func StyleGridEmphasis() tcell.Style {
+	fg := active.GridEmphasisText
+	if fg == tcell.ColorDefault {
+		fg = active.Text
+	}
+	return On(active.PanelBg, fg)
+}
 func StyleGridSelected() tcell.Style {
 	return On(active.GridSelected, active.SelectedText)
+}
+
+func StyleGridInactiveSelected() tcell.Style {
+	bg := active.GridInactiveSelectionBg
+	if bg == tcell.ColorDefault {
+		bg = active.GridRowAlt
+	}
+	return On(bg, active.TextHighlight)
+}
+
+func StyleEditorCurrentLine() tcell.Style {
+	bg := active.EditorCurrentLineBg
+	if bg == tcell.ColorDefault {
+		bg = active.GridRowAlt
+	}
+	return On(bg, active.Text)
 }
 
 // StyleGridStatus is a results grid's status line, SSMS's yellow execution

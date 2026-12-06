@@ -1,12 +1,101 @@
 package controls
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestGridPrefixDoesNotCopyUndisplayedLargeCell(t *testing.T) {
+	for _, tc := range []struct{ name, prefix, text string }{
+		{"ASCII", "/", strings.Repeat("x", 256<<10)},
+		{"wide", "//", strings.Repeat("界", 128<<10)},
+		{"emoji", "//", strings.Repeat("😀", 64<<10)},
+		{"line breaks", "/", strings.Repeat("\r\n", 128<<10)},
+		{"hidden combining cluster", "/", strings.Repeat("x", 28) + strings.Repeat("\u0301", 128<<10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newTestDataGrid()
+			g.SetMaxCellWidth(26)
+			g.SetSource([]string{"Value"}, &prefixedGridRows{
+				SliceRowSource: SliceRowSource{{tc.text}}, prefix: tc.prefix,
+			})
+			screen := tuikittest.NewScreen(40, 10)
+			for name, run := range map[string]func(){
+				"measure": g.computeColWidths,
+				"draw":    func() { g.Draw(screen) },
+			} {
+				t.Run(name, func(t *testing.T) {
+					var before, after runtime.MemStats
+					runtime.GC()
+					runtime.ReadMemStats(&before)
+					run()
+					runtime.ReadMemStats(&after)
+					if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+						t.Fatalf("a capped prefixed cell allocated %d bytes for its undisplayed tail", allocated)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestGridPrefixClippingKeepsJoinedGraphemes(t *testing.T) {
+	for _, tc := range []struct{ prefix, text string }{
+		{"e", "\u0301" + strings.Repeat("x", 256)},
+		{"👩", "\u200d💻" + strings.Repeat("x", 256)},
+		{"🇷", "🇸" + strings.Repeat("x", 256)},
+		{"\r", "\n" + strings.Repeat("x", 256)},
+		{"\t", "\u0301" + strings.Repeat("x", 256)},
+		{strings.Repeat("界", 256), "tail"},
+		{"e", strings.Repeat("\u0301", 256) + "tail"},
+		{"/", strings.Repeat("\r\n", 256)},
+		{"/", strings.Repeat("\xff", 256)},
+		{"\r\x01" + strings.Repeat("\xf6", 128) + "Z", strings.Repeat("x", 256)},
+	} {
+		for _, width := range []int{6, 9, 26, 70} {
+			g := newTestDataGrid()
+			g.SetBounds(0, 0, 80, 10)
+			g.SetSource([]string{"Name"}, &prefixedGridRows{
+				SliceRowSource: SliceRowSource{{tc.text}},
+				prefix:         tc.prefix,
+			})
+			g.SetColumnWidth(0, width)
+			actual, expected := tuikittest.NewScreen(80, 10), tuikittest.NewScreen(80, 10)
+			g.Draw(actual)
+			core.DrawTextLine(expected, 0, 0, width-2, theme.StyleDefault(), tc.prefix+tc.text)
+			if got, want := screenRow(actual, 2, 1, width-1), screenRow(expected, 0, 0, width-2); got != want {
+				t.Fatalf("width %d, prefix %q: joined rendering %q, want %q", width, tc.prefix, got, want)
+			}
+		}
+	}
+}
+
+func FuzzGridPrefixClipping(f *testing.F) {
+	for _, seed := range []struct{ prefix, text string }{
+		{"e", "\u0301" + strings.Repeat("x", 256)},
+		{"👩", "\u200d💻" + strings.Repeat("x", 256)},
+		{"\r", "\n" + strings.Repeat("x", 256)},
+		{"/", strings.Repeat("\xff", 256)},
+	} {
+		f.Add(seed.prefix, seed.text, uint8(24))
+	}
+	f.Fuzz(func(t *testing.T, prefix, text string, width uint8) {
+		limit := 1 + int(width)%80
+		g := NewDataGrid()
+		g.rows = &prefixedGridRows{SliceRowSource: SliceRowSource{{text}}, prefix: prefix}
+		got := core.TruncateLine(g.displayCell(0, 0, text, limit), limit)
+		want := core.TruncateLine(prefix+text, limit)
+		if got != want {
+			t.Fatalf("limit %d: bounded join %q, want full join %q", limit, got, want)
+		}
+	})
+}
 
 // screenRow is row y of s, x0 through x1 exclusive.
 func screenRow(s tcell.Screen, y, x0, x1 int) string {
@@ -19,6 +108,51 @@ func screenRow(s tcell.Screen, y, x0, x1 int) string {
 		b.WriteString(str)
 	}
 	return b.String()
+}
+
+type prefixedGridRows struct {
+	SliceRowSource
+	prefix string
+}
+
+func (r *prefixedGridRows) CellPrefix(row, col int) string {
+	if row == 0 && col == 0 {
+		return r.prefix
+	}
+	return ""
+}
+
+func TestGridCellPrefixIsMeasuredButNotData(t *testing.T) {
+	rows := &prefixedGridRows{
+		SliceRowSource: SliceRowSource{{"FolderLong", "42"}, {"file", "7"}},
+		prefix:         "/",
+	}
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.SetSource([]string{"Name", "Count"}, rows)
+	s := tuikittest.NewMockScreen(t, 40, 10)
+	g.Draw(s)
+	if got := screenRow(s, 2, 0, g.ColumnWidth(0)); got != " /FolderLong|" {
+		t.Fatalf("prefixed cell = %q, want full /FolderLong", got)
+	}
+	if got := screenRow(s, 0, 0, g.ColumnWidth(0)); !strings.HasPrefix(got, " Name ") {
+		t.Fatalf("header was decorated: %q", got)
+	}
+	if got := g.SelectedCellsText(); got != "FolderLong" {
+		t.Errorf("copy = %q, want raw FolderLong", got)
+	}
+	var value string
+	g.OnShowValue = func(_ int, _, text string) bool { value = text; return true }
+	g.ShowValue()
+	if value != "FolderLong" || strings.Contains(g.allRowsText(true), "/FolderLong") {
+		t.Error("Show Value or Copy All included the display prefix")
+	}
+	rows.prefix = "界/"
+	g.RefreshColumnWidths()
+	g.Draw(s)
+	if got := g.ColumnWidth(0); got != 15 {
+		t.Errorf("wide prefix column width = %d, want 15", got)
+	}
 }
 
 // TestGridRightAlignsOnlyMarkedColumns: an AlignRight column ends its cells at

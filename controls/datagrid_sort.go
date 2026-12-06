@@ -13,8 +13,8 @@ import "slices"
 // row shown. The rows are not copied, so a host writing cells of Src in place
 // reaches the permuted view too.
 //
-// It passes NullSource and RowKindSource through when Src implements them, so
-// reordered NULLs still draw dimmed and marked rows stay marked.
+// It passes NullSource, RowKindSource, CellEmphasisSource and CellPrefixSource
+// through when Src implements them, so reordered rows keep their decoration.
 type PermutedSource struct {
 	Src  RowSource
 	Perm []int
@@ -39,6 +39,20 @@ func (s PermutedSource) RowKind(i int) RowKind {
 		return k.RowKind(s.Perm[i])
 	}
 	return RowNormal
+}
+
+func (s PermutedSource) CellEmphasis(row, col int) bool {
+	if source, ok := s.Src.(CellEmphasisSource); ok {
+		return source.CellEmphasis(s.Perm[row], col)
+	}
+	return false
+}
+
+func (s PermutedSource) CellPrefix(row, col int) string {
+	if source, ok := s.Src.(CellPrefixSource); ok {
+		return source.CellPrefix(s.Perm[row], col)
+	}
+	return ""
 }
 
 // SetSourceReordered installs rows, the same rows as the grid's in another
@@ -67,7 +81,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 			newPerm[i] = i
 		}
 	}
-	row, col := g.SelectedCell()
+	row, col := g.CursorCell()
 	shown := g.rows.Len()
 	if oldPerm != nil {
 		shown = len(oldPerm)
@@ -98,7 +112,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 	g.SetSourcePreservingView(columns, rows)
 	if !marking {
 		if i := slices.Index(newPerm, orig); i >= 0 {
-			g.SetSelectedCell(i, col)
+			g.SetCursorCell(i, col)
 		}
 		return
 	}
@@ -119,7 +133,7 @@ func (g *DataGrid) SetSourceReordered(columns []string, rows RowSource, oldPerm,
 		return at[r] - 1
 	}
 	if i := pos(orig); i >= 0 {
-		g.SetSelectedCell(i, col)
+		g.SetCursorCell(i, col)
 	}
 	if allRun {
 		g.setAllMarkedReordered(flips, shown, under, pos, oldPerm, newPerm)

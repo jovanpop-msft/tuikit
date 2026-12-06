@@ -1,14 +1,51 @@
 package controls
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestPermutedSourceKeepsPrefixesAndRawSelection(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.Default)
+	for _, pointer := range []bool{false, true} {
+		t.Run(fmt.Sprint(pointer), func(t *testing.T) {
+			src := &prefixedGridRows{
+				SliceRowSource: SliceRowSource{{"FolderLong", "42"}, {"file", "7"}},
+				prefix:         "/",
+			}
+			g := newTestDataGrid()
+			g.SetCellCursor(true)
+			cols := []string{"Name", "Count"}
+			g.SetSource(cols, src)
+			width := g.ColumnWidth(0)
+			perm := []int{1, 0}
+			p := PermutedSource{Src: src, Perm: perm}
+			var reordered RowSource = p
+			if pointer {
+				reordered = &p
+			}
+			g.SetSourceReordered(cols, reordered, nil, perm)
+			s := tuikittest.NewScreen(40, 10)
+			g.Draw(s)
+			if g.ColumnWidth(0) != width ||
+				screenRow(s, 3, 0, width) != " /FolderLong|" {
+				t.Fatal("sorting lost the prefix or shrank its column")
+			}
+			if g.SelectedRow() != 1 || g.SelectedCellsText() != "FolderLong" {
+				t.Fatal("sorting changed the raw selected object or copied its prefix")
+			}
+		})
+	}
+}
 
 // headerText reads the grid's header row off the screen.
 func headerText(s tcell.Screen, w int) string {
@@ -103,12 +140,12 @@ func TestDataGridSortIndicator(t *testing.T) {
 	}
 }
 
-// permTestRows is a NullSource and RowKindSource over rows: null names the cells
-// holding NULL, marked the marked rows, by their index in rows.
+// permTestRows carries NULL, marked-row and emphasis metadata by source index.
 type permTestRows struct {
-	rows   [][]string
-	null   map[[2]int]bool
-	marked map[int]bool
+	rows     [][]string
+	null     map[[2]int]bool
+	marked   map[int]bool
+	emphasis map[[2]int]bool
 }
 
 func (s permTestRows) Len() int                 { return len(s.rows) }
@@ -121,13 +158,16 @@ func (s permTestRows) RowKind(i int) RowKind {
 	return RowNormal
 }
 
+func (s permTestRows) CellEmphasis(row, col int) bool { return s.emphasis[[2]int{row, col}] }
+
 // PermutedSource reads each shown row, its NULLs and its kind from the
 // underlying row Perm names, not from the shown index.
 func TestPermutedSourcePassesCapabilitiesThrough(t *testing.T) {
 	src := permTestRows{
-		rows:   [][]string{{"a"}, {"NULL"}, {"c"}},
-		null:   map[[2]int]bool{{1, 0}: true},
-		marked: map[int]bool{2: true},
+		rows:     [][]string{{"a"}, {"NULL"}, {"c"}},
+		null:     map[[2]int]bool{{1, 0}: true},
+		marked:   map[int]bool{2: true},
+		emphasis: map[[2]int]bool{{0, 0}: true},
 	}
 	p := PermutedSource{Src: src, Perm: []int{2, 1, 0}}
 	if p.Len() != 3 || p.Row(0)[0] != "c" || p.Row(2)[0] != "a" {
@@ -139,9 +179,12 @@ func TestPermutedSourcePassesCapabilitiesThrough(t *testing.T) {
 	if p.RowKind(0) != RowMarked || p.RowKind(2) != RowNormal {
 		t.Errorf("RowKind(0)=%v RowKind(2)=%v, want marked normal", p.RowKind(0), p.RowKind(2))
 	}
+	if !p.CellEmphasis(2, 0) || p.CellEmphasis(0, 0) {
+		t.Fatal("emphasis followed the shown index rather than the source row")
+	}
 	// A source with neither capability has no NULLs and only normal rows.
 	plain := PermutedSource{Src: SliceRowSource{{"x"}}, Perm: []int{0}}
-	if plain.IsNull(0, 0) || plain.RowKind(0) != RowNormal {
+	if plain.IsNull(0, 0) || plain.RowKind(0) != RowNormal || plain.CellEmphasis(0, 0) || plain.CellPrefix(0, 0) != "" {
 		t.Error("a plain source's permuted view reports a NULL or a marked row")
 	}
 }

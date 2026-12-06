@@ -90,7 +90,7 @@ type Editor struct {
 	// and copy (DataGrid's cell-content popup).
 	readOnly bool
 
-	// lineHighlight paints the cursor's line in the palette's GridRowAlt, as an
+	// lineHighlight paints the cursor's line in EditorCurrentLineBg, as an
 	// IDE marks the current line. Off by default: an opt-in for the SQL editor,
 	// leaving read-only views and plain text boxes alone.
 	lineHighlight bool
@@ -306,9 +306,8 @@ func (e *Editor) SetReadOnly(v bool) { e.readOnly = v }
 func (e *Editor) ReadOnly() bool { return e.readOnly }
 
 // SetCurrentLineHighlight paints the background of the cursor's line (every
-// visual row of it in wrap mode) in the palette's GridRowAlt, the grid's
-// alternate-row shade. Selection and search matches still draw over it. Off by
-// default.
+// visual row of it in wrap mode) in the palette's EditorCurrentLineBg, falling
+// back to GridRowAlt. Selection and search matches still draw over it. Off by default.
 func (e *Editor) SetCurrentLineHighlight(v bool) { e.lineHighlight = v }
 
 // CurrentLineHighlight reports whether SetCurrentLineHighlight is in force.
