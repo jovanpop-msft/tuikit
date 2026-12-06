@@ -38,6 +38,78 @@ func TestDataGridInactiveSelectionHasIndependentBackground(t *testing.T) {
 	}
 }
 
+func TestDataGridCellEmphasisPreservesSemanticAndSelectionStyles(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := theme.MCRetro
+	theme.SetPalette(p)
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.Focus(true)
+	src := permTestRows{
+		rows:   [][]string{{"Name", "demo"}, {"State", "ONLINE"}, {"Size", "NULL"}, {"Bookmark", "entry"}},
+		null:   map[[2]int]bool{{2, 1}: true},
+		marked: map[int]bool{3: true},
+		emphasis: map[[2]int]bool{
+			{0, 0}: true, {0, 1}: true, {2, 0}: true, {2, 1}: true, {3, 0}: true,
+		},
+	}
+	g.SetSource([]string{"Property", "Value"}, src)
+	g.SetSelectedCell(1, 0)
+	s := tuikittest.NewScreen(40, 10)
+	g.Draw(s)
+	valueX := g.ColumnWidth(0) + 1
+	for _, point := range [][2]int{{1, 2}, {valueX, 2}, {1, 4}} {
+		if got := s.StyleAt(point[0], point[1]).GetForeground(); got != p.GridEmphasisText {
+			t.Errorf("emphasis at %v = %v, want %v", point, got, p.GridEmphasisText)
+		}
+	}
+	if s.StyleAt(valueX, 3).GetForeground() != p.Text ||
+		s.StyleAt(valueX, 4).GetForeground() != p.TextDim ||
+		s.StyleAt(1, 5).GetForeground() != p.Warning ||
+		s.StyleAt(1, 0).GetForeground() != p.GridHeaderText {
+		t.Fatal("emphasis changed ordinary, NULL, marked-row or header styles")
+	}
+	for _, active := range []bool{true, false} {
+		g.Focus(active)
+		g.SetSelectedCell(0, 0)
+		g.Draw(s)
+		want := theme.StyleGridSelected()
+		if !active {
+			want = theme.StyleGridInactiveSelected()
+		}
+		if s.StyleAt(1, 2) != want || s.StyleAt(valueX, 2).GetForeground() != p.GridEmphasisText {
+			t.Fatal("selection replaced the static emphasis flag or lost its own style")
+		}
+		if g.SelectedCellsText() != "Name" || g.Row(0)[1] != "demo" {
+			t.Fatal("emphasis changed raw data or copy")
+		}
+	}
+	g.Focus(true)
+	g.SetCellCursor(false)
+	g.SetSelectedRow(0)
+	g.Draw(s)
+	for _, x := range []int{1, valueX} {
+		if got, want := s.StyleAt(x, 2), theme.StyleGridSelected(); got != want {
+			t.Errorf("row-cursor selection at %d = %v, want %v", x, got, want)
+		}
+	}
+	if s.StyleAt(1, 4).GetForeground() != p.GridEmphasisText {
+		t.Fatal("row-cursor selection removed another row's emphasis")
+	}
+	g.OnParentClick = func() {}
+	g.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
+	if !g.parentRowFocused() {
+		t.Fatal("Up did not select parent chrome")
+	}
+	g.Draw(s)
+	for _, x := range []int{1, valueX} {
+		if s.StyleAt(x, 2).GetForeground() != p.GridEmphasisText {
+			t.Fatal("parent focus suppressed the remembered row's emphasis")
+		}
+	}
+}
+
 // kindSource is a RowSource whose rows carry a kind: the Extended Events
 // viewer's grouped view, reduced to its shape.
 type kindSource struct {

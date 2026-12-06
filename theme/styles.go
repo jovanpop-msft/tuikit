@@ -205,6 +205,13 @@ func StyleGridRow() tcell.Style {
 func StyleGridRowAlt() tcell.Style {
 	return On(active.GridRowAlt, active.Text)
 }
+func StyleGridEmphasis() tcell.Style {
+	fg := active.GridEmphasisText
+	if fg == tcell.ColorDefault {
+		fg = active.Text
+	}
+	return On(active.PanelBg, fg)
+}
 func StyleGridSelected() tcell.Style {
 	return On(active.GridSelected, active.SelectedText)
 }

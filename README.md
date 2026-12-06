@@ -338,6 +338,11 @@ cursor on its row, not its index.
 participate in column sizing, but `Row`, copy, Show Value and numeric
 classification use raw text; headers and group rows are unchanged. Call
 `RefreshColumnWidths` when prefixes change, just as for backfilled cell content.
+`PermutedSource` forwards prefixes with their rows. Measurement and rendering
+join only a bounded preview of decorated cells, retaining grapheme boundaries
+at the prefix/text junction without copying undisplayed large-cell tails.
+The joining helper is `core.PrefixTextLine`; indivisible Unicode clusters may
+require a longer preview.
 
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling
@@ -400,6 +405,13 @@ values retain ASCII `|`. MC Retro uses `│`. The value is read live between dra
 `Palette.GridFolderPrefix` is a host-consumed string for identified folder cells,
 usually through `CellPrefixSource`: `/` in MC Retro, empty in the other built-ins.
 Custom palettes may use any prefix without a theme-name check.
+
+`Palette.GridEmphasisText` colors important cells identified by a
+`CellEmphasisSource`, independently of cursor selection. MC Retro uses readable
+orange (`#FFB440`); other built-ins use their ordinary text color. Unset inherits
+`Text`. The foreground changes only on ordinary unselected data cells; NULL,
+marked-row, header, group and selection styles retain priority. Raw rows,
+copying and sorting stay unchanged; `PermutedSource` forwards emphasis flags.
 
 `Palette.GridShowParentRow` replaces DataGrid's header separator with a parent
 row only when the host wires `OnParentClick`. MC Retro alone enables it by

@@ -13,8 +13,8 @@ import "slices"
 // row shown. The rows are not copied, so a host writing cells of Src in place
 // reaches the permuted view too.
 //
-// It passes NullSource and RowKindSource through when Src implements them, so
-// reordered NULLs still draw dimmed and marked rows stay marked.
+// It passes NullSource, RowKindSource, CellEmphasisSource and CellPrefixSource
+// through when Src implements them, so reordered rows keep their decoration.
 type PermutedSource struct {
 	Src  RowSource
 	Perm []int
@@ -39,6 +39,20 @@ func (s PermutedSource) RowKind(i int) RowKind {
 		return k.RowKind(s.Perm[i])
 	}
 	return RowNormal
+}
+
+func (s PermutedSource) CellEmphasis(row, col int) bool {
+	if source, ok := s.Src.(CellEmphasisSource); ok {
+		return source.CellEmphasis(s.Perm[row], col)
+	}
+	return false
+}
+
+func (s PermutedSource) CellPrefix(row, col int) string {
+	if source, ok := s.Src.(CellPrefixSource); ok {
+		return source.CellPrefix(s.Perm[row], col)
+	}
+	return ""
 }
 
 // SetSourceReordered installs rows, the same rows as the grid's in another

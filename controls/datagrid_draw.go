@@ -169,6 +169,10 @@ func (g *DataGrid) drawGutterCell(s tcell.Screen, y int, text string, style tcel
 // every selected cell twice.
 func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls NullSource, style tcell.Style, xOffset, selFrom, selTo int) {
 	p := theme.Active()
+	emphasis, _ := g.rows.(CellEmphasisSource)
+	wholeRowSelected := !g.cellCursor && row == g.selRow && !g.parentRowFocused()
+	canEmphasize := row >= 0 && emphasis != nil && !wholeRowSelected && g.RowKindAt(row) == RowNormal
+	emphasisText := theme.StyleGridEmphasis().GetForeground()
 	selSt := theme.StyleGridSelected()
 	if !g.active {
 		selSt = theme.StyleGridInactiveSelected()
@@ -186,11 +190,13 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 		}
 		var cell string
 		if i < len(cells) {
-			cell = g.displayCell(row, i, cells[i])
+			cell = g.displayCell(row, i, cells[i], cw-1)
 		}
 		cellStyle, sepStyle := style, style
 		if selected {
 			cellStyle = selSt
+		} else if canEmphasize && emphasis.CellEmphasis(row, i) {
+			cellStyle = cellStyle.Foreground(emphasisText)
 		}
 		if nulls != nil && nulls.IsNull(row, i) {
 			cellStyle = cellStyle.Foreground(p.TextDim)

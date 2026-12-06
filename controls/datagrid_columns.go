@@ -51,7 +51,7 @@ func (g *DataGrid) computeColWidths() {
 			if i >= first && i < len(natural) {
 				// Measured as drawn: TruncateLine shows a line break as a
 				// space, which DisplayWidth counts as nothing.
-				display := g.displayCell(r, i, cell)
+				display := g.displayCell(r, i, cell, cellLimit)
 				if w := core.DisplayWidthAtMost(core.TruncateLine(display, cellLimit), cellLimit) + 2; w > natural[i] {
 					natural[i] = w
 				}
@@ -75,10 +75,10 @@ func (g *DataGrid) computeColWidths() {
 	g.applyColWidths()
 }
 
-func (g *DataGrid) displayCell(row, col int, text string) string {
+func (g *DataGrid) displayCell(row, col int, text string, limit int) string {
 	if row >= 0 {
 		if source, ok := g.rows.(CellPrefixSource); ok && g.RowKindAt(row) != RowGroup {
-			return source.CellPrefix(row, col) + text
+			return core.PrefixTextLine(source.CellPrefix(row, col), text, limit)
 		}
 	}
 	return text

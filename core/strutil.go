@@ -179,6 +179,53 @@ func TruncateLine(s string, n int) string {
 	return string(buf)
 }
 
+// PrefixTextLine joins a display prefix and text, retaining enough leading
+// content for single-line clipping at n columns. It may include lookahead or
+// an arbitrarily long indivisible grapheme. An empty prefix returns text unchanged.
+func PrefixTextLine(prefix, text string, n int) string {
+	if prefix == "" {
+		return text
+	}
+	if n <= 0 {
+		return ""
+	}
+	total := len(prefix) + len(text)
+	size := min(total, max(64, (n+2)*utf8.UTFMax))
+	for {
+		prefixEnd := min(len(prefix), size)
+		display := prefix[:prefixEnd] + text[:size-prefixEnd]
+		if size == total {
+			return display
+		}
+		// A partial UTF-8 rune must not masquerade as stable replacement glyphs.
+		tail := len(display) - 1
+		for tail > max(0, len(display)-utf8.UTFMax) && !utf8.RuneStart(display[tail]) {
+			tail--
+		}
+		if !utf8.FullRuneInString(display[tail:]) {
+			display = display[:tail]
+		}
+		width, afterBrk := 0, false
+		g := displaywidth.StringGraphemes(display)
+		for g.Next() {
+			// Only the last grapheme can change when more bytes arrive.
+			if width > n {
+				return display
+			}
+			v, gw := g.Value(), g.Width()
+			brk := v == "\r\n" || v == "\n" || v == "\r" || v == "\t"
+			if brk {
+				gw = 1
+			} else if afterBrk && absorbsSpace(v, gw) {
+				continue
+			}
+			afterBrk = brk
+			width += gw
+		}
+		size = min(total, size*2)
+	}
+}
+
 // WrapText greedily word-wraps text to at most w display columns per line.
 //
 // A word too wide for a line is hard-broken: callers draw through

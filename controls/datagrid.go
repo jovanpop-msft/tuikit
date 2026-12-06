@@ -69,6 +69,12 @@ type CellPrefixSource interface {
 	CellPrefix(row, col int) string
 }
 
+// CellEmphasisSource marks important ordinary data cells independently of selection.
+// Only their foreground changes; selection, NULL and marked-row styles take priority.
+type CellEmphasisSource interface {
+	CellEmphasis(row, col int) bool
+}
+
 // colWidthSampleRows caps how many rows computeColWidths inspects, so sizing
 // columns never scans a million-row source.
 const colWidthSampleRows = 200

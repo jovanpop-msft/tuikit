@@ -75,6 +75,9 @@ type Palette struct {
 	GridRowAlt   tcell.Color
 	GridSelected tcell.Color
 	GridBorder   tcell.Color
+	// GridEmphasisText is static emphasis for host-marked data cells.
+	// Unset inherits Text; selection and NULL styles keep their own foregrounds.
+	GridEmphasisText tcell.Color
 	// GridInactiveSelectionBg is optional; unset inherits GridRowAlt.
 	GridInactiveSelectionBg tcell.Color
 	// GridVerticalSeparatorRune is optional; zero or invalid glyphs use ASCII '|'.
@@ -222,13 +225,14 @@ var Default = Palette{
 	MenuLine:          tcell.NewRGBColor(63, 63, 70),
 	MenuTextHighlight: tcell.NewRGBColor(78, 205, 196),
 
-	GridHeader:     tcell.NewRGBColor(45, 45, 48),
-	GridRowAlt:     tcell.NewRGBColor(40, 40, 42),
-	GridSelected:   tcell.NewRGBColor(0, 86, 153),
-	GridBorder:     tcell.NewRGBColor(63, 63, 70),
-	GridHeaderText: tcell.NewRGBColor(220, 220, 220),
-	GridStatusBg:   tcell.NewRGBColor(255, 255, 224),
-	GridStatusText: tcell.NewRGBColor(0, 0, 0),
+	GridHeader:       tcell.NewRGBColor(45, 45, 48),
+	GridRowAlt:       tcell.NewRGBColor(40, 40, 42),
+	GridSelected:     tcell.NewRGBColor(0, 86, 153),
+	GridBorder:       tcell.NewRGBColor(63, 63, 70),
+	GridEmphasisText: tcell.NewRGBColor(220, 220, 220),
+	GridHeaderText:   tcell.NewRGBColor(220, 220, 220),
+	GridStatusBg:     tcell.NewRGBColor(255, 255, 224),
+	GridStatusText:   tcell.NewRGBColor(0, 0, 0),
 
 	EditorBg:        tcell.NewRGBColor(30, 30, 30),
 	EditorCursor:    tcell.NewRGBColor(220, 220, 220),
@@ -372,6 +376,7 @@ var MCRetro = func() Palette {
 	p.GridVerticalSeparatorRune = '│'
 	p.GridShowParentRow = true
 	p.GridFolderPrefix = "/"
+	p.GridEmphasisText = tcell.NewRGBColor(255, 180, 64)
 	p.EditorCurrentLineBg = vgaColors.RowShade
 	p.GridInactiveSelectionBg = vgaColors.RowShade
 	return p
@@ -420,13 +425,14 @@ func mcSkin(c mcColors) Palette {
 
 		// GridRowAlt is a shade off the panel blue; mc has no zebra striping, but a
 		// wide result grid is unreadable without it.
-		GridHeader:     c.Blue,
-		GridRowAlt:     c.RowShade,
-		GridSelected:   c.Cyan,
-		GridBorder:     c.LightGray,
-		GridHeaderText: c.Yellow,
-		GridStatusBg:   c.Yellow,
-		GridStatusText: c.Black,
+		GridHeader:       c.Blue,
+		GridRowAlt:       c.RowShade,
+		GridSelected:     c.Cyan,
+		GridBorder:       c.LightGray,
+		GridEmphasisText: c.LightGray,
+		GridHeaderText:   c.Yellow,
+		GridStatusBg:     c.Yellow,
+		GridStatusText:   c.Black,
 
 		EditorBg:        c.Blue,
 		EditorCursor:    c.White,
@@ -523,13 +529,14 @@ var Light = Palette{
 	MenuLine:          tcell.NewRGBColor(204, 206, 219),
 	MenuTextHighlight: tcell.NewRGBColor(0, 100, 100),
 
-	GridHeader:     tcell.NewRGBColor(225, 225, 230),
-	GridRowAlt:     tcell.NewRGBColor(236, 236, 240),
-	GridSelected:   tcell.NewRGBColor(0, 118, 210),
-	GridBorder:     tcell.NewRGBColor(204, 206, 219),
-	GridHeaderText: tcell.NewRGBColor(30, 30, 30),
-	GridStatusBg:   tcell.NewRGBColor(255, 255, 224),
-	GridStatusText: tcell.NewRGBColor(0, 0, 0),
+	GridHeader:       tcell.NewRGBColor(225, 225, 230),
+	GridRowAlt:       tcell.NewRGBColor(236, 236, 240),
+	GridSelected:     tcell.NewRGBColor(0, 118, 210),
+	GridBorder:       tcell.NewRGBColor(204, 206, 219),
+	GridEmphasisText: tcell.NewRGBColor(30, 30, 30),
+	GridHeaderText:   tcell.NewRGBColor(30, 30, 30),
+	GridStatusBg:     tcell.NewRGBColor(255, 255, 224),
+	GridStatusText:   tcell.NewRGBColor(0, 0, 0),
 
 	EditorBg:        tcell.NewRGBColor(255, 255, 255),
 	EditorCursor:    tcell.NewRGBColor(30, 30, 30),
