@@ -19,8 +19,10 @@ import (
 )
 ```
 
-Go 1.27 or later. Dependencies: tcell v3 and clipperhouse/displaywidth,
-nothing else (`TestTuikitImportsOnlyItsDeclaredDependencies` enforces it).
+Go 1.27 or later. Dependencies: tcell v3, clipperhouse/displaywidth and
+gokit's `textenc` (github.com/radix29/gokit, standard library only: the
+line-ending fold the editor shares with a host's file decoder), nothing else
+(`TestTuikitImportsOnlyItsDeclaredDependencies` enforces it).
 
 `ARCHITECTURE.md` has the long-form *why*: the mouse-gesture protocol every
 host follows, the dialog stack, and the rules each of which is a bug that

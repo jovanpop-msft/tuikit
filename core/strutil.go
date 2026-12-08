@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/clipperhouse/displaywidth"
+	"github.com/radix29/gokit/textenc"
 )
 
 // ---------------------------------------------------------------------------
@@ -288,9 +289,7 @@ func ParagraphsWidth(text string) int {
 // splitParagraphs is text's lines, with \r\n and a lone \r read as \n and
 // surrounding whitespace (line breaks included) trimmed first.
 func splitParagraphs(text string) []string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	return strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Split(strings.TrimSpace(textenc.NormalizeEOL(text)), "\n")
 }
 
 // wrapParagraphLines is wrapLines run per paragraph and concatenated. The break

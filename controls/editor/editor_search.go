@@ -696,7 +696,7 @@ func (s *editorSearch) replacementFor(m searchMatch, line lineSubmatches) (repl 
 // one Ctrl+Z per occurrence.
 func (e *Editor) replaceMatch(m searchMatch, repl string) {
 	line := e.doc.Line(m.row)
-	pieces := strings.Split(lineBreaks.Replace(e.expandTabs(repl)), "\n")
+	pieces := strings.Split(normalizeEOL(e.expandTabs(repl)), "\n")
 	head, tail := line[:m.startCol], line[m.endCol:]
 
 	rows := make([][]rune, len(pieces))
@@ -723,9 +723,6 @@ func (e *Editor) replaceMatch(m searchMatch, repl string) {
 	}
 	e.clampCursor()
 }
-
-// lineBreaks folds every line-break convention to \n.
-var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // ReplaceAll replaces every match in the document (under InSelection with a
 // selection active at SetSearch time, every match inside it) and returns how many

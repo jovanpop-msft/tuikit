@@ -8,6 +8,9 @@ tuikit is a widget/dialog/layout/chart library for terminal applications on
 tcell v3. Module `github.com/radix29/tuikit`, Go 1.27, MIT license, no CGO.
 It was extracted from goSSMS (sibling checkout `~/go/gossms`, which builds
 against this tree through `replace github.com/radix29/tuikit => ../tuikit`).
+tuikit itself builds against `~/go/gokit` through
+`replace github.com/radix29/gokit => ../gokit` (active; `require` is a
+placeholder until gokit's first tag, which must precede tuikit's).
 
 - `README.md` — package map, dependency direction, design principles, adding
   a control or a dialog. Read § Design principles before changing any control.
@@ -16,8 +19,10 @@ against this tree through `replace github.com/radix29/tuikit => ../tuikit`).
 
 ## Rules that shape the code
 
-- **Dependencies: the standard library, tcell v3, displaywidth — nothing
-  else**, and nothing of any application.
+- **Dependencies: the standard library, tcell v3, displaywidth and gokit's
+  `textenc` — nothing else**, and nothing of any application. gokit is
+  standard-library only; reach for another gokit package only by adding it to
+  `allowedExternal` deliberately.
   `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`
   (`core/imports_test.go`) enforce it and the one-way graph between packages.
 - **Verify against real source, don't guess.** Check `go doc` or the module
