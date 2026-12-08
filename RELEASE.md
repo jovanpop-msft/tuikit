@@ -3,29 +3,27 @@
 The current release, in brief. Detail and history are in
 [CHANGELOG.md](CHANGELOG.md).
 
-## v0.2.0
+## v0.2.1
 
 ### New
 
-- `TreeNode.IconText`: grapheme-cluster icons (emoji with variation selectors).
-- `TreeNode.Emphasis`: mark the current row, bold and distinct even when selected.
-- Tree-only theme colours and styles: `StyleTreeSelected`, `StyleTreeCurrent`, `StyleTreeCurrentSelected`.
-- `DataGrid.SetSourcePreservingViewKeyed`, `SetSourceKeepingSelectionKeyed`: carry column state by caller-supplied keys.
-- `TreeView.NodeIDAt`, `core.Viewport` `Visible`/`MaxX`/`MaxY`.
+- `TreeView.SetConnectedBranches` and `TreeModel.RebuildWithConnectedBranches`: opt-in connected tree branches.
+- `core.AppendTreePrefix`, `TreePrefixLayout`, `PrefixColumns`, `ClippedTextWidth`, `PrefixTextLine`: shared tree-prefix formatter and geometry.
+- `DataGrid` optional parent row: `OnParentClick`, `CanNavigateParent`, `CursorCell`, `SetCursorCell`, `ParentRowAt`, `ResetParentClickPair`.
+- `CellPrefixSource` and `CellEmphasisSource`: display-only cell prefixes and emphasis, forwarded by `PermutedSource`.
+- `theme.MCRetro` palette, plus `Palette` roles `GridText`, `GridEmphasisText`, `GridInactiveSelectionBg`, `GridVerticalSeparatorRune`, `GridShowParentRow`, `GridFolderPrefix`, `EditorCurrentLineBg`, `MenuBarOpenText`, `PopupMenuText`, `PopupMenuShortcutText`, `ChartSectionText`.
+- Charts: `AgeUnit` on history charts, `Pin.Caption`, `Pin.DrawFitted`.
+- `ToolRow`: `KeepVisible`, `MinWidth`, `DrawWithStyle`.
 
 ### Fixes
 
-- Scrollbar drags start only on a fresh press; a row drag onto the bar no longer grabs it.
-- Button, checkbox, radio box and toolbar ignore clicks dragged onto them.
-- `ValueViewer` no longer closes when a selection drag crosses Close.
-- Block editing with wide glyphs no longer leaves a cursor past the row end (panic).
-- `LogFeed` keeps correct row totals after evictions; recording is amortized O(1).
-- `Viewport` scrollbar maths and visibility with bars drawn inside the rect.
-- `PanelManager` combo scrollbar ignores presses that began elsewhere.
-- Tree selection text readable in Light and MC themes.
+- Charts treat NaN and ±Inf as no sample instead of corrupting stacks and scales.
+- `ToolRow` overflow priority, minimum widths and hidden-cell menu anchoring.
+- `DataGrid` selection set before first layout is now scrolled into view.
+- Wide caret clusters fully visible in `InputField` and the editor.
 
 ### Changes
 
-- `DataGrid` column state follows header text, not column index, across column changes.
-- `TreeView` mouse handling moved to `treeview_mouse.go`, routed by zone.
-- `Palette` gains `TreeSelectedBg`, `TreeSelectedText`, `TreeCurrentText`, `TreeCurrentSelectedBg`, `TreeCurrentSelectedText`; unset fields fall back to the old roles.
+- Time axes label the full span at the left edge and the sample time at the origin.
+- `DataGrid` and `PropertiesDialog` column separators follow the live palette.
+- Menu text colours come from the new palette roles; unset roles keep the old look.

@@ -30,7 +30,7 @@ shipped in an application built on tuikit.
 
 ```
 tuikit/
-├── theme/      Colour palette + derived tcell.Style helpers — palette.go, styles.go (tree selection/current styles included)
+├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, MC and MCRetro), styles.go (tree selection/current, menu, grid and editor-line styles included)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
 │               gutter), screen.go, drawing.go, strutil.go (width, ClippedTextWidth,
@@ -137,7 +137,8 @@ tuikit/
 │               cell, draw and hit-test over TabStripSegments), treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
 │               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
-│               its mouse handling, by zone, in treeview_mouse.go),
+│               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected
+│               branches),
 │               treemodel.go (TreeModel: a lazily loaded tree projected
 │               into a TreeView; host nodes embed TreeItem), listbox.go;
 │               DataGrid: datagrid.go (state/source/widths), _draw, _input,
@@ -175,7 +176,8 @@ tuikit/
 │               right-aligned KPIs), plot_hit.go (PlotHit: map a click on a
 │               drawn plot back to a bucket and the value drawn there),
 │               readout.go (the box a click on a chart pins: size, placement,
-│               draw; DrawAxisCallout names its moment on the time axis),
+│               draw; DrawAxisCallout names its moment on the time axis; Pin.DrawFitted
+│               shortens captions to fit), axis.go also takes an AgeUnit,
 │               pin.go (Pin: the pinned readout's life — pin a bucket, not a
 │               column; follow it as samples push it left; close on prune)
 ├── clipboard/  The system clipboard behind a host's Copy/Paste — native.go

@@ -4,6 +4,82 @@ All notable changes to tuikit are documented here, newest first, from
 `v0.1.0` onward. `RELEASE.md` carries the current release only, as a short
 summary of the entry below it.
 
+## v0.2.1
+
+A feature release driven by goSSMS's Midnight Commander-style presentation and
+Fabric activity monitoring: connected tree branches, a DataGrid parent row,
+display-only cell prefixes, a palette-driven MC Retro theme, and chart and
+toolbar refinements. No breaking change: every new behaviour is opt-in or
+falls back to the previous look.
+
+### New
+
+- **Connected tree branches.** `TreeView.SetConnectedBranches(true)` draws
+  plain three-column branches beneath parent content; classic rendering stays
+  the default. `TreeModel.RebuildWithConnectedBranches` publishes the mode and
+  the replacement rows together, so horizontal scroll is never clamped against
+  obsolete widths. Drawing, width measurement, mouse targets and menu anchors
+  share one geometry.
+- **core tree-prefix helpers.** `AppendTreePrefix`, `TreePrefixRow`,
+  `TreePrefixLayout` (`PrefixColumns`, configurable `LevelWidth`),
+  `TreeMarker`, `ClippedTextWidth` and `PrefixTextLine` (grapheme-safe,
+  bounded joining of a prefix and text). Hosts with other row widths can use
+  the formatter without adopting `TreeView`'s input policy.
+- **DataGrid parent row.** When `Palette.GridShowParentRow` is set and the host
+  wires `OnParentClick`, a `/..` (`UP--DIR`) row replaces the header
+  separator. Double-click or Enter activates it; Up from the first row focuses
+  it and Down returns. It is never copied, sorted or counted as data.
+  `CanNavigateParent` gates the action, `ParentRowAt` and
+  `ResetParentClickPair` serve the host, and `CursorCell`/`SetCursorCell`
+  keep the remembered data position while the parent has focus. An empty
+  source selects the parent automatically.
+- **Cell decoration.** `CellPrefixSource` adds display-only prefixes that take
+  part in column sizing but not in `Row`, copy, Show Value or numeric
+  classification. `CellEmphasisSource` colours important cells independently
+  of selection. `PermutedSource` forwards both with their rows.
+- **theme.MCRetro** and new palette roles: `GridText`, `GridEmphasisText`,
+  `GridInactiveSelectionBg`, `GridVerticalSeparatorRune`, `GridShowParentRow`,
+  `GridFolderPrefix`, `EditorCurrentLineBg`, `MenuBarOpenText`,
+  `PopupMenuText`, `PopupMenuShortcutText`, `ChartSectionText`, with styles
+  `StyleGridEmphasis`, `StyleGridInactiveSelected`, `StyleEditorCurrentLine`,
+  `StyleMenuBarOpen`, `StylePopupMenu`, `StylePopupMenuShortcut`,
+  `StyleChartSectionText` and `GridVerticalSeparatorRune()`. Unset roles
+  inherit the live `Text`, `GridRowAlt`, `MenuText` or `MenuTextDim`, so
+  custom palettes keep their look.
+- **Charts.** `AgeUnit` on `HistoryChart` and `StackedHistory` expresses ages
+  in explicit units (seconds, minutes, hours, days). `Pin.Caption` renames the
+  readout heading without changing the pin's identity; `Pin.DrawFitted`
+  shortens captions and drops trailing rows to fit, with optional footer rows,
+  and never clips values.
+- **ToolRow.** `ToolCell.KeepVisible` hides ordinary cells first on overflow;
+  `MinWidth` reserves columns; `DrawWithStyle` draws with a host bar style.
+
+### Fixes
+
+- **Charts:** NaN and ±Inf are no sample. A stack skips them, an automatic
+  scale ignores them and readouts show `n/a`. Before, one bad value drew
+  later series as 0 cells or made the scale infinite.
+- **ToolRow:** overflow priority, minimum widths, and hidden-cell menus that
+  now anchor under More.
+- **DataGrid:** a `SetSelectedRow`/`SetSelectedCell` made before the first
+  layout scrolls into view at the first `SetBounds` (a property sheet opened on
+  row 240 of 400 showed the top).
+- **InputField and editor:** a wide caret cluster is fully visible after
+  horizontal scrolling.
+- **DataGrid sort:** display prefixes and emphasis follow rows through the sort
+  permutation; undisplayed tails of large cells are not copied when clipping.
+- **Menus:** open-bar and popup labels honour the new palette roles.
+
+### Changes
+
+- Time axes label the full visible span at the left edge, the sample time
+  under the rightmost column, and an age at each divider; the age format comes
+  from the oldest column so every divider uses the same units.
+- `DataGrid` and `PropertiesDialog` column separators read
+  `Palette.GridVerticalSeparatorRune` live; unset or invalid keeps ASCII `|`.
+- `Palette.GridText` sets ordinary grid text independently of panel text; unset
+  inherits `Text`, so existing themes are unchanged.
+
 ## v0.2.0
 
 A bug-fix and polish release driven by goSSMS's Object Explorer: grapheme
