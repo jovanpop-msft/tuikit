@@ -315,6 +315,11 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 
 ## Widgets and grids
 
+- **Skip non-positive error columns when drawing grid chrome.** Error layout
+  uses `rect.W - 2`, which can be zero or negative in a nearly hidden pane.
+  Projecting that width into a header junction writes left of the grid.
+  Preserve the plain line instead; test widths 0, 1 and 2 at a nonzero origin
+  (`TestDataGridHeaderJunctionsClipErrorColumns`).
 - **Connected tree prefixes share `core.AppendTreePrefix`.** It takes only
   visible-row continuation/marker state and geometry, not models or input.
   `TreeView.SetConnectedBranches` uses plain three-column branches beneath

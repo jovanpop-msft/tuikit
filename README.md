@@ -344,6 +344,15 @@ at the prefix/text junction without copying undisplayed large-cell tails.
 The joining helper is `core.PrefixTextLine`; indivisible Unicode clusters may
 require a longer preview.
 
+`DataGrid.SetTrailingSeparator(false)` hides the bar after the last data
+column without changing column widths or header resize handles. The default
+keeps it visible; all remaining bars use the live palette's separator glyph.
+`SetLeadingSeparator(true)` adds a bar before the first visible column when
+there is no row-number gutter, using the existing left padding.
+Hosts can apply `Palette.ShowGridLeadingSeparator` and
+`Palette.ShowGridTrailingSeparator` at draw time for live theme-dependent edges.
+These affect only the outer edges, not separators between columns.
+
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling
 wide CJK and grapheme clusters; `core.DrawText`, `DrawTextClipped`,
@@ -401,6 +410,13 @@ Customize by copying a built-in or using keyed palette literals.
 `Palette.GridVerticalSeparatorRune` sets DataGrid and PropertiesDialog column
 separators. Glyphs must be valid, printable, one-cell runes; unset or invalid
 values retain ASCII `|`. MC Retro uses `│`. The value is read live between draws.
+
+`Palette.GridHeaderJunctionRune` joins visible column bars to the horizontal
+line below DataGrid headings. All built-ins use `┼`; set `+` for an ASCII junction.
+Zero or invalid (non-printable or non-single-cell) runes keep the plain line,
+allowing custom palettes to opt out. Junctions follow scrolling, clipping, the row-number
+gutter and the widget's edge-separator settings. Parent navigation rows are
+not horizontal lines and remain unchanged.
 
 `Palette.GridFolderPrefix` is a host-consumed string for identified folder cells,
 usually through `CellPrefixSource`: `/` in MC Retro, empty in the other built-ins.

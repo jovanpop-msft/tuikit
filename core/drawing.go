@@ -185,6 +185,16 @@ func GridVerticalSeparatorRune() rune {
 	return r
 }
 
+// GridHeaderJunctionRune resolves the live one-cell glyph, or zero to keep
+// the plain header line when unset or invalid.
+func GridHeaderJunctionRune() rune {
+	r := theme.Active().GridHeaderJunctionRune
+	if !utf8.ValidRune(r) || !unicode.IsPrint(r) || DisplayWidth(RuneString(r)) != 1 {
+		return 0
+	}
+	return r
+}
+
 // asciiRunes holds every ASCII character at its own index, so a one-byte slice
 // of it is the character as a string with no allocation.
 const asciiRunes = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f" +

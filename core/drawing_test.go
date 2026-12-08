@@ -30,6 +30,24 @@ func TestGridVerticalSeparatorRune(t *testing.T) {
 	}
 }
 
+func TestGridHeaderJunctionRune(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	p := theme.Default
+	for _, tc := range []struct{ input, want rune }{
+		{0, 0}, {'+', '+'}, {'┼', '┼'},
+		{-1, 0}, {0xD800, 0}, {0x110000, 0},
+		{'\t', 0}, {'\n', 0}, {'\u0301', 0}, {'\u200D', 0},
+		{'界', 0}, {'🙂', 0},
+	} {
+		p.GridHeaderJunctionRune = tc.input
+		theme.SetPalette(p)
+		if got := GridHeaderJunctionRune(); got != tc.want {
+			t.Errorf("%U resolved to %U, want %U", tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestBlendColor(t *testing.T) {
 	black := tcell.NewRGBColor(0, 0, 0)
 	white := tcell.NewRGBColor(255, 255, 255)

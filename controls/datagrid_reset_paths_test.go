@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -117,5 +118,37 @@ func TestSetErrorColumnTracksAResize(t *testing.T) {
 	g.SetData([]string{"a"}, [][]string{{"1"}})
 	if g.colWidths[0] != 6 {
 		t.Errorf("after SetData: colWidths[0] = %d, want 6 (content-sized)", g.colWidths[0])
+	}
+}
+
+func TestDataGridHeaderJunctionsClipErrorColumns(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, junction := range []rune{0, '┼', '+'} {
+		p := theme.Default
+		p.GridHeaderJunctionRune = junction
+		theme.SetPalette(p)
+		for _, leading := range []bool{false, true} {
+			for _, trailing := range []bool{false, true} {
+				g := NewDataGrid()
+				g.SetLeadingSeparator(leading)
+				g.SetTrailingSeparator(trailing)
+				for _, width := range []int{0, 1, 2, 3, 4} {
+					g.SetBounds(3, 4, width, 3)
+					g.SetError(errors.New("error"))
+					s := tuikittest.NewScreen(15, 10)
+					g.Draw(s)
+					for x := range 15 {
+						if x >= 3 && x < 3+width {
+							continue
+						}
+						if got, _, _ := s.Get(x, 5); got != "" && got != " " {
+							t.Errorf("junction=%U leading=%v trailing=%v width=%d wrote outside header bounds at %d: %q",
+								junction, leading, trailing, width, x, got)
+						}
+					}
+				}
+			}
+		}
 	}
 }
