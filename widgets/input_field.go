@@ -34,6 +34,10 @@ type InputField struct {
 	// enabled.
 	disabled bool
 
+	// rightAligned draws a value that fits flush against the right bracket
+	// (alignPad); a longer one scrolls exactly as a left-aligned field does.
+	rightAligned bool
+
 	// OnChange fires after a key, Cut or Paste changes the value, with the new
 	// value. SetValue never fires it: a host setting the value already knows.
 	OnChange func(value string)
@@ -124,6 +128,36 @@ func (f *InputField) SetEnabled(v bool) { f.disabled = !v }
 
 // Enabled reports whether the field accepts input.
 func (f *InputField) Enabled() bool { return !f.disabled }
+
+// SetRightAligned makes the field draw a value that fits against the right
+// edge of the box, as a number column does; a value wider than the box scrolls
+// as usual. Editing and the caret are unchanged: only the drawn position moves.
+func (f *InputField) SetRightAligned(v bool) { f.rightAligned = v }
+
+// RightAligned reports whether SetRightAligned is on.
+func (f *InputField) RightAligned() bool { return f.rightAligned }
+
+// alignPad is how many blank columns Draw puts before the value, and
+// HandleMouse takes off a click's column, so the two agree on where each
+// character sits. Zero unless right-aligned and the value fits. Focus doesn't
+// change it: the value stays flush right, and the end-of-value caret is drawn
+// on the closing bracket instead (endCaretCells).
+func (f *InputField) alignPad(runes []rune) int {
+	if !f.rightAligned {
+		return 0
+	}
+	return max(f.rect.W-core.ColumnOfRune(runes, len(runes)), 0)
+}
+
+// endCaretCells is how many box columns the caret takes at the end of the
+// value: one, a block past the last character, or none when right-aligned,
+// where it sits on the closing bracket so the digits needn't move to make room.
+func (f *InputField) endCaretCells() int {
+	if f.rightAligned {
+		return 0
+	}
+	return 1
+}
 
 // HasSelection reports whether there is a non-empty active selection.
 func (f *InputField) HasSelection() bool {
@@ -311,6 +345,11 @@ func (f *InputField) Draw(s tcell.Screen) {
 	core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', borderStyle)
 
 	runes := f.displayRunes()
+	// A right-aligned field's end-of-value caret is past the box: the bracket.
+	if f.rightAligned && f.focused && !f.disabled && f.cursor == len(runes) &&
+		f.alignPad(runes)+core.ColumnOfRune(runes, len(runes))-f.scroll >= f.rect.W {
+		core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', theme.StyleActiveBlock())
+	}
 	inputStyle := theme.StyleInput()
 	if f.disabled {
 		inputStyle = theme.StyleControlDisabled()
@@ -347,6 +386,11 @@ func (f *InputField) Draw(s tcell.Screen) {
 		i = end
 	}
 	sx := 0
+	// A right-aligned value that fits: blanks first. pad > 0 means the value
+	// fits, so scroll is 0 and the straddle case below cannot arise.
+	for pad := f.alignPad(runes); sx < pad; sx++ {
+		core.PutRune(s, ix+1+sx, f.rect.Y, ' ', inputStyle)
+	}
 	// A wide cluster straddling the left edge shows only its right-hand cell, not a
 	// glyph: blank it.
 	if i < len(runes) && col < f.scroll {
@@ -573,8 +617,9 @@ func (f *InputField) HandleMouse(ev *tcell.EventMouse) bool {
 	ix := f.inputX()
 	// mx-ix-1 is a column offset while the cursor is a rune index; converting keeps
 	// a click on its character once the field holds a wide rune.
+	// A click in a right-aligned field's leading blanks clamps to the start.
 	runes := f.displayRunes()
-	col := core.Clamp(core.RuneIndexAtColumn(runes, f.scroll+(mx-ix-1)), 0, len(f.value))
+	col := core.Clamp(core.RuneIndexAtColumn(runes, f.scroll+(mx-ix-1-f.alignPad(runes))), 0, len(f.value))
 	if !f.mouseDragging {
 		f.mouseDragging = true
 		f.cursor = col
@@ -601,7 +646,7 @@ func (f *InputField) CancelMouseDrag() { f.mouseDragging = false }
 func (f *InputField) adjustScroll() {
 	runes := f.displayRunes()
 	col := core.ColumnOfRune(runes, f.cursor)
-	cw := 1
+	cw := f.endCaretCells()
 	if f.cursor < len(runes) {
 		_, cw = core.GraphemeAt(runes, f.cursor)
 		cw = max(cw, 1)
@@ -616,7 +661,7 @@ func (f *InputField) adjustScroll() {
 	// Keeping the caret visible isn't enough: replacing a long value with a short
 	// one leaves the caret at the new end, and the rule above scrolls the window to
 	// start exactly there, past every character, drawing blank over a set value.
-	if last := core.ColumnOfRune(runes, len(runes)) - f.rect.W + 1; f.scroll > last {
+	if last := core.ColumnOfRune(runes, len(runes)) - f.rect.W + f.endCaretCells(); f.scroll > last {
 		f.scroll = last
 	}
 	if f.scroll < 0 {

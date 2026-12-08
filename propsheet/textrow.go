@@ -55,9 +55,11 @@ func Password(label string, width int) *TextRow {
 }
 
 // Int returns an editable integer row constrained to [min, max], with an
-// optional trailing unit label (e.g. "MB", "sec").
+// optional trailing unit label (e.g. "MB", "sec"). Its digits are right-aligned
+// (see SetRightAligned), as a number column's are.
 func Int(label string, value, min, max int64, unit string) *TextRow {
 	f := widgets.NewInputField(core.PadRight(label, LabelWidth), 12, false)
+	f.SetRightAligned(true)
 	v := strconv.FormatInt(value, 10)
 	f.SetValue(v)
 	r := &TextRow{field: f, orig: v, unit: unit, enabled: true, width: 12}
@@ -127,6 +129,11 @@ func (r *TextRow) SetEnabled(v bool) {
 
 // Enabled reports SetEnabled's state.
 func (r *TextRow) Enabled() bool { return r.enabled }
+
+// SetRightAligned draws the field's value against its right bracket (see
+// widgets.InputField.SetRightAligned). Int rows are right-aligned already; a
+// Text row holding a number (a decimal with its own validator) opts in here.
+func (r *TextRow) SetRightAligned(v bool) { r.field.SetRightAligned(v) }
 
 // SetValidate installs a custom validator, replacing Int's numeric one or
 // adding one to a plain Text row.
