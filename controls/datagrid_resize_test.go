@@ -18,6 +18,28 @@ func newResizeTestGrid() *DataGrid {
 	return g
 }
 
+func TestColumnResizeHiddenTrailingSeparator(t *testing.T) {
+	g := newResizeTestGrid()
+	g.SetRowNumbers(true)
+	g.SetTrailingSeparator(false)
+	g.computeColWidths()
+	last := len(g.colWidths) - 1
+	x := g.gutterWidth() - 1
+	for _, w := range g.colWidths {
+		x += w
+	}
+	before := g.ColumnWidth(last)
+	press(g, x)
+	g.HandleMouse(tcell.NewEventMouse(x+5, 0, tcell.Button1, tcell.ModNone))
+	release(g, x+5)
+	if got := g.ColumnWidth(last); got != before+5 {
+		t.Errorf("last column width after dragging its unpainted edge = %d, want %d", got, before+5)
+	}
+	if col, ok := g.colAt(g.gutterWidth() + g.ColumnWidth(0) + 1); !ok || col != last {
+		t.Fatal("hiding the trailing separator moved cell hit areas")
+	}
+}
+
 // press/drag/release drive one mouse gesture at the given x on the header row.
 func press(g *DataGrid, x int) bool {
 	return g.HandleMouse(tcell.NewEventMouse(x, 0, tcell.Button1, tcell.ModNone))

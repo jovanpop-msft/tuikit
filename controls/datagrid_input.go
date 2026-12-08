@@ -642,8 +642,8 @@ func (g *DataGrid) scrollColBy(delta int) {
 	g.scrollCol = core.Clamp(g.scrollCol+delta, 0, max(0, len(g.columns)-1))
 }
 
-// sepColAt returns the column whose right-hand separator is drawn at (x, y), the
-// column a drag there resizes. Only the header row grabs: the glyph runs down
+// sepColAt returns the column whose right-hand boundary is at (x, y), even when
+// its trailing separator is hidden. Only the header row grabs: the glyph runs down
 // every data row and claiming it there would steal clicks from cell selection.
 func (g *DataGrid) sepColAt(x, y int) (col int, ok bool) {
 	if y != g.rect.Y || g.rect.H < 3 {

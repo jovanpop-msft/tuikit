@@ -177,45 +177,129 @@ func TestDataGridVerticalSeparatorsFollowLivePalette(t *testing.T) {
 	defer theme.SetPalette(saved)
 	g := NewDataGrid()
 	g.SetBounds(0, 0, 40, 8)
-	g.SetRowNumbers(true)
+	g.SetLeadingSeparator(true)
 	g.SetSource([]string{"Name", "Count", "Total", "Max"}, kindSource{
 		rows:  [][]string{{"group", "", "12", "34"}, {"a", "1", "2", "3"}},
 		kinds: []RowKind{RowGroup, RowNormal},
 	})
 	custom := theme.Default
 	custom.GridVerticalSeparatorRune = '!'
+	custom.GridHeaderJunctionRune = '+'
 	invalid := custom
 	invalid.GridVerticalSeparatorRune = '界'
+	invalid.GridHeaderJunctionRune = '界'
+	plain := theme.Default
+	plain.GridHeaderJunctionRune = 0
 	for _, tc := range []struct {
-		name string
-		p    theme.Palette
-		want rune
+		name     string
+		p        theme.Palette
+		want     rune
+		junction rune
 	}{
-		{"Dark", theme.Default, '|'}, {"Light", theme.Light, '|'},
-		{"MC", theme.MC, '|'}, {"Retro", theme.MCRetro, '│'},
-		{"custom", custom, '!'}, {"invalid", invalid, '|'},
+		{"Dark", theme.Default, '|', '┼'}, {"Light", theme.Light, '|', '┼'},
+		{"MC", theme.MC, '|', '┼'}, {"Retro", theme.MCRetro, '│', '┼'},
+		{"custom", custom, '!', '+'}, {"invalid", invalid, '|', 0},
+		{"plain", plain, '|', 0}, {"back to Dark", theme.Default, '|', '┼'},
 	} {
 		theme.SetPalette(tc.p)
-		s := tuikittest.NewScreen(40, 8)
-		g.Draw(s)
-		gw := g.gutterWidth()
-		for _, y := range []int{0, 2, 3} {
-			x := gw - 1
-			check := func() {
-				t.Helper()
-				if got, _, _ := s.Get(x, y); got != string(tc.want) {
-					t.Errorf("%s separator at (%d,%d) = %q, want %q", tc.name, x, y, got, tc.want)
+		for _, trailing := range []bool{true, false} {
+			g.SetTrailingSeparator(trailing)
+			for _, gutter := range []bool{false, true} {
+				g.SetRowNumbers(gutter)
+				s := tuikittest.NewScreen(40, 8)
+				g.Draw(s)
+				for x := range 40 {
+					want := "─"
+					if header, _, _ := s.Get(x, 0); header == string(tc.want) && tc.junction != 0 {
+						want = string(tc.junction)
+					}
+					if got, _, _ := s.Get(x, 1); got != want {
+						t.Errorf("%s trailing=%v gutter=%v header line at %d = %q, want %q", tc.name, trailing, gutter, x, got, want)
+					}
 				}
-			}
-			check()
-			for col, width := range g.colWidths {
-				x += width
-				if y == 2 && col == 0 {
-					continue
+				gw := g.gutterWidth()
+				for _, y := range []int{0, 2, 3} {
+					x := max(0, gw-1)
+					check := func(want string) {
+						t.Helper()
+						if got, _, _ := s.Get(x, y); got != want {
+							t.Errorf("%s trailing=%v gutter=%v separator at (%d,%d) = %q, want %q", tc.name, trailing, gutter, x, y, got, want)
+						}
+					}
+					check(string(tc.want))
+					x = gw - 1
+					for col, width := range g.colWidths {
+						x += width
+						if y == 2 && col == 0 {
+							continue
+						}
+						want := string(tc.want)
+						if !trailing && col == len(g.colWidths)-1 {
+							want = " "
+						}
+						check(want)
+					}
 				}
-				check()
 			}
 		}
+	}
+}
+
+func TestDataGridHeaderJunctionsFollowVisibleColumns(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.MCRetro)
+	for _, tc := range []struct {
+		name                  string
+		width, scroll         int
+		gutter, parent, empty bool
+	}{
+		{"scrolled", 30, 1, false, false, false},
+		{"clipped column", 8, 1, false, false, false},
+		{"scrolled gutter", 20, 2, true, false, false},
+		{"clipped gutter", 2, 0, true, false, false},
+		{"one cell", 1, 0, false, false, false},
+		{"zero width", 0, 0, false, false, false},
+		{"no columns", 20, 0, false, false, true},
+		{"no columns with gutter", 20, 0, true, false, true},
+		{"parent navigation", 30, 0, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(3, 2, tc.width, 8)
+			g.SetLeadingSeparator(false)
+			g.SetTrailingSeparator(false)
+			g.SetRowNumbers(tc.gutter)
+			if !tc.empty {
+				g.SetData([]string{"Name", "Count", "Total"}, [][]string{{"one", "2", "3"}})
+			}
+			if tc.parent {
+				g.OnParentClick = func() {}
+			}
+			g.SetScroll(0, tc.scroll)
+			s := tuikittest.NewScreen(45, 12)
+			g.Draw(s)
+			if tc.parent {
+				line := strings.Split(s.Snapshot(), "\n")[3]
+				if !strings.Contains(line, "/..") || strings.Contains(line, "┼") {
+					t.Fatalf("junctions changed parent navigation: %q", line)
+				}
+				return
+			}
+			r := g.Bounds()
+			for x := range 45 {
+				want := " "
+				if x >= r.X && x < r.Right() {
+					want = "─"
+					if header, _, _ := s.Get(x, r.Y); header == "│" {
+						want = "┼"
+					}
+				}
+				if got, _, _ := s.Get(x, r.Y+1); got != want {
+					t.Errorf("header line at (%d,%d) = %q, want %q", x, r.Y+1, got, want)
+				}
+			}
+		})
 	}
 }
 

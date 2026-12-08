@@ -84,6 +84,12 @@ type Palette struct {
 	GridInactiveSelectionBg tcell.Color
 	// GridVerticalSeparatorRune is optional; zero or invalid glyphs use ASCII '|'.
 	GridVerticalSeparatorRune rune
+	// GridHeaderJunctionRune joins column bars to the line below headings.
+	// Zero or invalid glyphs keep the plain horizontal line.
+	GridHeaderJunctionRune rune
+	// Host-applied outer-edge defaults; separators between columns are unchanged.
+	ShowGridLeadingSeparator  bool
+	ShowGridTrailingSeparator bool
 	// GridShowParentRow replaces the separator in grids with OnParentClick.
 	GridShowParentRow bool
 	// GridFolderPrefix is display-only decoration for host-identified folders.
@@ -227,14 +233,17 @@ var Default = Palette{
 	MenuLine:          tcell.NewRGBColor(63, 63, 70),
 	MenuTextHighlight: tcell.NewRGBColor(78, 205, 196),
 
-	GridHeader:       tcell.NewRGBColor(45, 45, 48),
-	GridRowAlt:       tcell.NewRGBColor(40, 40, 42),
-	GridSelected:     tcell.NewRGBColor(0, 86, 153),
-	GridBorder:       tcell.NewRGBColor(63, 63, 70),
-	GridEmphasisText: tcell.NewRGBColor(220, 220, 220),
-	GridHeaderText:   tcell.NewRGBColor(220, 220, 220),
-	GridStatusBg:     tcell.NewRGBColor(255, 255, 224),
-	GridStatusText:   tcell.NewRGBColor(0, 0, 0),
+	GridHeader:                tcell.NewRGBColor(45, 45, 48),
+	GridRowAlt:                tcell.NewRGBColor(40, 40, 42),
+	GridSelected:              tcell.NewRGBColor(0, 86, 153),
+	GridBorder:                tcell.NewRGBColor(63, 63, 70),
+	GridEmphasisText:          tcell.NewRGBColor(220, 220, 220),
+	GridHeaderText:            tcell.NewRGBColor(220, 220, 220),
+	GridStatusBg:              tcell.NewRGBColor(255, 255, 224),
+	GridStatusText:            tcell.NewRGBColor(0, 0, 0),
+	GridHeaderJunctionRune:    '┼',
+	ShowGridLeadingSeparator:  true,
+	ShowGridTrailingSeparator: true,
 
 	EditorBg:        tcell.NewRGBColor(30, 30, 30),
 	EditorCursor:    tcell.NewRGBColor(220, 220, 220),
@@ -377,6 +386,9 @@ var MCRetro = func() Palette {
 	p.GridRowAlt = p.PanelBg
 	p.GridText = vgaColors.White
 	p.GridVerticalSeparatorRune = '│'
+	p.GridHeaderJunctionRune = '┼'
+	p.ShowGridLeadingSeparator = false
+	p.ShowGridTrailingSeparator = false
 	p.GridShowParentRow = true
 	p.GridFolderPrefix = "/"
 	p.GridEmphasisText = tcell.NewRGBColor(255, 180, 64)
@@ -428,14 +440,17 @@ func mcSkin(c mcColors) Palette {
 
 		// GridRowAlt is a shade off the panel blue; mc has no zebra striping, but a
 		// wide result grid is unreadable without it.
-		GridHeader:       c.Blue,
-		GridRowAlt:       c.RowShade,
-		GridSelected:     c.Cyan,
-		GridBorder:       c.LightGray,
-		GridEmphasisText: c.LightGray,
-		GridHeaderText:   c.Yellow,
-		GridStatusBg:     c.Yellow,
-		GridStatusText:   c.Black,
+		GridHeader:                c.Blue,
+		GridRowAlt:                c.RowShade,
+		GridSelected:              c.Cyan,
+		GridBorder:                c.LightGray,
+		GridEmphasisText:          c.LightGray,
+		GridHeaderText:            c.Yellow,
+		GridStatusBg:              c.Yellow,
+		GridStatusText:            c.Black,
+		GridHeaderJunctionRune:    '┼',
+		ShowGridLeadingSeparator:  true,
+		ShowGridTrailingSeparator: true,
 
 		EditorBg:        c.Blue,
 		EditorCursor:    c.White,
@@ -532,14 +547,17 @@ var Light = Palette{
 	MenuLine:          tcell.NewRGBColor(204, 206, 219),
 	MenuTextHighlight: tcell.NewRGBColor(0, 100, 100),
 
-	GridHeader:       tcell.NewRGBColor(225, 225, 230),
-	GridRowAlt:       tcell.NewRGBColor(236, 236, 240),
-	GridSelected:     tcell.NewRGBColor(0, 118, 210),
-	GridBorder:       tcell.NewRGBColor(204, 206, 219),
-	GridEmphasisText: tcell.NewRGBColor(30, 30, 30),
-	GridHeaderText:   tcell.NewRGBColor(30, 30, 30),
-	GridStatusBg:     tcell.NewRGBColor(255, 255, 224),
-	GridStatusText:   tcell.NewRGBColor(0, 0, 0),
+	GridHeader:                tcell.NewRGBColor(225, 225, 230),
+	GridRowAlt:                tcell.NewRGBColor(236, 236, 240),
+	GridSelected:              tcell.NewRGBColor(0, 118, 210),
+	GridBorder:                tcell.NewRGBColor(204, 206, 219),
+	GridEmphasisText:          tcell.NewRGBColor(30, 30, 30),
+	GridHeaderText:            tcell.NewRGBColor(30, 30, 30),
+	GridStatusBg:              tcell.NewRGBColor(255, 255, 224),
+	GridStatusText:            tcell.NewRGBColor(0, 0, 0),
+	GridHeaderJunctionRune:    '┼',
+	ShowGridLeadingSeparator:  true,
+	ShowGridTrailingSeparator: true,
 
 	EditorBg:        tcell.NewRGBColor(255, 255, 255),
 	EditorCursor:    tcell.NewRGBColor(30, 30, 30),

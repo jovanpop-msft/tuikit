@@ -29,7 +29,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 	g.drawRow(s, g.rect.Y, -1, g.headerCells(), nil, theme.StyleGridHeader(), gw, 1, 0)
 	sep := theme.On(theme.Active().GridHeader, theme.Active().GridBorder)
 	if !g.drawParentRow(s) {
-		core.DrawHLine(s, g.rect.X, g.rect.Y+1, g.rect.W, sep)
+		g.drawHeaderSeparator(s, sep)
 	}
 
 	r0, c0, r1, c1 := g.SelectionBounds()
@@ -99,6 +99,33 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 			hStyle = statusStyle.Foreground(p.Border)
 		}
 		core.DrawScrollbarH(s, x, y, w, total, visible, offset, hStyle, sbThumb)
+	}
+}
+
+func (g *DataGrid) drawHeaderSeparator(s tcell.Screen, style tcell.Style) {
+	y := g.rect.Y + 1
+	core.DrawHLine(s, g.rect.X, y, g.rect.W, style)
+	junction := core.GridHeaderJunctionRune()
+	if junction == 0 || g.rect.W <= 0 {
+		return
+	}
+	if g.errorMode && (len(g.colWidths) == 0 || g.colWidths[0] <= 0) {
+		return
+	}
+	gutter := g.gutterWidth()
+	x := g.rect.X + gutter
+	if gutter > 0 {
+		if x <= g.rect.Right() {
+			core.PutRune(s, x-1, y, junction, style)
+		}
+	} else if g.showLeadingSeparator && g.scrollCol < len(g.colWidths) {
+		core.PutRune(s, x, y, junction, style)
+	}
+	for i := g.scrollCol; i < len(g.colWidths) && x < g.rect.Right(); i++ {
+		x += g.colWidths[i]
+		if x <= g.rect.Right() && (!g.hideTrailingSeparator || i < len(g.colWidths)-1) {
+			core.PutRune(s, x-1, y, junction, style)
+		}
 	}
 }
 
@@ -215,7 +242,10 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 			pad = max(0, cw-2-core.DisplayWidthAtMost(cell, cw-1))
 		}
 		core.DrawTextLine(s, col+1+pad, y, avail-2-pad, cellStyle, cell)
-		if col+cw-1 < g.rect.Right() {
+		if g.showLeadingSeparator && xOffset == 0 && i == g.scrollCol {
+			core.PutRune(s, col, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(p.GridBorder))
+		}
+		if col+cw-1 < g.rect.Right() && (!g.hideTrailingSeparator || i < len(g.colWidths)-1) {
 			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(p.GridBorder))
 		}
 		col += cw
@@ -237,6 +267,9 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 	}
 	r := core.Rect{X: g.rect.X + xOffset, Y: y, W: g.rect.W - xOffset, H: 1}
 	core.FillRect(s, r, ' ', st)
+	if g.showLeadingSeparator && xOffset == 0 && r.W > 0 && len(g.colWidths) > 0 {
+		core.PutRune(s, r.X, y, core.GridVerticalSeparatorRune(), st.Foreground(theme.Active().GridBorder))
+	}
 	// The first non-empty cell on screen, and its x. The label is cell 0,
 	// never a cell here: scrolled or not, it is drawn from the left edge.
 	stop, stopX := -1, r.Right()
@@ -271,7 +304,7 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 			avail := min(cw, r.Right()-col)
 			core.DrawTextLine(s, col+1, y, avail-2, st, cells[i])
 		}
-		if col+cw-1 < r.Right() {
+		if col+cw-1 < r.Right() && (!g.hideTrailingSeparator || i < len(g.colWidths)-1) {
 			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sep)
 		}
 		col += cw

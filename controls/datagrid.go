@@ -203,6 +203,9 @@ type DataGrid struct {
 	// used by the query-results grid.
 	showRowNumbers bool
 
+	showLeadingSeparator  bool
+	hideTrailingSeparator bool
+
 	// maxCellWidth overrides defaultMaxCellWidth for computeColWidths's upper
 	// clamp; 0 means "use the default".
 	maxCellWidth int
@@ -809,6 +812,18 @@ func (g *DataGrid) CellCursorEnabled() bool { return g.cellCursor }
 func (g *DataGrid) SetRowNumbers(v bool) {
 	g.showRowNumbers = v
 	g.widthsDirty = true
+}
+
+// SetLeadingSeparator shows or hides a bar before the first visible data column.
+// Hidden by default. A row-number gutter already supplies its own leading bar.
+func (g *DataGrid) SetLeadingSeparator(v bool) {
+	g.showLeadingSeparator = v
+}
+
+// SetTrailingSeparator shows or hides the bar after the last data column.
+// Shown by default. Column widths and header resize handles are unchanged.
+func (g *DataGrid) SetTrailingSeparator(v bool) {
+	g.hideTrailingSeparator = !v
 }
 
 // SetMaxCellWidth overrides the bound computeColWidths clamps every column's
