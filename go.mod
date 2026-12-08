@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/gdamore/tcell/v3 v3.6.0
-	github.com/radix29/gokit v0.0.0-00010101000000-000000000000
+	github.com/radix29/gokit v0.0.1
 )
 
 require (
