@@ -2,6 +2,7 @@ package propsheet
 
 import (
 	"fmt"
+	"github.com/radix29/tuikit/widgets"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -302,6 +303,16 @@ func TestIntRowValidatesRange(t *testing.T) {
 	row.field.SetValue("not-a-number")
 	if err := f.Validate(); err == nil {
 		t.Fatal("Validate() with a non-numeric value = nil, want an error")
+	}
+}
+
+// An Int row takes digits only, and a '-' only when its range goes negative.
+func TestIntRowInputKind(t *testing.T) {
+	if k := Int("Max", 10, 0, 100, "MB").field.InputKind(); k != widgets.InputDigits {
+		t.Errorf("non-negative Int kind = %d, want InputDigits", k)
+	}
+	if k := Int("Offset", 0, -10, 10, "").field.InputKind(); k != widgets.InputInteger {
+		t.Errorf("signed Int kind = %d, want InputInteger", k)
 	}
 }
 

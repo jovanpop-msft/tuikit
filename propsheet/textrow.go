@@ -56,10 +56,16 @@ func Password(label string, width int) *TextRow {
 
 // Int returns an editable integer row constrained to [min, max], with an
 // optional trailing unit label (e.g. "MB", "sec"). Its digits are right-aligned
-// (see SetRightAligned), as a number column's are.
+// (see SetRightAligned), as a number column's are, and the field accepts only
+// digits (widgets.InputDigits), or a leading '-' as well when min is negative
+// (widgets.InputInteger); the range is still checked by Validate.
 func Int(label string, value, min, max int64, unit string) *TextRow {
 	f := widgets.NewInputField(core.PadRight(label, LabelWidth), 12, false)
-	f.SetRightAligned(true)
+	if min < 0 { // either kind right-aligns the field
+		f.SetInputKind(widgets.InputInteger)
+	} else {
+		f.SetInputKind(widgets.InputDigits)
+	}
 	v := strconv.FormatInt(value, 10)
 	f.SetValue(v)
 	r := &TextRow{field: f, orig: v, unit: unit, enabled: true, width: 12}
@@ -131,9 +137,15 @@ func (r *TextRow) SetEnabled(v bool) {
 func (r *TextRow) Enabled() bool { return r.enabled }
 
 // SetRightAligned draws the field's value against its right bracket (see
-// widgets.InputField.SetRightAligned). Int rows are right-aligned already; a
-// Text row holding a number (a decimal with its own validator) opts in here.
+// widgets.InputField.SetRightAligned). Int rows, and any row given a numeric
+// SetInputKind, are right-aligned already; this is for the rest, or to opt out.
 func (r *TextRow) SetRightAligned(v bool) { r.field.SetRightAligned(v) }
+
+// SetInputKind restricts what typing and Paste may enter (see
+// widgets.InputField.SetInputKind): a Text row holding a decimal takes
+// widgets.InputDecimal. It filters keys only; SetValidate still judges the value.
+// A numeric kind right-aligns the row as well.
+func (r *TextRow) SetInputKind(k widgets.InputKind) { r.field.SetInputKind(k) }
 
 // SetValidate installs a custom validator, replacing Int's numeric one or
 // adding one to a plain Text row.

@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -37,6 +38,10 @@ type InputField struct {
 	// rightAligned draws a value that fits flush against the right bracket
 	// (alignPad); a longer one scrolls exactly as a left-aligned field does.
 	rightAligned bool
+
+	// kind restricts what typing and Paste may insert (SetInputKind). The zero
+	// value, InputText, accepts anything.
+	kind InputKind
 
 	// OnChange fires after a key, Cut or Paste changes the value, with the new
 	// value. SetValue never fires it: a host setting the value already knows.
@@ -132,6 +137,7 @@ func (f *InputField) Enabled() bool { return !f.disabled }
 // SetRightAligned makes the field draw a value that fits against the right
 // edge of the box, as a number column does; a value wider than the box scrolls
 // as usual. Editing and the caret are unchanged: only the drawn position moves.
+// A numeric SetInputKind turns it on.
 func (f *InputField) SetRightAligned(v bool) { f.rightAligned = v }
 
 // RightAligned reports whether SetRightAligned is on.
@@ -158,6 +164,65 @@ func (f *InputField) endCaretCells() int {
 	}
 	return 1
 }
+
+// InputKind restricts which values typing and Paste can produce in an
+// InputField. It is an input filter, not a validator: a partial entry such as
+// "-" or "1." is let through (the user is mid-number), so a host still
+// validates the final value (range, emptiness) as it would without it.
+type InputKind int
+
+const (
+	// InputText accepts any text (the default).
+	InputText InputKind = iota
+	// InputDigits accepts only the digits 0-9: a non-negative whole number.
+	InputDigits
+	// InputInteger accepts digits with an optional leading '-'.
+	InputInteger
+	// InputDecimal accepts an optional leading '-', digits and one '.'.
+	InputDecimal
+)
+
+// accepts reports whether v is a value (complete or partial) the kind allows.
+// Only ASCII digits count: unicode.IsDigit would let Arabic-Indic or fullwidth
+// digits in, which no number parser downstream accepts.
+func (k InputKind) accepts(v []rune) bool {
+	if k == InputText {
+		return true
+	}
+	dot := false
+	for i, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '-' && i == 0 && k != InputDigits:
+		case r == '.' && !dot && k == InputDecimal:
+			dot = true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// SetInputKind restricts what typing and Paste may insert. A keystroke whose
+// result the kind refuses is swallowed (consumed, value unchanged), and so is a
+// whole Paste: pasting half of "1,024" would enter a different number. SetValue
+// is not filtered: the host owns what it sets. Changing the kind leaves the
+// current value as it is.
+//
+// A numeric kind also right-aligns the field (SetRightAligned), as a number
+// column is: a host would otherwise have to remember the pair, and a number
+// field left-aligned beside right-aligned ones reads as misplaced. Call
+// SetRightAligned(false) afterwards to opt out. InputText leaves the alignment
+// as it is.
+func (f *InputField) SetInputKind(k InputKind) {
+	f.kind = k
+	if k != InputText {
+		f.rightAligned = true
+	}
+}
+
+// InputKind returns the kind set by SetInputKind.
+func (f *InputField) InputKind() InputKind { return f.kind }
 
 // HasSelection reports whether there is a non-empty active selection.
 func (f *InputField) HasSelection() bool {
@@ -277,8 +342,22 @@ func (f *InputField) Paste(text string) {
 		}
 		return r
 	}, text)
+	if f.kind != InputText {
+		// A number copied from a grid cell or a document often carries blanks.
+		text = strings.TrimSpace(text)
+	}
 	if text == "" {
 		return
+	}
+	if f.kind != InputText {
+		start, end := f.cursor, f.cursor
+		if f.HasSelection() {
+			start, end = f.selectionBounds()
+		}
+		cand := slices.Concat(f.value[:start], []rune(text), f.value[end:])
+		if !f.kind.accepts(cand) {
+			return
+		}
 	}
 	if f.HasSelection() {
 		f.deleteSelection()
@@ -533,10 +612,21 @@ func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
 	default:
 		r := core.EvRune(ev)
 		if r != 0 && !ctrlHeld && !altHeld {
+			text := core.EvText(ev)
+			if f.kind != InputText {
+				start, end := f.cursor, f.cursor
+				if hadSelection {
+					start, end = f.selectionBounds()
+				}
+				if !f.kind.accepts(slices.Concat(f.value[:start], text, f.value[end:])) {
+					// Swallowed, not passed on: a refused letter must not reach a
+					// host shortcut, and the selection it would have replaced stays.
+					return true
+				}
+			}
 			if hadSelection {
 				f.deleteSelection()
 			}
-			text := core.EvText(ev)
 			newVal := make([]rune, 0, len(f.value)+len(text))
 			newVal = append(newVal, f.value[:f.cursor]...)
 			newVal = append(newVal, text...)
