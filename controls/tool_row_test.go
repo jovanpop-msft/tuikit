@@ -29,18 +29,18 @@ func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
 	r := core.Rect{W: 240, H: 1}
 	tr.Layout(r, "")
 	tr.DrawStatus(s, r, nil)
-	if !slices.Equal(tr.Hidden, []int{8, 9}) || tr.position(tr.More) != 9 ||
+	if !slices.Equal(tr.Hidden, []int{8, 9}) || tr.position(-1) != 9 ||
 		tr.More.Rect.IsZero() || s.Row(0)[tr.Cells[0].Rect.X:tr.Cells[0].Rect.X+5] != "1Help" {
 		t.Fatal("position limit did not retain eight actions and single-digit 9More")
 	}
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
-	if len(items) != 2 || items[0].Label != "9 Details" || items[0].AltKey != '9' ||
-		items[1].Label != "10 Quit" || items[1].AltKey != 0 || items[1].Shortcut != "" {
+	if len(items) != 2 || items[0].Label != " 9 Details" || items[0].AltKey != '9' ||
+		items[1].Label != "10 Quit" || items[1].AltKey != '0' || items[1].Shortcut != "Alt+0" {
 		t.Fatalf("overflow numbering/shortcuts = %+v", items)
 	}
 	tr.MaxVisible = 1
 	tr.Layout(r, "")
-	if len(tr.Hidden) != 10 || tr.position(tr.More) != 1 || tr.More.Rect.IsZero() {
+	if len(tr.Hidden) != 10 || tr.position(-1) != 1 || tr.More.Rect.IsZero() {
 		t.Fatal("one visible position must reach every cell through More")
 	}
 	tr.MaxVisible, tr.NoOverflow = 2, true
@@ -374,14 +374,196 @@ func TestNumberedOverflowKeepsOriginalNumbersAndAltKeys(t *testing.T) {
 	}
 }
 
-func TestNumberedOverflowDoesNotInventMultiDigitAltKeys(t *testing.T) {
-	tr := newTestToolRow("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+func TestNumberedOverflowBindsTenthToAltZeroOnly(t *testing.T) {
+	tr := newTestToolRow("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven")
 	tr.Numbered = true
 	tr.Layout(core.Rect{W: 12, H: 1}, "")
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
-	last := items[len(items)-1]
-	if last.Label != "10 Ten" || last.Shortcut != "" {
-		t.Fatalf("tenth item must retain its number without inventing Alt+10: %+v", last)
+	tenth, last := items[len(items)-2], items[len(items)-1]
+	if tenth.Label != "10 Ten" || tenth.AltKey != '0' || tenth.Shortcut != "Alt+0" {
+		t.Fatalf("tenth item must bind Alt+0, as F10 follows F9: %+v", tenth)
+	}
+	if last.Label != "11 Eleven" || last.AltKey != 0 || last.Shortcut != "" {
+		t.Fatalf("eleventh item must retain its number without inventing Alt+11: %+v", last)
+	}
+}
+
+// TestUniformToolRowDividesTheRowIntoEqualSlots: ten slots share the whole
+// row, the leftover columns widening the last ones; a blank slot keeps its
+// number and button; a Label too wide for its slot uses the longest of its
+// Shorts that fits.
+func TestUniformToolRowDividesTheRowIntoEqualSlots(t *testing.T) {
+	tr := newTestToolRow("Help", "Connect", "", "", "", "", "", "", "Details", "Quit")
+	tr.Numbered, tr.Uniform = true, true
+	tr.Cells[8].Label, tr.Cells[8].Shorts = "Object Explorer Details", []string{"OE Details", "Details", "Dtls"}
+	s := tuikittest.NewScreen(124, 1)
+	r := core.Rect{W: 124, H: 1}
+	if end := tr.Layout(r, ""); end != 124 || !tr.Uniformed() || len(tr.Hidden) != 0 || !tr.More.Rect.IsZero() {
+		t.Fatalf("uniform layout: end %d, uniformed %v, hidden %v", end, tr.Uniformed(), tr.Hidden)
+	}
+	x := 0
+	for i, c := range tr.Cells {
+		w := 12
+		if i >= 6 {
+			w = 13
+		}
+		if c.Rect != (core.Rect{X: x, W: w, H: 1}) {
+			t.Fatalf("slot %d = %+v, want X %d W %d", i, c.Rect, x, w)
+		}
+		x += w
+	}
+	tr.DrawStatus(s, r, nil)
+	row := s.Row(0)
+	for _, want := range []string{" 1Help ", " 2Connect ", " 3      ", " 9OE Details ", "10Quit "} {
+		if !strings.Contains(row, want) {
+			t.Fatalf("uniform row %q lacks %q", row, want)
+		}
+	}
+	if strings.Contains(row, "Object") {
+		t.Fatal("Label too wide for its slot was drawn instead of a Short")
+	}
+	_, blank, _ := s.Get(tr.Cells[2].Rect.X+4, 0)
+	if blank != theme.StyleStatusBarButton() {
+		t.Fatal("blank slot lost its button")
+	}
+	if i := tr.CellAt(tr.Cells[2].Rect.X+4, 0); i != 2 {
+		t.Fatalf("blank slot hit = %d", i)
+	}
+	tr.RunCell(2) // no Action: nothing to run, nothing to panic on
+}
+
+// TestUniformToolRowFallsBackToMoreWithoutBlankSlots: a row whose labels do
+// not fit equal slots takes the ordinary layout, where blank slots are
+// neither placed nor listed behind More, and the cells keep their slot
+// numbers in the menu.
+func TestUniformToolRowFallsBackToMoreWithoutBlankSlots(t *testing.T) {
+	tr := newTestToolRow("Help", "Connect", "", "", "", "", "", "", "", "Quit")
+	tr.Numbered, tr.Uniform, tr.KeepFirst = true, true, true
+	for _, w := range []int{60, 20} {
+		r := core.Rect{W: w, H: 1}
+		tr.Layout(r, "")
+		if tr.Uniformed() {
+			t.Fatalf("width %d: Connect cannot fit a %d-column slot", w, w/10)
+		}
+		for i := 2; i < 9; i++ {
+			if !tr.Cells[i].Rect.IsZero() || slices.Contains(tr.Hidden, i) {
+				t.Fatalf("width %d: blank slot %d was placed or hidden", w, i)
+			}
+		}
+	}
+	if !slices.Equal(tr.Hidden, []int{1, 9}) || tr.More.Rect.IsZero() {
+		t.Fatalf("narrow fallback hid %v, More %+v", tr.Hidden, tr.More.Rect)
+	}
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if len(items) != 2 || items[1].Label != "10 Quit" || items[1].Shortcut != "Alt+0" {
+		t.Fatalf("fallback overflow = %+v", items)
+	}
+	tr.Layout(core.Rect{W: 200, H: 1}, "")
+	if !tr.Uniformed() || tr.Cells[9].Rect.X != 180 {
+		t.Fatal("widening did not restore the uniform slots")
+	}
+}
+
+// TestUniformToolRowFitsLabelsToTheirOwnSlotWidth: a label that fits only a
+// slot the leftover columns widened still keeps the row uniform.
+func TestUniformToolRowFitsLabelsToTheirOwnSlotWidth(t *testing.T) {
+	tr := newTestToolRow("Help", "New", "Exec", "EstP", "ActP", "Save", "", "", "", "Close")
+	tr.Numbered, tr.Uniform = true, true
+	// 79 columns: slot 0 is 7 wide, slots 1..9 are 8; Close needs 8.
+	tr.Layout(core.Rect{W: 79, H: 1}, "")
+	if !tr.Uniformed() || tr.Cells[9].Rect.W != 8 {
+		t.Fatalf("Close fits its widened slot, yet uniformed %v, slot %+v", tr.Uniformed(), tr.Cells[9].Rect)
+	}
+	tr.Cells[0], tr.Cells[9] = tr.Cells[9], tr.Cells[0]
+	tr.Layout(core.Rect{W: 79, H: 1}, "")
+	if tr.Uniformed() {
+		t.Fatal("Close does not fit the narrow first slot, yet the row stayed uniform")
+	}
+}
+
+// TestPackedToolRowNumbersCountItsBlankSlots: a packed fallback keeps each
+// cell's slot number, so a cell after blank slots is not renumbered, and
+// More takes the number of the first cell it holds.
+func TestPackedToolRowNumbersCountItsBlankSlots(t *testing.T) {
+	tr := newTestToolRow("Help", "C", "", "", "", "", "", "", "", "Quitting")
+	tr.Numbered, tr.Uniform, tr.KeepFirst = true, true, true
+	tr.Cells[0].KeepVisible = true
+	quit := 0
+	tr.Cells[9].Action = func() { quit++ }
+	s := tuikittest.NewScreen(60, 1)
+	r := core.Rect{W: 60, H: 1}
+	tr.Layout(r, "")
+	if tr.Uniformed() || len(tr.Hidden) != 0 {
+		t.Fatalf("want a packed row with nothing hidden: uniformed %v, hidden %v", tr.Uniformed(), tr.Hidden)
+	}
+	tr.DrawStatus(s, r, nil)
+	if row := s.Row(0); !strings.Contains(row, " 2C ") || !strings.Contains(row, "10Quitting") {
+		t.Fatalf("packed row %q renumbered its cells", row)
+	}
+	if tr.RunPosition(3, nil, r) || !tr.RunPosition(10, nil, r) || quit != 1 {
+		t.Fatalf("RunPosition must follow the drawn numbers (quit ran %d times)", quit)
+	}
+	// 24 columns hold Help, C and More (23), not Help, C and Quitting (25).
+	tr.Layout(core.Rect{W: 24, H: 1}, "")
+	if !slices.Equal(tr.Hidden, []int{9}) || tr.position(-1) != 10 {
+		t.Fatalf("More holding only Quit: hidden %v, More numbered %d", tr.Hidden, tr.position(-1))
+	}
+}
+
+// TestUniformToolRowFitsEachSlotOnItsOwn: each slot draws the longest of its
+// cell's labels that fits it, whatever the other slots need. One shortening
+// level for the whole row drew Dtls in a slot that holds Details, because a
+// narrower slot elsewhere could not.
+func TestUniformToolRowFitsEachSlotOnItsOwn(t *testing.T) {
+	tr := newTestToolRow("Help", "NewQuery", "Refresh", "ObjectExplorer")
+	tr.Numbered, tr.Uniform = true, true
+	tr.Cells[1].Shorts = []string{"New"}
+	tr.Cells[3].Shorts = []string{"Explorer", "Expl"}
+	// 38 columns: slots of 9, 9, 10, 10. NewQuery (8 + number + space) needs
+	// 10, so its slot takes New; Explorer, as wide, still fits the last slot.
+	s := tuikittest.NewScreen(38, 1)
+	r := core.Rect{W: 38, H: 1}
+	tr.Layout(r, "")
+	tr.DrawStatus(s, r, nil)
+	if row := s.Row(0); !tr.Uniformed() || !strings.Contains(row, "2New ") || !strings.Contains(row, "4Explorer") {
+		t.Fatalf("uniform row %q: each slot should draw its own longest fitting label", row)
+	}
+}
+
+// TestPackedToolRowFallsBackToShortAndRefusesByLabel: a packed row that would
+// hide a cell draws Shorts instead, while Run's refusal and the More menu
+// still name each cell by Label; Shorts that hide as many cells as the
+// Labels are not drawn.
+func TestPackedToolRowFallsBackToShortAndRefusesByLabel(t *testing.T) {
+	tr := newTestToolRow("Help", "Properties", "Monitor")
+	tr.Cells[1].Shorts, tr.Cells[2].Shorts = []string{"Props", "Prop"}, []string{"Mon"}
+	tr.Cells[2].Disabled, tr.Cells[2].Reason = true, "Requires VIEW SERVER STATE"
+	var status string
+	tr.Status = func(s string) { status = s }
+	s := tuikittest.NewScreen(30, 1)
+	r := core.Rect{W: 30, H: 1}
+	// Labels need 1+6+1+12+1+9 = 30 columns; give them 29.
+	tr.Layout(core.Rect{W: 29, H: 1}, "")
+	if len(tr.Hidden) != 0 {
+		t.Fatalf("Shorts fit, yet hidden %v", tr.Hidden)
+	}
+	tr.Draw(s, r, nil, false)
+	if row := s.Row(0); !strings.Contains(row, " Prop ") || !strings.Contains(row, " Mon ") || strings.Contains(row, "Properties") {
+		t.Fatalf("packed row did not draw its Shorts: %q", row)
+	}
+	tr.RunCell(2)
+	if status != "Monitor: Requires VIEW SERVER STATE" {
+		t.Fatalf("refusal named the Short: %q", status)
+	}
+	tr.Layout(r, "")
+	if tr.Cells[1].Rect.W != 12 {
+		t.Fatalf("Labels fit 30 columns, yet Properties got %+v", tr.Cells[1].Rect)
+	}
+	// Too narrow even for the Shorts: both hide all but Help, so Labels stay.
+	tr.Layout(core.Rect{W: 18, H: 1}, "")
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if !slices.Equal(tr.Hidden, []int{1, 2}) || len(items) != 2 || items[0].Label != "Properties" {
+		t.Fatalf("narrow row: hidden %v, items %+v", tr.Hidden, items)
 	}
 }
 
