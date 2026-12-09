@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -28,6 +29,60 @@ func levelsFor(requested, plotH int) int {
 	return core.Clamp(requested, 2, plotH)
 }
 
+// yAxisLabels keeps normal readouts unchanged, but uses shared precision
+// across an axis when distinct ticks would otherwise print identically.
+func yAxisLabels(ticks []float64) []string {
+	labels := make([]string, len(ticks))
+	usable, duplicate := len(ticks) > 1, false
+	maxAbs := 0.0
+	precision := 0
+	for i, v := range ticks {
+		label := FormatValue(v)
+		labels[i] = label
+		if math.IsNaN(v) || math.IsInf(v, 0) || (i > 0 && v >= ticks[i-1]) {
+			usable = false
+		}
+		maxAbs = max(maxAbs, math.Abs(v))
+		if dot := strings.IndexByte(label, '.'); dot >= 0 && v != 0 && !strings.ContainsAny(label, "eKMG") {
+			precision = max(precision, len(label)-dot-1)
+		}
+		if i > 0 && label == labels[i-1] {
+			duplicate = true
+		}
+	}
+	if !usable || !duplicate {
+		return labels
+	}
+	format := func(verb byte, digits int) bool {
+		distinct := true
+		for i, v := range ticks {
+			label := strconv.FormatFloat(v, verb, digits, 64)
+			if verb == 'f' && strings.HasPrefix(label, "-") && strings.Trim(label[1:], "0.") == "" {
+				label = label[1:]
+			}
+			labels[i] = label
+			if i > 0 && label == labels[i-1] {
+				distinct = false
+			}
+		}
+		return distinct
+	}
+	if maxAbs >= subMilli && maxAbs < 1000 {
+		for ; precision <= 16; precision++ {
+			if format('f', precision) {
+				return labels
+			}
+		}
+	}
+	// Seventeen significant digits distinguish all distinct float64 ticks.
+	for precision := 1; precision <= 16; precision++ {
+		if format('e', precision) {
+			return labels
+		}
+	}
+	return labels
+}
+
 // drawYAxis writes the scale's tick labels into the gutter, right-aligned
 // and each on the plot row its value falls on — top label on the plot's
 // first row, baseline on its last.
@@ -39,17 +94,42 @@ func drawYAxis(s tcell.Screen, axis, plot core.Rect, sc Scale, levels int) {
 	core.FillRect(s, axis, ' ', style)
 
 	ticks := sc.Ticks(levels)
-	for i, v := range ticks {
-		row := plot.Y
-		if len(ticks) > 1 {
-			row = plot.Y + i*(plot.H-1)/(len(ticks)-1)
+	labels := yAxisLabels(ticks)
+	rows := make([]int, len(ticks))
+	span := sc.Max - sc.Min
+	valueRows := len(ticks) > 1 && span > 0 && !math.IsInf(span, 0)
+	if valueRows {
+		for i, v := range ticks {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				valueRows = false
+				break
+			}
+			// Bars use the full H, not H-1. Pick the nearest cell centre;
+			// an exact tie goes to the lower row.
+			rows[i] = core.Clamp(int(math.Floor(float64(plot.H)-sc.Cells(v, plot.H))), 0, plot.H-1)
+			if i > 0 && rows[i] <= rows[i-1] {
+				valueRows = false
+				break
+			}
 		}
+	}
+	if !valueRows {
+		// Rounded ticks can collapse even on a finite positive span. Keep
+		// the whole legacy layout rather than overwriting earlier labels.
+		for i := range ticks {
+			if len(ticks) > 1 {
+				rows[i] = i * (plot.H - 1) / (len(ticks) - 1)
+			}
+		}
+	}
+	for i := range ticks {
+		row := plot.Y + rows[i]
 		if row >= plot.Bottom() {
 			continue
 		}
 		// The gutter's last column is the gap between label and plot, so
 		// labels right-align against that instead of touching the data.
-		core.DrawTextRight(s, axis.X, row, axis.W-1, style, FormatValue(v))
+		core.DrawTextRight(s, axis.X, row, axis.W-1, style, labels[i])
 	}
 }
 

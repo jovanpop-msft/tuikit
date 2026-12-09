@@ -50,7 +50,8 @@ func (v VBarChart) Draw(s tcell.Screen, r core.Rect) {
 	if !v.ShowLabels {
 		legendRows = legendRowsFor(v.LegendRows, barSeries(v.Bars))
 	}
-	frame := layoutPlot(r, axisGutter(sc, levelsFor(v.YLevels, r.H)), legendRows)
+	plotH := layoutPlot(r, 0, legendRows).plot.H
+	frame := layoutPlot(r, axisGutter(sc, levelsFor(v.YLevels, plotH)), legendRows)
 	if frame.plot.W <= 0 || frame.plot.H <= 0 || len(v.Bars) == 0 {
 		blankRect(s, r)
 		return

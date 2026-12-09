@@ -1,8 +1,10 @@
 package charts
 
 import (
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -182,6 +184,112 @@ func TestLayoutPlotDropsChromeWhenCramped(t *testing.T) {
 	narrow := layoutPlot(core.Rect{X: 0, Y: 0, W: 4, H: 6}, 9, 1)
 	if narrow.plot.W != 4 || narrow.plot.X != 0 {
 		t.Errorf("narrow plot = %+v, want the full width", narrow.plot)
+	}
+}
+
+func TestChartYAxisLabelsTrackPlotValues(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		scale  Scale
+		levels int
+		gutter int
+		labels []string
+	}{
+		{"count", Scale{Max: 4}, 0, 4, []string{"4.0", "3.0", "", "2.0", "1.0", "0.0"}},
+		{"seven rows", Scale{Max: 4}, 0, 4, []string{"4.0", "3.0", "", "2.0", "", "1.0", "0.0"}},
+		{"percent", Scale{Max: 100}, 0, 4, []string{"100", "75", "", "50", "25", "0.0"}},
+		{"nonzero minimum", Scale{Min: 10, Max: 14}, 0, 3, []string{"14", "13", "", "12", "11", "10"}},
+		{"plot height gutter", Scale{Min: -4, Max: 4}, 7, 6, []string{"4.0", "2.4", "0.80", "-0.80", "-2.4", "-4.0"}},
+		{"small six-level scale", Scale{Max: 0.004}, 6, 7, []string{"0.0040", "0.0032", "0.0024", "0.0016", "0.0008", "0.0000"}},
+		{"mixed exponent scale", Scale{Max: 0.001}, 6, 7, []string{"0.0010", "0.0008", "0.0006", "0.0004", "0.0002", "0.0000"}},
+		{"negative six-level scale", Scale{Min: -0.004}, 6, 8, []string{"0.0000", "-0.0008", "-0.0016", "-0.0024", "-0.0032", "-0.0040"}},
+		{"fractional six-level scale", Scale{Max: 0.025}, 6, 6, []string{"0.025", "0.020", "0.015", "0.010", "0.005", "0.000"}},
+		{"rounded six-level scale", Scale{Max: 0.04}, 6, 6, []string{"0.040", "0.032", "0.024", "0.016", "0.008", "0.000"}},
+		{"compact units", Scale{Max: 4000}, 6, 5, []string{"4.0K", "3.2K", "2.4K", "1.6K", "800", "0.0"}},
+		{"scientific precision", Scale{Min: 1e-9, Max: 1.00001e-9}, 6, 13, []string{"1.000010e-09", "1.000008e-09", "1.000006e-09", "1.000004e-09", "1.000002e-09", "1.000000e-09"}},
+		{"one row", Scale{Max: 4}, 0, 4, []string{"4.0"}},
+		{"two rows", Scale{Max: 4}, 40, 4, []string{"4.0", "0.0"}},
+	} {
+		for _, kind := range []string{"history", "stacked", "vbar"} {
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
+				r := core.Rect{X: 2, Y: 3, W: 48, H: len(tc.labels) + 1}
+				c := core.NewBuffer(r.Right()+2, r.Bottom()+2)
+				series := []Series{{Label: "Used", Color: colA, Values: []float64{tc.scale.Max}}}
+				wantPlot := core.Rect{X: r.X + tc.gutter, Y: r.Y, W: r.W - tc.gutter, H: len(tc.labels)}
+				switch kind {
+				case "history":
+					h := HistoryChart{Series: series, Scale: tc.scale, YLevels: tc.levels, LegendRows: -1}
+					plot, timeRow := h.DrawFrame(c, r)
+					if plot != wantPlot || h.Plot(r) != plot || h.TimeRow(r) != timeRow {
+						t.Errorf("Plot/DrawFrame geometry = %v/%v, want plot %v", h.Plot(r), plot, wantPlot)
+					}
+				case "stacked":
+					h := StackedHistoryChart{Series: series, Scale: tc.scale, YLevels: tc.levels, LegendRows: -1}
+					plot, timeRow := h.DrawFrame(c, r)
+					if plot != wantPlot || h.Plot(r) != plot || h.TimeRow(r) != timeRow {
+						t.Errorf("Plot/DrawFrame geometry = %v/%v, want plot %v", h.Plot(r), plot, wantPlot)
+					}
+				case "vbar":
+					VBarChart{
+						Bars:  []Bar{{Label: "Used", Value: tc.scale.Max, Color: colA}},
+						Scale: tc.scale, YLevels: tc.levels, ShowLabels: true,
+					}.Draw(c, r)
+				}
+				for y, label := range tc.labels {
+					got := string([]rune(c.Row(r.Y + y))[r.X:wantPlot.X])
+					if want := fmt.Sprintf("%*s ", tc.gutter-1, label); got != want {
+						t.Errorf("axis row %d = %q, want %q", y, got, want)
+					}
+					if label == "" {
+						continue
+					}
+					if c.StyleAt(wantPlot.X-2, r.Y+y) != theme.StyleChartAxis() {
+						t.Errorf("axis row %d lost its axis style", y)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestYAxisKeepsDistinctRowsForUnusableValueCoordinates(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		scale Scale
+	}{
+		{"adjacent large values", Scale{Min: 1e16, Max: math.Nextafter(1e16, math.Inf(1))}},
+		{"subnormal span", Scale{Max: math.SmallestNonzeroFloat64}},
+		{"overflow span", Scale{Min: -math.MaxFloat64, Max: math.MaxFloat64}},
+		{"collapsed", Scale{Min: 4, Max: 4}},
+		{"reversed", Scale{Min: 4}},
+		{"NaN minimum", Scale{Min: math.NaN(), Max: 4}},
+		{"NaN maximum", Scale{Max: math.NaN()}},
+		{"infinite minimum", Scale{Min: math.Inf(-1), Max: 4}},
+		{"infinite maximum", Scale{Max: math.Inf(1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			axis := core.Rect{X: 2, Y: 3, W: 40, H: 6}
+			plot := core.Rect{X: axis.Right(), Y: axis.Y, W: 20, H: axis.H}
+			c := core.NewBuffer(plot.Right(), plot.Bottom())
+			drawYAxis(c, axis, plot, tc.scale, 5)
+			var rows []int
+			var labels []string
+			for y := plot.Y; y < plot.Bottom(); y++ {
+				label := strings.TrimSpace(string([]rune(c.Row(y))[axis.X:axis.Right()]))
+				if label != "" {
+					rows = append(rows, y-plot.Y)
+					labels = append(labels, label)
+				}
+			}
+			if want := []int{0, 1, 2, 3, 5}; !slices.Equal(rows, want) {
+				t.Fatalf("axis rows = %v, want whole-axis fallback %v", rows, want)
+			}
+			for i, value := range tc.scale.Ticks(5) {
+				if want := FormatValue(value); labels[i] != want {
+					t.Errorf("tick %d = %q, want unchanged %q", i, labels[i], want)
+				}
+			}
+		})
 	}
 }
 
