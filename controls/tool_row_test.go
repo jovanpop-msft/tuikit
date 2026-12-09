@@ -34,7 +34,7 @@ func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
 		t.Fatal("position limit did not retain eight actions and single-digit 9More")
 	}
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
-	if len(items) != 2 || items[0].Label != "9 Details" || items[0].AltKey != '9' ||
+	if len(items) != 2 || items[0].Label != " 9 Details" || items[0].AltKey != '9' ||
 		items[1].Label != "10 Quit" || items[1].AltKey != '0' || items[1].Shortcut != "Alt+0" {
 		t.Fatalf("overflow numbering/shortcuts = %+v", items)
 	}
@@ -390,11 +390,12 @@ func TestNumberedOverflowBindsTenthToAltZeroOnly(t *testing.T) {
 
 // TestUniformToolRowDividesTheRowIntoEqualSlots: ten slots share the whole
 // row, the leftover columns widening the last ones; a blank slot keeps its
-// number and button; a Label too wide for its slot uses Short.
+// number and button; a Label too wide for its slot uses the longest of its
+// Shorts that fits.
 func TestUniformToolRowDividesTheRowIntoEqualSlots(t *testing.T) {
 	tr := newTestToolRow("Help", "Connect", "", "", "", "", "", "", "Details", "Quit")
 	tr.Numbered, tr.Uniform = true, true
-	tr.Cells[8].Label, tr.Cells[8].Short = "Object Explorer Details", "Details"
+	tr.Cells[8].Label, tr.Cells[8].Shorts = "Object Explorer Details", []string{"OE Details", "Details", "Dtls"}
 	s := tuikittest.NewScreen(124, 1)
 	r := core.Rect{W: 124, H: 1}
 	if end := tr.Layout(r, ""); end != 124 || !tr.Uniformed() || len(tr.Hidden) != 0 || !tr.More.Rect.IsZero() {
@@ -413,13 +414,13 @@ func TestUniformToolRowDividesTheRowIntoEqualSlots(t *testing.T) {
 	}
 	tr.DrawStatus(s, r, nil)
 	row := s.Row(0)
-	for _, want := range []string{" 1Help ", " 2Connect ", " 3      ", " 9Details ", "10Quit "} {
+	for _, want := range []string{" 1Help ", " 2Connect ", " 3      ", " 9OE Details ", "10Quit "} {
 		if !strings.Contains(row, want) {
 			t.Fatalf("uniform row %q lacks %q", row, want)
 		}
 	}
 	if strings.Contains(row, "Object") {
-		t.Fatal("Label too wide for its slot was drawn instead of Short")
+		t.Fatal("Label too wide for its slot was drawn instead of a Short")
 	}
 	_, blank, _ := s.Get(tr.Cells[2].Rect.X+4, 0)
 	if blank != theme.StyleStatusBarButton() {
@@ -509,13 +510,33 @@ func TestPackedToolRowNumbersCountItsBlankSlots(t *testing.T) {
 	}
 }
 
+// TestUniformToolRowFitsEachSlotOnItsOwn: each slot draws the longest of its
+// cell's labels that fits it, whatever the other slots need. One shortening
+// level for the whole row drew Dtls in a slot that holds Details, because a
+// narrower slot elsewhere could not.
+func TestUniformToolRowFitsEachSlotOnItsOwn(t *testing.T) {
+	tr := newTestToolRow("Help", "NewQuery", "Refresh", "ObjectExplorer")
+	tr.Numbered, tr.Uniform = true, true
+	tr.Cells[1].Shorts = []string{"New"}
+	tr.Cells[3].Shorts = []string{"Explorer", "Expl"}
+	// 38 columns: slots of 9, 9, 10, 10. NewQuery (8 + number + space) needs
+	// 10, so its slot takes New; Explorer, as wide, still fits the last slot.
+	s := tuikittest.NewScreen(38, 1)
+	r := core.Rect{W: 38, H: 1}
+	tr.Layout(r, "")
+	tr.DrawStatus(s, r, nil)
+	if row := s.Row(0); !tr.Uniformed() || !strings.Contains(row, "2New ") || !strings.Contains(row, "4Explorer") {
+		t.Fatalf("uniform row %q: each slot should draw its own longest fitting label", row)
+	}
+}
+
 // TestPackedToolRowFallsBackToShortAndRefusesByLabel: a packed row that would
 // hide a cell draws Shorts instead, while Run's refusal and the More menu
 // still name each cell by Label; Shorts that hide as many cells as the
 // Labels are not drawn.
 func TestPackedToolRowFallsBackToShortAndRefusesByLabel(t *testing.T) {
 	tr := newTestToolRow("Help", "Properties", "Monitor")
-	tr.Cells[1].Short, tr.Cells[2].Short = "Prop", "Mon"
+	tr.Cells[1].Shorts, tr.Cells[2].Shorts = []string{"Props", "Prop"}, []string{"Mon"}
 	tr.Cells[2].Disabled, tr.Cells[2].Reason = true, "Requires VIEW SERVER STATE"
 	var status string
 	tr.Status = func(s string) { status = s }

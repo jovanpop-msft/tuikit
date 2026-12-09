@@ -27,10 +27,11 @@ type ToolCell struct {
 	// layout draws it as a blank button, any other layout neither places it
 	// nor lists it behind More, though it keeps its number on a Numbered row.
 	Label string
-	// Short is the label Layout falls back to when Label does not fit: a
-	// Uniform slot's, or the packed row's when it saves hiding a cell (see
-	// Layout). Run's refusal and the More menu still name the cell by Label.
-	Short    string
+	// Shorts are progressively shorter labels Layout falls back to when Label
+	// does not fit: a Uniform slot draws the longest that fits it, the packed
+	// row the last when that saves hiding a cell (see Layout). Run's refusal
+	// and the More menu still name the cell by Label.
+	Shorts   []string
 	Selected bool
 	Disabled bool
 	Action   func()
@@ -53,7 +54,7 @@ type ToolCell struct {
 	// on the row and still accept clicks on it.
 	Rect core.Rect
 
-	// shown is the label Layout chose to draw (Label or Short).
+	// shown is the label Layout chose to draw (Label or one of Shorts).
 	shown string
 }
 
@@ -93,7 +94,7 @@ type ToolRow struct {
 	OverflowAbove bool
 	// Uniform divides the whole row into one equal-width slot per cell, as
 	// Midnight Commander's function-key bar does, whenever every cell's Label
-	// or Short fits its slot; empty-Label cells stay as blank slots and the
+	// or one of its Shorts fits its slot; empty-Label cells stay as blank slots and the
 	// prefix is not drawn. A row too narrow for that falls back to the
 	// ordinary layout, More included (see Uniformed).
 	Uniform bool
@@ -135,12 +136,14 @@ type ToolRow struct {
 // Uniformed reports whether the last Layout placed the row as Uniform slots.
 func (tr *ToolRow) Uniformed() bool { return tr.uniformed }
 
-// layoutUniform places every cell in its equal-width slot of r, or places
-// nothing and returns false when a cell's Label and Short both overflow it.
-// Leftover columns widen the last slots by one each, and a label is fitted to
-// its own slot's width: measured against the narrow width instead, a label
-// that fits a widened slot (the query footer's Close at 74..79 columns)
-// pushed the whole row into the packed layout.
+// layoutUniform places every cell in its equal-width slot of r, drawn by the
+// longest of its Label and Shorts that fits, or places nothing and returns
+// false when a cell's Label and Shorts all overflow it. Leftover columns widen
+// the last slots by one each, and a label is fitted to its own slot's width:
+// measured against the narrow width instead, a label that fits a widened slot
+// (the query footer's Close at 74..79 columns) pushed the whole row into the
+// packed layout. Each slot is fitted on its own for the same reason: one
+// shortening level for the whole row drew Dtls in a slot that holds Details.
 func (tr *ToolRow) layoutUniform(r core.Rect) bool {
 	n := len(tr.Cells)
 	if n == 0 || r.W < n {
@@ -159,14 +162,15 @@ func (tr *ToolRow) layoutUniform(r core.Rect) bool {
 	}
 	shown := make([]string, n)
 	for i, c := range tr.Cells {
-		switch {
-		case c.Label == "" || fits(c.Label, c, slotW(i)):
-			shown[i] = c.Label
-		case fits(c.Short, c, slotW(i)):
-			shown[i] = c.Short
-		default:
+		if c.Label == "" {
+			continue
+		}
+		labels := append([]string{c.Label}, c.Shorts...)
+		k := slices.IndexFunc(labels, func(label string) bool { return fits(label, c, slotW(i)) })
+		if k < 0 {
 			return false
 		}
+		shown[i] = labels[k]
 	}
 	x := r.X
 	for i := range tr.Cells {
@@ -300,8 +304,8 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 // for More itself goes without (see PrefixShown).
 //
 // A row that hides cells with their Labels is laid out again with every cell
-// that has a Short drawn as it, keeping whichever hides fewer cells — ties go
-// to the Labels. Run's refusal and the More menu still name a cell by Label.
+// that has Shorts drawn as the last of them, keeping whichever hides fewer
+// cells — ties go to the Labels. Run's refusal and the More menu still name a cell by Label.
 func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	tr.uniformed = false
 	tr.clearLayout()
@@ -312,7 +316,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 		return r.Right()
 	}
 	end := tr.layoutPacked(r, prefix, false)
-	if len(tr.Hidden) == 0 || !slices.ContainsFunc(tr.Cells, func(c ToolCell) bool { return c.Short != "" }) {
+	if len(tr.Hidden) == 0 || !slices.ContainsFunc(tr.Cells, func(c ToolCell) bool { return len(c.Shorts) > 0 }) {
 		return end
 	}
 	hidden := len(tr.Hidden)
@@ -333,12 +337,12 @@ func (tr *ToolRow) clearLayout() {
 }
 
 // layoutPacked is Layout's ordinary left-to-right placement, each cell
-// measured and drawn by its Short when short and it has one.
+// measured and drawn by the last of its Shorts when short and it has any.
 func (tr *ToolRow) layoutPacked(r core.Rect, prefix string, short bool) int {
 	face := func(i int) ToolCell {
 		c := tr.Cells[i]
-		if short && c.Short != "" {
-			c.Label = c.Short
+		if short && len(c.Shorts) > 0 {
+			c.Label = c.Shorts[len(c.Shorts)-1]
 		}
 		return c
 	}
@@ -502,6 +506,12 @@ func (tr *ToolRow) MenuAnchor(i int, fallback core.Rect) (x, y int) {
 func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) string, run func(int)) []MenuItem {
 	disabled, reason = tr.disabledFn(disabled), tr.reasonFn(reason)
 	items := make([]MenuItem, 0, len(tr.Hidden))
+	// Numbers are right-aligned to the widest, so " 9 Details" and "10 Quit"
+	// start their labels in one column. Hidden is in cell order: the last is widest.
+	numberW := 0
+	if n := len(tr.Hidden); n > 0 {
+		numberW = len(strconv.Itoa(tr.Hidden[n-1] + 1))
+	}
 	for _, i := range tr.Hidden {
 		label := tr.Cells[i].Label
 		if tr.Cells[i].Selected {
@@ -525,7 +535,7 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		}
 		if tr.Numbered {
 			number := strconv.Itoa(i + 1)
-			item.Label = number + " " + item.Label
+			item.Label = strings.Repeat(" ", numberW-len(number)) + number + " " + item.Label
 			// Alt+0 is the tenth, as F10 follows F9 on a function-key bar.
 			if i < 10 {
 				item.AltKey = rune('0' + (i+1)%10)
