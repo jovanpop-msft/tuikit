@@ -693,7 +693,8 @@ Numbered overflow items keep their original cell numbers; Alt+1..9 and Alt+0
 (the tenth) activate those items only while their menu box is open.
 `Uniform` divides the row into one equal slot per cell, as Midnight Commander's
 function-key bar, whenever each cell's `Label` or `Short` fits; an empty-Label
-cell is a blank slot there and is neither placed nor overflowed otherwise. A row
+cell is a blank slot there and is neither placed nor overflowed otherwise, though
+it keeps its number (a packed function-key bar still ends in `10Quit`). A row
 too narrow for that takes the ordinary packed layout with More (`Uniformed`). `MenuItem.AltKey` opts a menu item
 into an exact Alt-rune binding; `Shortcut` alone remains display-only.
 `KeepFirst` leaves the first cell before More; paired with `KeepVisible` on that
