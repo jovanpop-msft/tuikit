@@ -29,6 +29,39 @@ func openCombo(t *testing.T, n, w, h int) (*PanelManager, *tuikittest.Screen) {
 	return pm, tuikittest.NewScreen(w, h)
 }
 
+func TestComboCannotOwnInputWithoutDrawableSpace(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{
+		{"tab row only", 80, 1},
+		{"zero height", 80, 0},
+		{"negative height", 80, -1},
+		{"zero width", 0, 12},
+		{"negative width", -1, 12},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			pm, _ := openCombo(t, 3, 80, 12)
+			pm.SetBounds(0, 0, size.w, size.h)
+			if pm.OverlayActive() {
+				t.Fatal("resizing retained an invisible tab dropdown")
+			}
+			pm.setComboOpen(true)
+			if pm.OverlayActive() {
+				t.Fatal("a tab dropdown opened without drawable space")
+			}
+			if pm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModAlt)) {
+				t.Fatal("an invisible tab dropdown consumed a host shortcut")
+			}
+			pm.SetBounds(0, 0, 80, 12)
+			pm.setComboOpen(true)
+			if !pm.OverlayActive() {
+				t.Fatal("the tab dropdown did not recover after resizing back")
+			}
+		})
+	}
+}
+
 // The drop-down used to draw one row per panel from the first content row
 // down, so with more panels than rows it ran off the bottom of its own rect
 // and off the screen. It must stop at the bottom of the panel manager.

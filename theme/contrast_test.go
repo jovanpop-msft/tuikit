@@ -58,6 +58,7 @@ var styleFuncs = map[string]func() tcell.Style{
 	"StylePopupMenuShortcut":    StylePopupMenuShortcut,
 	"StyleDisabled":             StyleDisabled,
 	"StyleStatusBar":            StyleStatusBar,
+	"StyleStatusBarButton":      StyleStatusBarButton,
 	"StyleSelected":             StyleSelected,
 	"StyleTreeSelected":         StyleTreeSelected,
 	"StyleTreeCurrent":          StyleTreeCurrent,
@@ -146,6 +147,7 @@ func TestEveryStyleMeetsTheContrastFloor(t *testing.T) {
 				t.Errorf("%s/%s: foreground %v has no RGB value", pname, sname, fg)
 				continue
 			}
+
 			if r, _, _ := bg.RGB(); r < 0 {
 				t.Errorf("%s/%s: background %v has no RGB value", pname, sname, bg)
 				continue
@@ -165,5 +167,19 @@ func TestEveryStyleMeetsTheContrastFloor(t *testing.T) {
 				t.Errorf("%s/%s: contrast %.3f:1, want at least %.3f:1", pname, sname, got, floor)
 			}
 		}
+	}
+}
+
+func TestStatusButtonFieldsContrastWithTheFooterBase(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	for name, p := range palettes {
+		t.Run(name, func(t *testing.T) {
+			SetPalette(p)
+			base, button := StyleStatusBar(), StyleStatusBarButton()
+			if got := contrastRatio(base.GetBackground(), button.GetBackground()); got < 3 {
+				t.Fatalf("number and action fields merge: background contrast %.3f:1, want >=3:1", got)
+			}
+		})
 	}
 }

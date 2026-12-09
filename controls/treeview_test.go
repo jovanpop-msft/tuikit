@@ -1337,26 +1337,41 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 			}
 			for _, focused := range []bool{false, true} {
 				tv.Focus(focused)
-				tv.SelectID(2)
-				tv.Draw(s)
-				if st := styleOf("current"); !st.HasBold() ||
-					st.GetForeground() != tcell.NewRGBColor(255, 255, 0) ||
-					st.GetBackground() != tcell.NewRGBColor(0, 114, 191) {
-					t.Fatalf("focused=%t: selected current row is not yellow on blue: %v", focused, st)
-				}
-				for _, c := range []struct {
-					id    TreeNodeID
-					label string
-				}{{3, "plain"}, {4, "dimmed"}} {
-					tv.SelectID(c.id)
+				for _, hideInactive := range []bool{false, true, false} {
+					tv.SetHideInactiveSelection(hideInactive)
+					tv.SelectID(2)
 					tv.Draw(s)
-					if st := styleOf(c.label); st.HasBold() ||
-						st.GetForeground() != wantText ||
-						st.GetBackground() != wantBg {
-						t.Fatalf("%s focused=%t: selected row colors = %v, want %v on %v", c.label, focused, st, wantText, wantBg)
+					currentText, currentBg := p.TreeCurrentText, p.PanelBg
+					if focused || !hideInactive {
+						currentText, currentBg = tcell.NewRGBColor(255, 255, 0), tcell.NewRGBColor(0, 114, 191)
+					}
+					if st := styleOf("current"); !st.HasBold() ||
+						st.GetForeground() != currentText ||
+						st.GetBackground() != currentBg {
+						t.Fatalf("focused=%t hideInactive=%t: current row style = %v, want %v on %v",
+							focused, hideInactive, st, currentText, currentBg)
+					}
+					for _, c := range []struct {
+						id    TreeNodeID
+						label string
+					}{{3, "plain"}, {4, "dimmed"}} {
+						tv.SelectID(c.id)
+						tv.Draw(s)
+						text, bg := wantText, wantBg
+						if !focused && hideInactive {
+							text, bg = p.Text, p.PanelBg
+							if c.label == "dimmed" {
+								text = theme.StyleDisabled().GetForeground()
+							}
+						}
+						if st := styleOf(c.label); st.HasBold() ||
+							st.GetForeground() != text ||
+							st.GetBackground() != bg {
+							t.Fatalf("%s focused=%t hideInactive=%t: selected row colors = %v, want %v on %v",
+								c.label, focused, hideInactive, st, text, bg)
+						}
 					}
 				}
-
 			}
 			if st := styleOf("current"); !st.HasBold() || st.GetForeground() != p.TreeCurrentText || st.GetBackground() != p.PanelBg {
 				t.Fatal("deselecting a current row did not restore its normal style")
@@ -1387,6 +1402,7 @@ func TestTreeViewCustomSelectionPalette(t *testing.T) {
 			p.TreeSelectedBg, p.TreeSelectedText = c.bg, c.text
 			theme.SetPalette(p)
 			tv := newTestTreeView()
+			tv.Focus(true)
 			s := tuikittest.NewScreen(40, 10)
 			tv.Draw(s)
 			x, y, found := s.Find("root")

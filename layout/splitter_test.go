@@ -2,11 +2,40 @@ package layout
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestEmptySplitterDoesNotPaintOrCaptureFreshInput(t *testing.T) {
+	for _, dir := range []SplitterDir{SplitterHorizontal, SplitterVertical} {
+		for _, size := range [][2]int{{10, 0}, {10, -1}, {0, 5}, {-1, 5}} {
+			sp := NewSplitter(dir, 0.5)
+			sp.SetLabel("Nested pane")
+			sp.SetBounds(2, 2, size[0], size[1])
+			s := tuikittest.NewScreen(30, 10)
+			sp.Draw(s)
+			for y := range 10 {
+				if got := s.Row(y); strings.TrimSpace(got) != "" {
+					t.Fatalf("dir=%v size=%v: empty splitter painted row %d: %q", dir, size, y, got)
+				}
+			}
+			if sp.HandleMouse(tuikittest.Press(2, 2)) {
+				t.Fatalf("dir=%v size=%v: invisible bar captured a fresh press", dir, size)
+			}
+			sp.HandleMouse(tuikittest.Release(2, 2))
+			key := tcell.KeyDown
+			if dir == SplitterVertical {
+				key = tcell.KeyRight
+			}
+			if sp.HandleKey(tcell.NewEventKey(key, "", tcell.ModCtrl)) {
+				t.Fatalf("dir=%v size=%v: invisible bar consumed a resize key", dir, size)
+			}
+		}
+	}
+}
 
 // TestSplitterDragOnlyStartsFromPressOnBar pins down that a resize begins
 // only on a press that lands on the bar. A selection drag in the pane above
@@ -97,6 +126,14 @@ func TestSplitterDragSurvivesZeroSize(t *testing.T) {
 		sp.HandleMouse(tuikittest.Press(x, y)) // 0/0 before the fix
 		if got := sp.Ratio(); math.IsNaN(got) || got != before {
 			t.Errorf("dir %v: ratio = %v after a drag at zero size, want %v", sp.dir, got, before)
+		}
+		if !sp.HandleMouse(tuikittest.Release(x, y)) || sp.dragging {
+			t.Fatalf("dir %v: release while empty stranded the drag", sp.dir)
+		}
+		sp.SetBounds(0, 0, 80, 24)
+		if sp.HandleMouse(tuikittest.Press(0, 0)) ||
+			sp.HandleMouse(tuikittest.Press(x, y)) || sp.Ratio() != before {
+			t.Fatalf("dir %v: restored splitter captured an off-bar gesture", sp.dir)
 		}
 		sp.HandleMouse(tuikittest.Release(x, y))
 	}

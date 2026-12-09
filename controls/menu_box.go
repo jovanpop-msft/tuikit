@@ -277,6 +277,16 @@ func (c *menuCascade) handleKey(ev *tcell.EventKey) (res menuKey, run func()) {
 	d := len(c.boxes) - 1
 	b := &c.boxes[d]
 	switch ev.Key() {
+	case tcell.KeyRune:
+		if ev.Modifiers() == tcell.ModAlt {
+			for i, item := range b.items {
+				if item.AltKey != 0 && item.AltKey == core.EvRune(ev) && !menuItemSkippable(item) {
+					b.hover = i
+					return c.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+				}
+			}
+		}
+		return menuKeyUnhandled, nil
 	case tcell.KeyEscape:
 		if d == 0 {
 			return menuKeyDismiss, nil

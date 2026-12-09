@@ -72,9 +72,10 @@ type TreeView struct {
 	branchGuides       []treeBranchGuide
 	branchContinuation []bool
 
-	sel    int
-	scroll int
-	active bool
+	sel                   int
+	scroll                int
+	active                bool
+	hideInactiveSelection bool
 
 	// scrollX is the horizontal scroll offset, in display columns, applied to every
 	// row's rendered content. contentW is the widest row across tv.nodes,
@@ -351,10 +352,14 @@ func (tv *TreeView) SetBounds(x, y, w, h int) {
 // Bounds returns the rect SetBounds last gave the tree, border included.
 func (tv *TreeView) Bounds() core.Rect { return tv.rect }
 
-// Focus marks the tree as focused: the selected row draws highlighted.
+// Focus marks the tree as focused, drawing its active border.
 func (tv *TreeView) Focus(v bool) { tv.active = v }
 
 func (tv *TreeView) Focused() bool { return tv.active }
+
+// SetHideInactiveSelection hides the selected-row highlight while unfocused.
+// By default, the highlight remains visible regardless of focus.
+func (tv *TreeView) SetHideInactiveSelection(hide bool) { tv.hideInactiveSelection = hide }
 
 // SetNodes replaces the entire visible node list, typically rebuilt in OnExpand
 // after loading children.
@@ -474,7 +479,7 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		y := inner.Y + row
 
 		style := theme.StylePanel()
-		if idx == tv.sel {
+		if idx == tv.sel && (tv.active || !tv.hideInactiveSelection) {
 			style = theme.StyleTreeSelected()
 			if node.Emphasis {
 				style = theme.StyleTreeCurrentSelected()

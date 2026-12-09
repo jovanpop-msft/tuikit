@@ -1,6 +1,7 @@
 package controls
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -9,7 +10,7 @@ import (
 )
 
 // ToolRowGap is the blank column between two ToolRow cells; a cell's label is
-// drawn with one space of padding either side.
+// drawn with one space of padding either side (only after a numbered label).
 const ToolRowGap = 1
 
 // ToolCell is one clickable cell of a ToolRow.
@@ -29,7 +30,7 @@ type ToolCell struct {
 	// KeepVisible hides ordinary cells first when space runs out. Kept cells
 	// follow More when the row overflows, and enter More only as a last resort.
 	KeepVisible bool
-	// MinWidth reserves cell columns including the two padding columns.
+	// MinWidth reserves label-field columns including padding, not the number.
 	MinWidth int
 
 	// Reason is what to tell the user when they click the cell while it is
@@ -57,6 +58,18 @@ func (c ToolCell) width() int {
 // the gate once (Disabled, Reason, Status) or passes it to each call. Toolbar is the other kind: an application's icon strip.
 type ToolRow struct {
 	Cells []ToolCell
+	// Numbered reserves a position number on the bar before each cell.
+	// Numbers follow visible layout order, including More. The host can bind
+	// keyboard shortcuts through RunPosition. Overflow items keep their original
+	// cell numbers, with Alt+1..9 active while their menu box is open.
+	Numbered bool
+	// MaxVisible caps visible positions, including More. Zero is unlimited.
+	MaxVisible int
+	// KeepFirst leaves the first cell ahead of More, even when KeepVisible
+	// would otherwise move it behind the overflow control.
+	KeepFirst bool
+	// OverflowAbove opens More above the row, for bottom-screen toolbars.
+	OverflowAbove bool
 
 	// More is the stand-in cell for the hidden ones: zero Rect when everything
 	// fitted or the row is too narrow even for it.
@@ -91,6 +104,24 @@ type ToolRow struct {
 	prefixHidden bool
 }
 
+func (tr *ToolRow) numberWidth() int {
+	if tr.Numbered {
+		count := len(tr.Cells)
+		if tr.MaxVisible > 0 {
+			count = min(count, tr.MaxVisible)
+		}
+		return core.DisplayWidth(strconv.Itoa(count))
+	}
+	return 0
+}
+
+func (tr *ToolRow) cellWidth(c ToolCell) int {
+	if tr.Numbered {
+		return max(core.DisplayWidth(c.Label)+1, c.MinWidth) + tr.numberWidth()
+	}
+	return c.width()
+}
+
 // MenuShower is what OverflowMenu pops its menu on; *ContextMenu is one.
 type MenuShower interface {
 	Show(x, y int, items []MenuItem)
@@ -123,12 +154,35 @@ func (tr *ToolRow) reasonFn(arg func(int) string) func(int) string {
 // clicks and keys to once Disabled, Reason and Status are set.
 func (tr *ToolRow) RunCell(i int) { tr.Run(i, nil, nil, nil) }
 
+// RunPosition activates a numbered visible position, including More, through
+// the same gates as a press. Missing positions and unnumbered rows return false.
+func (tr *ToolRow) RunPosition(position int, menu MenuShower, fallback core.Rect) bool {
+	if !tr.Numbered || position < 1 {
+		return false
+	}
+	for i, c := range tr.Cells {
+		if !c.Rect.IsZero() && tr.position(c) == position {
+			tr.RunCell(i)
+			return true
+		}
+	}
+	if !tr.More.Rect.IsZero() && tr.position(tr.More) == position {
+		tr.OverflowMenu(menu, fallback)
+		return true
+	}
+	return false
+}
+
 // OverflowMenu shows the More menu (OverflowItems through the row's own gate,
 // each item running through RunCell) on menu, anchored under More or at
 // fallback's top-left (MenuAnchor).
 func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 	x, y := tr.MenuAnchor(-1, fallback)
-	menu.Show(x, y, tr.OverflowItems(nil, nil, tr.RunCell))
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if tr.OverflowAbove {
+		y = max(0, y-len(items)-3)
+	}
+	menu.Show(x, y, items)
 }
 
 // Press acts on a Button1 press at (mx, my) on the row Layout placed in r:
@@ -182,20 +236,12 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	if prefix != "" {
 		x0 += core.DisplayWidth(prefix) + 1
 	}
-	moreW := core.DisplayWidth(Strings.More) + 2
+	moreW := tr.cellWidth(ToolCell{Label: Strings.More})
 
 	shown := make([]bool, len(tr.Cells))
 	order := make([]int, 0, len(tr.Cells))
-	keptWidth, totalWidth, ordinary := 0, x0, false
 	for i := range shown {
 		shown[i] = true
-		w := tr.Cells[i].width() + ToolRowGap
-		totalWidth += w
-		if tr.Cells[i].KeepVisible {
-			keptWidth += w
-		} else {
-			ordinary = true
-		}
 	}
 	for _, kept := range []bool{false, true} {
 		for i := len(tr.Cells) - 1; i >= 0; i-- {
@@ -204,8 +250,34 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 			}
 		}
 	}
+	if tr.MaxVisible > 0 && len(shown) > tr.MaxVisible {
+		limit := tr.MaxVisible
+		if !tr.NoOverflow {
+			limit--
+		}
+		for _, i := range order[:len(shown)-limit] {
+			shown[i] = false
+		}
+	}
+	keptWidth, totalWidth, ordinary, hidden := 0, x0, false, false
+	for i, c := range tr.Cells {
+		if !shown[i] {
+			hidden = true
+			continue
+		}
+		w := tr.cellWidth(c) + ToolRowGap
+		totalWidth += w
+		if c.KeepVisible {
+			keptWidth += w
+		} else {
+			ordinary = true
+		}
+	}
+	if hidden && !tr.NoOverflow {
+		totalWidth += moreW + ToolRowGap
+	}
 	if keptWidth > 0 && totalWidth-ToolRowGap > r.Right() {
-		if ordinary && !tr.NoOverflow {
+		if (ordinary || hidden) && !tr.NoOverflow {
 			keptWidth += moreW + ToolRowGap
 		}
 		if x0+keptWidth-ToolRowGap > r.Right() {
@@ -220,7 +292,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 				hidden = true
 				continue
 			}
-			x += c.width() + ToolRowGap
+			x += tr.cellWidth(c) + ToolRowGap
 			placed = true
 		}
 		if hidden && !tr.NoOverflow {
@@ -241,12 +313,12 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	}
 	x := x0
 	place := func(i int) {
-		w := tr.Cells[i].width()
+		w := tr.cellWidth(tr.Cells[i])
 		tr.Cells[i].Rect = core.Rect{X: x, Y: r.Y, W: w, H: 1}
 		x += w + ToolRowGap
 	}
 	for i := range tr.Cells {
-		if shown[i] && (len(tr.Hidden) == 0 || tr.NoOverflow || !tr.Cells[i].KeepVisible) {
+		if shown[i] && (len(tr.Hidden) == 0 || tr.NoOverflow || !tr.Cells[i].KeepVisible || (tr.KeepFirst && i == 0)) {
 			place(i)
 		}
 	}
@@ -261,7 +333,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 		x += moreW + ToolRowGap
 	}
 	for i := range tr.Cells {
-		if shown[i] && tr.Cells[i].KeepVisible {
+		if shown[i] && tr.Cells[i].KeepVisible && !(tr.KeepFirst && i == 0) {
 			place(i)
 		}
 	}
@@ -333,12 +405,21 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		if disabled(i) {
 			note = reason(i)
 		}
-		items = append(items, MenuItem{
+		item := MenuItem{
 			Label:   label,
 			Enabled: func() bool { return !disabled(i) },
 			Note:    note,
 			Action:  func() { run(i) },
-		})
+		}
+		if tr.Numbered {
+			number := strconv.Itoa(i + 1)
+			item.Label = number + " " + item.Label
+			if i < 9 {
+				item.AltKey = rune('1' + i)
+				item.Shortcut = "Alt+" + number
+			}
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -392,32 +473,69 @@ func (tr *ToolRow) Draw(s tcell.Screen, r core.Rect, disabled func(int) bool, mo
 
 // DrawWithStyle is Draw with a host-supplied bar style; cell styles are unchanged.
 func (tr *ToolRow) DrawWithStyle(s tcell.Screen, r core.Rect, barStyle tcell.Style, disabled func(int) bool, moreDim bool) {
+	tr.drawStyled(s, r, barStyle, theme.StyleTooltip(), theme.StyleMenuSelected().Bold(true),
+		theme.StyleTooltip().Foreground(theme.Active().TextDim), disabled, moreDim)
+}
+
+// DrawStatus paints a status-action row with palette-owned bar and button colors.
+// Disabled and selected fields keep their button background, using dim/bold text.
+func (tr *ToolRow) DrawStatus(s tcell.Screen, r core.Rect, disabled func(int) bool) {
+	button := theme.StyleStatusBarButton()
+	tr.drawStyled(s, r, theme.StyleStatusBar(), button, button.Bold(true), button.Dim(true), disabled, false)
+}
+
+func (tr *ToolRow) drawStyled(s tcell.Screen, r core.Rect, barStyle, cellStyle, selectedStyle, dim tcell.Style, disabled func(int) bool, moreDim bool) {
 	if r.H != 1 {
 		return
 	}
 	disabled = tr.disabledFn(disabled)
-	dim := theme.StyleTooltip().Foreground(theme.Active().TextDim)
 	core.FillRect(s, r, ' ', barStyle)
 	for i, c := range tr.Cells {
 		if c.Rect.IsZero() {
 			continue
 		}
-		style := theme.StyleTooltip()
+		style := cellStyle
 		switch {
 		case disabled(i):
 			style = dim
 		case c.Selected:
-			style = theme.StyleMenuSelected().Bold(true)
+			style = selectedStyle
 		}
-		drawToolCell(s, c, style)
+		tr.drawCell(s, c, style, barStyle)
 	}
 	if !tr.More.Rect.IsZero() {
-		style := theme.StyleTooltip()
+		style := cellStyle
 		if moreDim {
 			style = dim
 		}
-		drawToolCell(s, tr.More, style)
+		tr.drawCell(s, tr.More, style, barStyle)
 	}
+}
+
+func (tr *ToolRow) drawCell(s tcell.Screen, c ToolCell, style, barStyle tcell.Style) {
+	if n := tr.numberWidth(); n > 0 {
+		number := strconv.Itoa(tr.position(c))
+		core.DrawText(s, c.Rect.X+n-core.DisplayWidth(number), c.Rect.Y, barStyle, number)
+		c.Rect.X += n
+		c.Rect.W -= n
+		core.FillRect(s, c.Rect, ' ', style)
+		core.DrawText(s, c.Rect.X, c.Rect.Y, style, c.Label)
+		return
+	}
+	drawToolCell(s, c, style)
+}
+
+func (tr *ToolRow) position(c ToolCell) int {
+	number := 1
+	for _, other := range tr.Cells {
+		if !other.Rect.IsZero() && other.Rect.X < c.Rect.X {
+			number++
+		}
+	}
+	if !tr.More.Rect.IsZero() && tr.More.Rect.X < c.Rect.X {
+		number++
+	}
+	return number
 }
 
 // drawToolCell paints one cell: its rect filled, the label after one space of

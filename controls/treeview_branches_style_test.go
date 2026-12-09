@@ -28,6 +28,7 @@ func TestTreeViewConnectedBranchesRowStylesCoverWholeRow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
 			tv := NewTreeView()
+			tv.Focus(true)
 			tv.SetBounds(0, 0, w, h)
 			tv.SetConnectedBranches(true)
 			tv.SetNodes(nodes)

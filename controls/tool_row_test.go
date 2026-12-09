@@ -2,9 +2,12 @@ package controls
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
@@ -16,6 +19,370 @@ func newTestToolRow(labels ...string) *ToolRow {
 		tr.Cells = append(tr.Cells, ToolCell{Label: l})
 	}
 	return tr
+}
+
+func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
+	tr := newTestToolRow("Help", "New", "Execute", "Plan", "Actual", "Reconnect", "Save", "Close", "Details", "Quit")
+	tr.Numbered, tr.KeepFirst, tr.MaxVisible = true, true, 9
+	tr.Cells[0].KeepVisible = true
+	s := tuikittest.NewScreen(240, 2)
+	r := core.Rect{W: 240, H: 1}
+	tr.Layout(r, "")
+	tr.DrawStatus(s, r, nil)
+	if !slices.Equal(tr.Hidden, []int{8, 9}) || tr.position(tr.More) != 9 ||
+		tr.More.Rect.IsZero() || s.Row(0)[tr.Cells[0].Rect.X:tr.Cells[0].Rect.X+5] != "1Help" {
+		t.Fatal("position limit did not retain eight actions and single-digit 9More")
+	}
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if len(items) != 2 || items[0].Label != "9 Details" || items[0].AltKey != '9' ||
+		items[1].Label != "10 Quit" || items[1].AltKey != 0 || items[1].Shortcut != "" {
+		t.Fatalf("overflow numbering/shortcuts = %+v", items)
+	}
+	tr.MaxVisible = 1
+	tr.Layout(r, "")
+	if len(tr.Hidden) != 10 || tr.position(tr.More) != 1 || tr.More.Rect.IsZero() {
+		t.Fatal("one visible position must reach every cell through More")
+	}
+	tr.MaxVisible, tr.NoOverflow = 2, true
+	tr.Layout(r, "")
+	if !tr.More.Rect.IsZero() || !slices.Equal(tr.Hidden, []int{2, 3, 4, 5, 6, 7, 8, 9}) {
+		t.Fatal("NoOverflow did not retain two actual cells")
+	}
+	tr.MaxVisible, tr.NoOverflow = 0, false
+	tr.Layout(r, "")
+	if len(tr.Hidden) != 0 || tr.Cells[9].Rect.IsZero() {
+		t.Fatal("zero limit narrowed the existing unlimited layout")
+	}
+}
+
+func TestToolRowMaxVisibleCanHideKeptCells(t *testing.T) {
+	for _, overflow := range []bool{false, true} {
+		for _, prefix := range []string{"", "Mode:"} {
+			t.Run("overflow="+strconv.FormatBool(overflow)+"/"+prefix, func(t *testing.T) {
+				tr := newTestToolRow("First", "Second", "Third")
+				tr.MaxVisible, tr.NoOverflow = 2, !overflow
+				for i := range tr.Cells {
+					tr.Cells[i].KeepVisible = true
+				}
+				r := core.Rect{W: 25, H: 1}
+				tr.Layout(r, prefix)
+				want := []int{2}
+				if overflow {
+					want = []int{1, 2}
+				}
+				if !slices.Equal(tr.Hidden, want) || tr.More.Rect.IsZero() == overflow ||
+					tr.Cells[0].Rect.IsZero() || (prefix != "" && !tr.PrefixShown(r)) {
+					t.Fatalf("kept-cell limit: hidden=%v, More=%v, prefix=%v", tr.Hidden, tr.More.Rect, tr.PrefixShown(r))
+				}
+			})
+		}
+	}
+}
+
+func TestNumberedStatusRowUsesPaletteAndConsecutiveVisibleNumbers(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	p := theme.MCRetro
+	p.StatusBar = color.Black
+	p.StatusBarText = color.White
+	p.StatusBarButtonBg = color.Blue
+	p.StatusBarButtonText = color.Yellow
+	theme.SetPalette(p)
+	tr := newTestToolRow("First", "Second", "Third", "Last")
+	tr.Numbered = true
+	tr.Cells[3].KeepVisible = true
+	tr.Cells[3].Selected = true
+	tr.Cells[0].Disabled = true
+	r := core.Rect{W: 30, H: 1}
+	tr.Layout(r, "")
+	if tr.More.Rect.IsZero() || len(tr.Hidden) == 0 || tr.Cells[3].Rect.IsZero() {
+		t.Fatal("expected numbered overflow with a kept last action")
+	}
+	s := tuikittest.NewScreen(30, 2)
+	tr.DrawStatus(s, r, nil)
+	for x := 0; x < r.W; x++ {
+		_, style, _ := s.Get(x, 0)
+		want := p.StatusBar
+		ordinal := 1
+		for _, c := range append(append([]ToolCell{}, tr.Cells...), tr.More) {
+			if c.Rect.IsZero() {
+				continue
+			}
+			if x > c.Rect.X && x < c.Rect.Right() {
+				want = p.StatusBarButtonBg
+			}
+			if c.Rect.X < x {
+				ordinal++
+			}
+		}
+		if style.GetBackground() != want {
+			t.Errorf("column %d background = %v, want %v", x, style.GetBackground(), want)
+		}
+		for _, c := range append(append([]ToolCell{}, tr.Cells...), tr.More) {
+			if !c.Rect.IsZero() && x == c.Rect.X {
+				text, _, _ := s.Get(x, 0)
+				if text != string(rune('0'+ordinal)) {
+					t.Errorf("column %d number = %q, want %d", x, text, ordinal)
+				}
+			}
+		}
+	}
+}
+
+func TestNumberedRowLabelsTouchTheirNumbers(t *testing.T) {
+	tr := newTestToolRow("Help", "New Query", "Execute", "Est. Plan", "Act. Plan", "Reconnect", "Save", "Close", "OE Details")
+	tr.Numbered = true
+	r := core.Rect{W: 180, H: 1}
+	tr.Layout(r, "")
+	s := tuikittest.NewScreen(180, 1)
+	tr.DrawStatus(s, r, nil)
+	for _, c := range tr.Cells {
+		if c.Rect.IsZero() || c.Rect.W != core.DisplayWidth(c.Label)+2 {
+			t.Fatalf("nine-item row reserved unused number columns for %q", c.Label)
+		}
+		text, _, _ := s.Get(c.Rect.X+1, 0)
+		if text != string([]rune(c.Label)[0]) {
+			t.Fatalf("%q has padding between its number and label", c.Label)
+		}
+	}
+}
+
+func TestTwoDigitNumberedRowKeepsEveryLabelBesideItsNumber(t *testing.T) {
+	tr := newTestToolRow("Help", "New", "Execute", "Plan", "Actual", "Reconnect", "Save", "Close", "Details", "Quit")
+	tr.Numbered = true
+	r := core.Rect{W: 240, H: 1}
+	tr.Layout(r, "")
+	s := tuikittest.NewScreen(240, 1)
+	tr.DrawStatus(s, r, nil)
+	if !tr.More.Rect.IsZero() {
+		t.Fatal("wide row unnecessarily overflowed")
+	}
+	for i, cell := range tr.Cells {
+		want := strconv.Itoa(i+1) + cell.Label
+		if !strings.Contains(s.Row(0)[cell.Rect.X:cell.Rect.Right()], want) {
+			t.Fatalf("number and label separated: want %q", want)
+		}
+	}
+}
+
+func TestStatusFieldsSeparateNumbersFromLabelsInEveryThemeAndState(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for name, p := range map[string]theme.Palette{
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+	} {
+		t.Run(name, func(t *testing.T) {
+			theme.SetPalette(p)
+			tr := newTestToolRow("Help", "Up", "Act. Plan")
+			tr.Numbered = true
+			tr.Cells[1].Disabled, tr.Cells[2].Selected = true, true
+			r := core.Rect{W: 80, H: 1}
+			tr.Layout(r, "")
+			s := tuikittest.NewScreen(80, 1)
+			tr.DrawStatus(s, r, nil)
+			button := theme.StyleStatusBarButton()
+			for i, want := range []tcell.Style{button, button.Dim(true), button.Bold(true)} {
+				c := tr.Cells[i]
+				_, numberStyle, _ := s.Get(c.Rect.X, 0)
+				text, labelStyle, _ := s.Get(c.Rect.X+1, 0)
+				if numberStyle != theme.StyleStatusBar() || labelStyle != want ||
+					labelStyle.GetBackground() == numberStyle.GetBackground() ||
+					text != string([]rune(c.Label)[0]) {
+					t.Fatalf("%s action %q loses its number/field separation or state", name, c.Label)
+				}
+			}
+		})
+	}
+}
+
+func TestToolRowKeepFirstRetainsLeadingHelpAheadOfOverflow(t *testing.T) {
+	for _, width := range []int{20, 40, 80, 180} {
+		tr := newTestToolRow("Help", "New Query", "Execute", "Estimated Plan", "Actual Plan", "Reconnect", "Save", "Close", "OE Details")
+		tr.Numbered, tr.KeepFirst = true, true
+		for _, i := range []int{0, 1, 2, 6, 7, 8} {
+			tr.Cells[i].KeepVisible = true
+		}
+		r := core.Rect{W: width, H: 1}
+		tr.Layout(r, "")
+		if tr.Cells[0].Rect.IsZero() || tr.Cells[0].Rect.X != 1 {
+			t.Fatalf("width %d: Help was hidden or moved behind More", width)
+		}
+		helped := false
+		tr.Cells[0].Action = func() { helped = true }
+		var m recordingMenu
+		if !tr.RunPosition(1, &m, r) || !helped || len(m.items) != 0 {
+			t.Fatalf("width %d: first position opened overflow instead of Help", width)
+		}
+		for _, c := range tr.Cells[1:] {
+			if !c.Rect.IsZero() && (c.Rect.X <= tr.Cells[0].Rect.X || c.Rect.Right() > r.Right()) {
+				t.Fatalf("width %d: another cell overlaps Help or leaves the row", width)
+			}
+		}
+	}
+}
+
+func TestToolRowRunPositionFollowsVisibleOrderAndGates(t *testing.T) {
+	tr := newTestToolRow("First", "Second", "Third", "Last")
+	tr.Numbered, tr.OverflowAbove = true, true
+	tr.Cells[3].KeepVisible = true
+	r := core.Rect{Y: 10, W: 30, H: 1}
+	tr.Layout(r, "")
+	var m recordingMenu
+	ran := -1
+	for i := range tr.Cells {
+		tr.Cells[i].Action = func() { ran = i }
+	}
+	if !tr.RunPosition(1, &m, r) || ran != 0 {
+		t.Fatal("position 1 did not activate the first visible cell")
+	}
+	if !tr.RunPosition(2, &m, r) || len(m.items) != len(tr.Hidden) || m.y >= r.Y {
+		t.Fatal("position 2 did not open More above the row")
+	}
+	tr.Cells[3].Disabled = true
+	if !tr.RunPosition(3, &m, r) || ran != 0 {
+		t.Fatal("numbered activation bypassed the kept cell's gate")
+	}
+	tr.Cells[3].Disabled = false
+	tr.RunPosition(3, &m, r)
+	if ran != 3 {
+		t.Fatal("position 3 did not activate the kept cell after More")
+	}
+	for _, n := range []int{-1, 0, 4, 8} {
+		if tr.RunPosition(n, &m, r) || ran != 3 {
+			t.Fatalf("missing position %d activated a hidden cell", n)
+		}
+	}
+	tr.Numbered = false
+	if tr.RunPosition(1, &m, r) {
+		t.Fatal("unnumbered row accepted a numbered shortcut")
+	}
+	tr.Numbered = true
+	tr.Layout(core.Rect{}, "")
+	if tr.RunPosition(1, &m, r) {
+		t.Fatal("cleared layout retained a numbered shortcut")
+	}
+}
+
+func TestNumberedToolRowHitTargetsAndResize(t *testing.T) {
+	tr := newTestToolRow("Execute", "Plan")
+	tr.Numbered = true
+	tr.Layout(core.Rect{W: 80, H: 1}, "")
+	cell := tr.Cells[0].Rect
+	if cell.W != core.DisplayWidth("Execute")+2 || tr.CellAt(cell.X, cell.Y) != 0 {
+		t.Fatal("number must be included in the fitting and clickable cell")
+	}
+	tr.Layout(core.Rect{}, "")
+	for _, c := range tr.Cells {
+		if !c.Rect.IsZero() {
+			t.Fatal("too-small layout retained a clickable action")
+		}
+	}
+
+	if !tr.More.Rect.IsZero() {
+		t.Fatal("too-small layout retained More")
+	}
+}
+
+func TestNumberedStatusOverflowOpensAboveAndKeepsLiveGates(t *testing.T) {
+	tr := newTestToolRow("Execute", "Estimated Plan", "Actual Plan")
+	tr.Numbered, tr.OverflowAbove = true, true
+	r := core.Rect{Y: 24, W: 22, H: 1}
+	tr.Layout(r, "")
+	var m recordingMenu
+	if !tr.Press(r, tr.More.Rect.X, r.Y, &m, r) || len(m.items) == 0 {
+		t.Fatal("numbered More did not open its overflow")
+	}
+	if m.y < 0 || m.y+len(m.items)+2 > r.Y {
+		t.Fatal("overflow did not fit above the bottom action row")
+	}
+	ran := false
+	i := tr.Hidden[0]
+	tr.Cells[i].Action = func() { ran = true }
+	tr.Cells[i].Disabled = true
+	if m.items[0].Enabled() {
+		t.Fatal("overflow lost its live disabled gate")
+	}
+	m.items[0].Action()
+	if ran {
+		t.Fatal("disabled overflow action ran")
+	}
+	tr.Cells[i].Disabled = false
+	m.items[0].Action()
+	if !ran {
+		t.Fatal("enabled overflow action did not run")
+	}
+}
+
+func TestNumberedOverflowKeepsOriginalNumbersAndAltKeys(t *testing.T) {
+	tr := newTestToolRow("Help", "New", "Refresh", "Save")
+	tr.Numbered = true
+	tr.Cells[2].Selected = true
+	r := core.Rect{Y: 20, W: 18, H: 1}
+	tr.Layout(r, "")
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if !slices.Equal(tr.Hidden, []int{1, 2, 3}) {
+		t.Fatalf("unexpected hidden actions: %v", tr.Hidden)
+	}
+	for i, want := range []string{"2 New", "3 " + ChoiceMark + "Refresh", "4 Save"} {
+		if items[i].Label != want || items[i].Shortcut != "Alt+"+strconv.Itoa(i+2) {
+			t.Fatalf("overflow action %d lost its original number/shortcut: %+v", i, items[i])
+		}
+	}
+	cm := &ContextMenu{}
+	calls := 0
+	tr.Cells[2].Action = func() {
+		if cm.OverlayActive() {
+			t.Fatal("overflow did not close before running Refresh")
+		}
+		calls++
+	}
+	cm.Show(0, 0, items)
+	tr.Cells[2].Disabled = true
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt))
+	if calls != 0 || !cm.OverlayActive() {
+		t.Fatal("Alt+3 bypassed the live Refresh gate")
+	}
+	tr.Cells[2].Disabled = false
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone),
+		tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt|tcell.ModShift),
+		tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModAlt),
+		tcell.NewEventKey(tcell.KeyRune, "9", tcell.ModAlt),
+	} {
+		cm.HandleKey(ev)
+		if calls != 0 || !cm.OverlayActive() {
+			t.Fatal("unbound key activated overflow or dismissed it")
+		}
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt))
+	if calls != 1 || cm.OverlayActive() {
+		t.Fatal("original Alt+3 did not run hidden Refresh exactly once")
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt))
+	if calls != 1 {
+		t.Fatal("closed overflow retained its shortcut")
+	}
+	tr.Numbered = false
+	plain := tr.OverflowItems(nil, nil, tr.RunCell)
+	if plain[1].Label != ChoiceMark+"Refresh" || plain[1].Shortcut != "" {
+		t.Fatal("ordinary toolbar overflow acquired numbers or shortcuts")
+	}
+	cm.Show(0, 0, plain)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt))
+	if calls != 1 {
+		t.Fatal("unnumbered toolbar acquired an Alt binding")
+	}
+}
+
+func TestNumberedOverflowDoesNotInventMultiDigitAltKeys(t *testing.T) {
+	tr := newTestToolRow("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+	tr.Numbered = true
+	tr.Layout(core.Rect{W: 12, H: 1}, "")
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	last := items[len(items)-1]
+	if last.Label != "10 Ten" || last.Shortcut != "" {
+		t.Fatalf("tenth item must retain its number without inventing Alt+10: %+v", last)
+	}
 }
 
 // TestToolRowPlacesEveryCellThatFits: cells get one space of padding either

@@ -67,6 +67,52 @@ func TestContextMenuKeyboardOpensSubmenuAndRunsLeaf(t *testing.T) {
 	}
 }
 
+func TestMenuAltKeysAreExplicitAndScopedToTheOpenBox(t *testing.T) {
+	cm := &ContextMenu{}
+	var ran string
+	items := []MenuItem{
+		{Label: "Displayed shortcut only", Shortcut: "Alt+7", Action: func() { ran = "unbound" }},
+		{Label: "Parent", AltKey: '2', Sub: []MenuItem{
+			{Label: "Child", AltKey: '8', Action: func() { ran = "child" }},
+			{Label: "Disabled", AltKey: '6', Enabled: func() bool { return false }, Action: func() { ran = "disabled" }},
+			{Divider: true, AltKey: '5', Action: func() { ran = "divider" }},
+		}},
+		{Label: "Root", AltKey: '8', Action: func() { ran = "root" }},
+		{Label: "Toggle", AltKey: '4', KeepOpen: true, Action: func() { ran = "toggle" }},
+	}
+	cm.Show(0, 0, items)
+	for _, text := range []string{"7", ""} {
+		cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, text, tcell.ModAlt))
+		if ran != "" || !cm.OverlayActive() {
+			t.Fatal("a display-only shortcut or empty Alt rune acquired a binding")
+		}
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "4", tcell.ModAlt))
+	if ran != "toggle" || !cm.OverlayActive() {
+		t.Fatal("Alt activation did not preserve KeepOpen")
+	}
+	ran = ""
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModAlt))
+	if cm.menu.depth() != 1 || !cm.OverlayActive() {
+		t.Fatal("parent Alt key did not open its submenu")
+	}
+	for _, text := range []string{"2", "4", "5", "6", "7"} {
+		cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, text, tcell.ModAlt))
+		if ran != "" || cm.menu.depth() != 1 || !cm.OverlayActive() {
+			t.Fatal("child menu accepted a disabled, divider or parent binding")
+		}
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "8", tcell.ModAlt))
+	if ran != "child" || cm.OverlayActive() {
+		t.Fatal("Alt key did not target the deepest open box")
+	}
+	cm.Show(0, 0, items)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRune, "8", tcell.ModAlt))
+	if ran != "root" || cm.OverlayActive() {
+		t.Fatal("root Alt key did not run after closing its submenu")
+	}
+}
+
 func TestContextMenuLeftClosesOnlyTheDeepestLevel(t *testing.T) {
 	var ran string
 	cm := &ContextMenu{}

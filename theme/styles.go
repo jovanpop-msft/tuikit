@@ -87,6 +87,16 @@ func StyleDisabled() tcell.Style {
 func StyleStatusBar() tcell.Style {
 	return On(active.StatusBar, active.StatusBarText)
 }
+func StyleStatusBarButton() tcell.Style {
+	bg, fg := active.StatusBarButtonBg, active.StatusBarButtonText
+	if bg == tcell.ColorDefault {
+		bg = active.StatusBar
+	}
+	if fg == tcell.ColorDefault {
+		fg = active.StatusBarText
+	}
+	return On(bg, fg)
+}
 func StyleSelected() tcell.Style {
 	return On(active.TreeSelected, active.SelectedText)
 }
