@@ -689,3 +689,47 @@ func TestMatchesAny(t *testing.T) {
 		}
 	}
 }
+
+// TestPadClosesTrailingPrepend pins the Prepend case: U+0600–U+0605, U+06DD
+// and the like join whatever follows (UAX #29 GB9b), so a pad space or the
+// caller's next separator vanished into the cell's last cluster and Results
+// to Text lost its alignment. The result must be exactly n columns and stay
+// so when anything is appended.
+func TestPadClosesTrailingPrepend(t *testing.T) {
+	for _, s := range []string{"\u06dd", "a\u06dd", "a\u0600", "\u0600x", "ab\u0605", "\U000110BD"} {
+		w := DisplayWidth(s)
+		for _, n := range []int{max(w-1, 1), w, w + 1, w + 3} {
+			for name, pad := range map[string]func(string, int) string{"PadRight": PadRight, "PadLeft": PadLeft} {
+				got := pad(s, n)
+				if dw := DisplayWidth(got); dw != n {
+					t.Errorf("DisplayWidth(%s(%q, %d)) = %d (%q), want %d", name, s, n, dw, got, n)
+				}
+				if dw := DisplayWidth(got + "|"); dw != n+1 {
+					t.Errorf("DisplayWidth(%s(%q, %d)+\"|\") = %d, want %d", name, s, n, dw, n+1)
+				}
+			}
+		}
+	}
+}
+
+// FuzzPadIsClosed: whatever valid text is padded, the result is exactly n
+// columns and appending a separator adds exactly its own column.
+func FuzzPadIsClosed(f *testing.F) {
+	for _, s := range []string{"", "a", "\u06dd", "a\u0600", "\u0600x", "\u65e5\u672c", "e\u0301", "\u200d"} {
+		f.Add(s, 3)
+	}
+	f.Fuzz(func(t *testing.T, s string, n int) {
+		if !utf8.ValidString(s) || n < 1 || n > 40 {
+			t.Skip()
+		}
+		for name, pad := range map[string]func(string, int) string{"PadRight": PadRight, "PadLeft": PadLeft} {
+			got := pad(s, n)
+			if dw := DisplayWidth(got); dw != n {
+				t.Fatalf("DisplayWidth(%s(%q, %d)) = %d (%q)", name, s, n, dw, got)
+			}
+			if dw := DisplayWidth(got + "|"); dw != n+1 {
+				t.Fatalf("DisplayWidth(%s(%q, %d)+\"|\") = %d (%q)", name, s, n, dw, got)
+			}
+		}
+	})
+}

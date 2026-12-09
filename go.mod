@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/gdamore/tcell/v3 v3.6.0
+	github.com/radix29/gokit v0.0.1
 )
 
 require (
@@ -15,3 +16,5 @@ require (
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
+
+replace github.com/radix29/gokit => ../gokit

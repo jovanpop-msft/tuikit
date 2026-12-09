@@ -2,7 +2,8 @@ package editor
 
 import (
 	"slices"
-	"strings"
+
+	"github.com/radix29/gokit/textenc"
 )
 
 // ---------------------------------------------------------------------------
@@ -115,14 +116,11 @@ func (c *prefixStates[S]) replay(doc *Document, from int, in S, step func(line [
 
 // normalizeEOL folds every line ending to "\n": "\r\n" first, then any lone
 // "\r" (a classic Mac file). Every entry point that splits text into lines —
-// SetText/ReplaceText (splitText), Paste, blockPaste and LineBuffer.AppendText —
-// goes through it, so they cannot drift apart again. Before it they each folded
-// only "\r\n": a CR-only file loaded as one line with embedded CRs, which the
-// host's batch splitter and formatter (which treat a lone CR as ending a "--"
-// comment, as SQL Server does) then disagreed with.
-func normalizeEOL(s string) string {
-	if strings.IndexByte(s, '\r') < 0 {
-		return s
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-}
+// SetText/ReplaceText (splitText), Paste, blockPaste, Replace All and
+// LineBuffer.AppendText — goes through it, so they cannot drift apart again.
+// Before it they each folded only "\r\n": a CR-only file loaded as one line
+// with embedded CRs, which the host's batch splitter and formatter (which
+// treat a lone CR as ending a "--" comment, as SQL Server does) then
+// disagreed with. It is gokit's textenc.NormalizeEOL, the fold a host's file
+// decoder uses too, so a file and the editor agree on its lines.
+var normalizeEOL = textenc.NormalizeEOL

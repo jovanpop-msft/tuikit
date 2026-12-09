@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/clipperhouse/displaywidth"
+	"github.com/radix29/gokit/textenc"
 )
 
 // ---------------------------------------------------------------------------
@@ -288,9 +289,7 @@ func ParagraphsWidth(text string) int {
 // splitParagraphs is text's lines, with \r\n and a lone \r read as \n and
 // surrounding whitespace (line breaks included) trimmed first.
 func splitParagraphs(text string) []string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	return strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Split(strings.TrimSpace(textenc.NormalizeEOL(text)), "\n")
 }
 
 // wrapParagraphLines is wrapLines run per paragraph and concatenated. The break
@@ -405,6 +404,21 @@ func dropLeadingExtenders(s string) string {
 	return s
 }
 
+// endsOpen reports whether s's last grapheme cluster would absorb text
+// appended after it (a trailing Prepend character, or a partial cluster), so
+// s + " " would not end in a cluster of its own.
+func endsOpen(s string) bool {
+	if s == "" {
+		return false
+	}
+	last := ""
+	g := displaywidth.StringGraphemes(s + " ")
+	for g.Next() {
+		last = g.Value()
+	}
+	return last != " "
+}
+
 // splitGrapheme cuts s at the last grapheme boundary that keeps the head within
 // n display columns. At least one grapheme always moves into the head, even one
 // wider than n, or WrapText's loop would never end.
@@ -468,7 +482,7 @@ func padSpaces(s string, n int, left bool) string {
 	}
 	// Padding is concatenation, and a cluster can absorb following bytes, so a
 	// string ending mid-cluster comes back wider than the sum of its parts:
-	// PadRight("0\xcc", 2) measured 1 column, then 3 after a space. Only invalid
+	// PadRight("0\xcc", 2) measured 1 column, then 3 after a space. Invalid
 	// UTF-8 can end mid-cluster; replacing it keeps "exactly n" true.
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "�")
@@ -477,6 +491,15 @@ func padSpaces(s string, n int, left bool) string {
 		// A leading lone mark would merge into the first space. Drop it
 		// before measuring: removing it can change how the rest segments.
 		s = dropLeadingExtenders(s)
+	}
+	// Valid text ends open too: a Prepend character (U+0600–U+0605, U+06DD
+	// END OF AYAH, …) joins whatever follows (UAX #29 GB9b), so the first pad
+	// space, or the caller's separator after an exact-width cell, vanished
+	// into its cluster: PadRight("۝", 3) measured 2, and a Results to Text
+	// row lost its alignment. Closing it with a space before measuring makes
+	// the arithmetic and the bytes agree, and nothing appended later joins.
+	if endsOpen(s) {
+		s += " "
 	}
 	w := DisplayWidth(s)
 	switch {
