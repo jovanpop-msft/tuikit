@@ -224,6 +224,9 @@ func (pm *PanelManager) Prev() {
 // SetBounds updates the layout geometry.
 func (pm *PanelManager) SetBounds(x, y, w, h int) {
 	pm.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	if _, listW, listH := pm.comboGeom(); listW <= 0 || listH <= 0 {
+		pm.setComboOpen(false)
+	}
 	pm.relayout()
 }
 
@@ -269,11 +272,12 @@ func (pm *PanelManager) comboScrollMax(h int) int { return max(0, len(pm.panels)
 // the gesture (tab row and combo arrow set it too), and clearing it on close
 // would release a held press to the panel underneath.
 //
-// It refuses to open with no panels: Draw skips the list then, so an open
+// It refuses to open without drawable list space: Draw skips the list then, so an open
 // combo would be invisible yet still swallow every key (HandleKey) and claim
 // every mouse event (OverlayActive), with nothing on screen to explain it.
 func (pm *PanelManager) setComboOpen(v bool) {
-	pm.comboOpen = v && len(pm.panels) > 0
+	_, w, h := pm.comboGeom()
+	pm.comboOpen = v && w > 0 && h > 0
 	pm.comboSbDragging = false
 	if v {
 		pm.scrollComboToActive()

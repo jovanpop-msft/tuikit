@@ -539,7 +539,7 @@ tuikit/
 │               draw, scroll, hit-test, keys for both hosts),
 │               toolbar.go (ToolbarButton.On: a toggle painted selected
 │               while on, at a fixed width), tool_row.go (a panel's text toolbar: layout,
-│               hit-test, "More ▾", KeepVisible priority and MinWidth; hidden-cell
+│               hit-test, "More ▾", KeepVisible priority, MaxVisible positions and MinWidth; hidden-cell
 │               menus anchor under More; drawn by the host), tab_bar.go (TabBar:
 │               a one-row strip of plain tabs plus an optional right-aligned
 │               cell, draw and hit-test over TabStripSegments), treeview.go (with an
@@ -681,6 +681,25 @@ Hosts can apply `Palette.ShowGridLeadingSeparator` and
 These affect only the outer edges, not separators between columns.
 
 ### Palette roles
+
+`Palette.StatusBar` and `StatusBarText` own the base status-row colors.
+`StatusBarButtonBg` and `StatusBarButtonText` optionally override action-field
+colors; unset roles inherit their corresponding base status colors.
+`ToolRow.DrawStatus` reads these live, retaining the button background when dimmed
+or selected. `ToolRow.Numbered` adds clickable position numbers on the base
+background directly against their labels; `RunPosition` lets hosts bind keys to
+that visible order (including More), retaining the click gates.
+Numbered overflow items keep their original cell numbers; Alt+1..9 activates
+those items only while their menu box is open. `MenuItem.AltKey` opts a menu item
+into an exact Alt-rune binding; `Shortcut` alone remains display-only.
+`KeepFirst` leaves the first cell before More; paired with `KeepVisible` on that
+cell, a host can retain a leading Help action while other cells overflow.
+`OverflowAbove` opens More above a bottom row.
+Both options are opt-in; existing toolbars retain their appearance and behavior.
+MC Retro uses a black status base with cyan fields and black action text.
+Dark uses a dark neutral base with light-gray fields; Light uses a light neutral
+base with dark fields. MC uses its dark ground with cyan fields. All built-in
+palettes separate action numbers from labels by at least 3:1 background contrast.
 
 `Palette.MenuBarOpenText`, `PopupMenuText` and `PopupMenuShortcutText` override
 plain open-bar labels and popup labels/shortcuts. Unset (`tcell.ColorDefault`)

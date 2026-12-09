@@ -219,9 +219,9 @@ func (sp *Splitter) SecondRect() core.Rect {
 	return core.Rect{X: afterBar, Y: sp.rect.Y, W: sp.rect.X + sp.rect.W - afterBar, H: sp.rect.H}
 }
 
-// Draw renders the divider line, or nothing while collapsed.
+// Draw renders the divider line, or nothing while collapsed or empty.
 func (sp *Splitter) Draw(s tcell.Screen) {
-	if sp.collapse != CollapseNone {
+	if sp.collapse != CollapseNone || sp.rect.W <= 0 || sp.rect.H <= 0 {
 		return
 	}
 	p := theme.Active()
@@ -249,9 +249,9 @@ func (sp *Splitter) Draw(s tcell.Screen) {
 // but never less than one cell: a fixed 0.05 ratio step is half a cell on a
 // 10-wide split, so some presses didn't move it. Shift must be unheld so it
 // doesn't swallow Ctrl+Shift combos (e.g. the editor's "move line"). A
-// collapsed splitter has no bar to move and consumes nothing.
+// collapsed or empty splitter has no bar to move and consumes nothing.
 func (sp *Splitter) HandleKey(ev *tcell.EventKey) bool {
-	if sp.collapse != CollapseNone {
+	if sp.collapse != CollapseNone || sp.rect.W <= 0 || sp.rect.H <= 0 {
 		return false
 	}
 	isResizeMod := ev.Modifiers()&tcell.ModCtrl != 0 && ev.Modifiers()&tcell.ModShift == 0
@@ -297,7 +297,7 @@ func (sp *Splitter) HandleMouse(ev *tcell.EventMouse) bool {
 		onBar = mx == pos && my >= sp.rect.Y && my < sp.rect.Y+sp.rect.H
 	}
 
-	if !sp.dragging && fresh && onBar {
+	if !sp.dragging && fresh && onBar && sp.rect.W > 0 && sp.rect.H > 0 {
 		sp.dragging = true
 		if sp.dir == SplitterHorizontal {
 			sp.dragBase = my

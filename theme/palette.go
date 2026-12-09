@@ -13,9 +13,13 @@ type Palette struct {
 	BorderActive  tcell.Color
 	Splitter      tcell.Color
 	SplitterHover tcell.Color
-	// StatusBarText is text on StatusBar. Its own role, not SelectedText: the
-	// status bar is an accent ground in Dark and Light but mc's plain cyan bar.
+	// StatusBarText is text on the footer base, independent of accent selections.
 	StatusBarText tcell.Color
+	// Optional status-action fields; unset roles inherit StatusBar/StatusBarText.
+	StatusBarButtonBg   tcell.Color
+	StatusBarButtonText tcell.Color
+	// Optional decorative prefix for an application's footer spacer row.
+	StatusBarSpacerPrefix string
 
 	// Text
 	Text          tcell.Color
@@ -199,15 +203,17 @@ type Palette struct {
 
 // Default is the built-in SSMS dark theme.
 var Default = Palette{
-	Background:    tcell.NewRGBColor(30, 30, 30),
-	MenuBar:       tcell.NewRGBColor(45, 45, 48),
-	StatusBar:     tcell.NewRGBColor(0, 122, 204),
-	PanelBg:       tcell.NewRGBColor(37, 37, 38),
-	Border:        tcell.NewRGBColor(63, 63, 70),
-	BorderActive:  tcell.NewRGBColor(0, 122, 204),
-	Splitter:      tcell.NewRGBColor(63, 63, 70),
-	SplitterHover: tcell.NewRGBColor(0, 122, 204),
-	StatusBarText: tcell.NewRGBColor(255, 255, 255),
+	Background:          tcell.NewRGBColor(30, 30, 30),
+	MenuBar:             tcell.NewRGBColor(45, 45, 48),
+	StatusBar:           tcell.NewRGBColor(30, 30, 30),
+	PanelBg:             tcell.NewRGBColor(37, 37, 38),
+	Border:              tcell.NewRGBColor(63, 63, 70),
+	BorderActive:        tcell.NewRGBColor(0, 122, 204),
+	Splitter:            tcell.NewRGBColor(63, 63, 70),
+	SplitterHover:       tcell.NewRGBColor(0, 122, 204),
+	StatusBarText:       tcell.NewRGBColor(220, 220, 220),
+	StatusBarButtonBg:   tcell.NewRGBColor(191, 191, 191),
+	StatusBarButtonText: tcell.NewRGBColor(30, 30, 30),
 
 	Text:          tcell.NewRGBColor(220, 220, 220),
 	TextDim:       tcell.NewRGBColor(150, 150, 150),
@@ -376,6 +382,11 @@ var MC = mcSkin(tangoColors)
 // MCRetro follows mc's default skin with Windows MC colours and scoped overrides.
 var MCRetro = func() Palette {
 	p := mcSkin(vgaColors)
+	p.StatusBar = vgaColors.Black
+	p.StatusBarText = vgaColors.White
+	p.StatusBarButtonBg = vgaColors.Cyan
+	p.StatusBarButtonText = vgaColors.Black
+	p.StatusBarSpacerPrefix = "$"
 	p.TreeSelectedBg = vgaColors.Cyan
 	p.TreeSelectedText = vgaColors.Black
 	p.BorderActive = p.Border
@@ -401,20 +412,22 @@ var MCRetro = func() Palette {
 // colour set c: light grey on blue panels and editor, black on light grey
 // dialogs, cyan menus, input fields and shared selection, yellow headers, and the
 // editor colours of mc's sql.syntax. Text on the cyan grounds that stand for an
-// accent (status bar, focused button, selection) is black, as mc's statusbar,
-// dfocus and selected are; white there falls below 3:1 in VGA colours.
+// accent (status action, focused button, selection) is black; white there falls
+// below 3:1 in VGA colours. The footer base is dark to separate action numbers.
 // Tree rows use separate blue selection pairs for readable white/yellow text.
 func mcSkin(c mcColors) Palette {
 	return Palette{
-		Background:    c.Blue,
-		MenuBar:       c.Cyan,
-		StatusBar:     c.Cyan,
-		PanelBg:       c.Blue,
-		Border:        c.LightGray,
-		BorderActive:  c.BrightCyan,
-		Splitter:      c.Blue,
-		SplitterHover: c.BrightCyan,
-		StatusBarText: c.Black,
+		Background:          c.Blue,
+		MenuBar:             c.Cyan,
+		StatusBar:           c.Black,
+		PanelBg:             c.Blue,
+		Border:              c.LightGray,
+		BorderActive:        c.BrightCyan,
+		Splitter:            c.Blue,
+		SplitterHover:       c.BrightCyan,
+		StatusBarText:       c.LightGray,
+		StatusBarButtonBg:   c.Cyan,
+		StatusBarButtonText: c.Black,
 
 		Text:          c.LightGray,
 		TextDim:       c.Cyan,
@@ -515,15 +528,17 @@ func mcSkin(c mcColors) Palette {
 // Light is the built-in SSMS light (Blue/Light) theme. Accent backgrounds keep
 // the dark theme's blue, with white text on them as in Default.
 var Light = Palette{
-	Background:    tcell.NewRGBColor(255, 255, 255),
-	MenuBar:       tcell.NewRGBColor(238, 238, 242),
-	StatusBar:     tcell.NewRGBColor(0, 122, 204),
-	PanelBg:       tcell.NewRGBColor(245, 245, 245),
-	Border:        tcell.NewRGBColor(204, 206, 219),
-	BorderActive:  tcell.NewRGBColor(0, 122, 204),
-	Splitter:      tcell.NewRGBColor(204, 206, 219),
-	SplitterHover: tcell.NewRGBColor(0, 122, 204),
-	StatusBarText: tcell.NewRGBColor(255, 255, 255),
+	Background:          tcell.NewRGBColor(255, 255, 255),
+	MenuBar:             tcell.NewRGBColor(238, 238, 242),
+	StatusBar:           tcell.NewRGBColor(238, 238, 242),
+	PanelBg:             tcell.NewRGBColor(245, 245, 245),
+	Border:              tcell.NewRGBColor(204, 206, 219),
+	BorderActive:        tcell.NewRGBColor(0, 122, 204),
+	Splitter:            tcell.NewRGBColor(204, 206, 219),
+	SplitterHover:       tcell.NewRGBColor(0, 122, 204),
+	StatusBarText:       tcell.NewRGBColor(30, 30, 30),
+	StatusBarButtonBg:   tcell.NewRGBColor(63, 63, 70),
+	StatusBarButtonText: tcell.NewRGBColor(255, 255, 255),
 
 	Text:          tcell.NewRGBColor(30, 30, 30),
 	TextDim:       tcell.NewRGBColor(110, 110, 110),

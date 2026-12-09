@@ -39,6 +39,8 @@ func TestSetPaletteReplacesWhatActiveReads(t *testing.T) {
 // inherit; Retro explicitly sets them.
 func TestPalettesSetEveryColour(t *testing.T) {
 	optional := map[string]bool{
+		"StatusBarButtonBg":       true,
+		"StatusBarButtonText":     true,
 		"GridText":                true,
 		"MenuBarOpenText":         true,
 		"PopupMenuText":           true,
@@ -53,6 +55,38 @@ func TestPalettesSetEveryColour(t *testing.T) {
 			if ok && c == tcell.ColorDefault &&
 				(name == "MCRetro" || !optional[v.Type().Field(i).Name]) {
 				t.Errorf("%s.%s is unset", name, v.Type().Field(i).Name)
+			}
+		}
+	}
+}
+
+func TestOptionalStatusButtonRolesFollowTheLiveFooterColors(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	p := Default
+	for _, inheritBg := range []bool{false, true} {
+		for _, inheritText := range []bool{false, true} {
+			p.StatusBarButtonBg, p.StatusBarButtonText = Default.StatusBarButtonBg, Default.StatusBarButtonText
+			if inheritBg {
+				p.StatusBarButtonBg = tcell.ColorDefault
+			}
+			if inheritText {
+				p.StatusBarButtonText = tcell.ColorDefault
+			}
+			for _, value := range []int32{10, 70} {
+				p.StatusBar = tcell.NewRGBColor(value, value+5, value+10)
+				p.StatusBarText = tcell.NewRGBColor(value+100, value+110, value+120)
+				SetPalette(p)
+				bg, fg := Default.StatusBarButtonBg, Default.StatusBarButtonText
+				if inheritBg {
+					bg = p.StatusBar
+				}
+				if inheritText {
+					fg = p.StatusBarText
+				}
+				if got := StyleStatusBarButton(); got != On(bg, fg) {
+					t.Fatal("optional status-action roles did not independently inherit the live footer colors")
+				}
 			}
 		}
 	}

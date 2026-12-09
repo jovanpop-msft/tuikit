@@ -18,6 +18,10 @@ type MenuItem struct {
 	Action   func()      // called when the item is activated
 	Enabled  func() bool // nil means always enabled
 
+	// AltKey binds Alt plus this rune while the item's menu box is open.
+	// Zero leaves it unbound; Shortcut remains display-only.
+	AltKey rune
+
 	// Sub, when non-empty, makes this item a cascade: it opens a submenu
 	// instead of firing Action, and draws a ▸ marker where a shortcut would
 	// otherwise go. See menuCascade (menu_box.go).
