@@ -35,7 +35,7 @@ func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
 	}
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
 	if len(items) != 2 || items[0].Label != "9 Details" || items[0].AltKey != '9' ||
-		items[1].Label != "10 Quit" || items[1].AltKey != 0 || items[1].Shortcut != "" {
+		items[1].Label != "10 Quit" || items[1].AltKey != '0' || items[1].Shortcut != "Alt+0" {
 		t.Fatalf("overflow numbering/shortcuts = %+v", items)
 	}
 	tr.MaxVisible = 1
@@ -374,14 +374,92 @@ func TestNumberedOverflowKeepsOriginalNumbersAndAltKeys(t *testing.T) {
 	}
 }
 
-func TestNumberedOverflowDoesNotInventMultiDigitAltKeys(t *testing.T) {
-	tr := newTestToolRow("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+func TestNumberedOverflowBindsTenthToAltZeroOnly(t *testing.T) {
+	tr := newTestToolRow("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven")
 	tr.Numbered = true
 	tr.Layout(core.Rect{W: 12, H: 1}, "")
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
-	last := items[len(items)-1]
-	if last.Label != "10 Ten" || last.Shortcut != "" {
-		t.Fatalf("tenth item must retain its number without inventing Alt+10: %+v", last)
+	tenth, last := items[len(items)-2], items[len(items)-1]
+	if tenth.Label != "10 Ten" || tenth.AltKey != '0' || tenth.Shortcut != "Alt+0" {
+		t.Fatalf("tenth item must bind Alt+0, as F10 follows F9: %+v", tenth)
+	}
+	if last.Label != "11 Eleven" || last.AltKey != 0 || last.Shortcut != "" {
+		t.Fatalf("eleventh item must retain its number without inventing Alt+11: %+v", last)
+	}
+}
+
+// TestUniformToolRowDividesTheRowIntoEqualSlots: ten slots share the whole
+// row, the leftover columns widening the last ones; a blank slot keeps its
+// number and button; a Label too wide for its slot uses Short.
+func TestUniformToolRowDividesTheRowIntoEqualSlots(t *testing.T) {
+	tr := newTestToolRow("Help", "Connect", "", "", "", "", "", "", "Details", "Quit")
+	tr.Numbered, tr.Uniform = true, true
+	tr.Cells[8].Label, tr.Cells[8].Short = "Object Explorer Details", "Details"
+	s := tuikittest.NewScreen(124, 1)
+	r := core.Rect{W: 124, H: 1}
+	if end := tr.Layout(r, ""); end != 124 || !tr.Uniformed() || len(tr.Hidden) != 0 || !tr.More.Rect.IsZero() {
+		t.Fatalf("uniform layout: end %d, uniformed %v, hidden %v", end, tr.Uniformed(), tr.Hidden)
+	}
+	x := 0
+	for i, c := range tr.Cells {
+		w := 12
+		if i >= 6 {
+			w = 13
+		}
+		if c.Rect != (core.Rect{X: x, W: w, H: 1}) {
+			t.Fatalf("slot %d = %+v, want X %d W %d", i, c.Rect, x, w)
+		}
+		x += w
+	}
+	tr.DrawStatus(s, r, nil)
+	row := s.Row(0)
+	for _, want := range []string{" 1Help ", " 2Connect ", " 3      ", " 9Details ", "10Quit "} {
+		if !strings.Contains(row, want) {
+			t.Fatalf("uniform row %q lacks %q", row, want)
+		}
+	}
+	if strings.Contains(row, "Object") {
+		t.Fatal("Label too wide for its slot was drawn instead of Short")
+	}
+	_, blank, _ := s.Get(tr.Cells[2].Rect.X+4, 0)
+	if blank != theme.StyleStatusBarButton() {
+		t.Fatal("blank slot lost its button")
+	}
+	if i := tr.CellAt(tr.Cells[2].Rect.X+4, 0); i != 2 {
+		t.Fatalf("blank slot hit = %d", i)
+	}
+	tr.RunCell(2) // no Action: nothing to run, nothing to panic on
+}
+
+// TestUniformToolRowFallsBackToMoreWithoutBlankSlots: a row whose labels do
+// not fit equal slots takes the ordinary layout, where blank slots are
+// neither placed nor listed behind More, and the cells keep their slot
+// numbers in the menu.
+func TestUniformToolRowFallsBackToMoreWithoutBlankSlots(t *testing.T) {
+	tr := newTestToolRow("Help", "Connect", "", "", "", "", "", "", "", "Quit")
+	tr.Numbered, tr.Uniform, tr.KeepFirst = true, true, true
+	for _, w := range []int{60, 20} {
+		r := core.Rect{W: w, H: 1}
+		tr.Layout(r, "")
+		if tr.Uniformed() {
+			t.Fatalf("width %d: Connect cannot fit a %d-column slot", w, w/10)
+		}
+		for i := 2; i < 9; i++ {
+			if !tr.Cells[i].Rect.IsZero() || slices.Contains(tr.Hidden, i) {
+				t.Fatalf("width %d: blank slot %d was placed or hidden", w, i)
+			}
+		}
+	}
+	if !slices.Equal(tr.Hidden, []int{1, 9}) || tr.More.Rect.IsZero() {
+		t.Fatalf("narrow fallback hid %v, More %+v", tr.Hidden, tr.More.Rect)
+	}
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if len(items) != 2 || items[1].Label != "10 Quit" || items[1].Shortcut != "Alt+0" {
+		t.Fatalf("fallback overflow = %+v", items)
+	}
+	tr.Layout(core.Rect{W: 200, H: 1}, "")
+	if !tr.Uniformed() || tr.Cells[9].Rect.X != 180 {
+		t.Fatal("widening did not restore the uniform slots")
 	}
 }
 

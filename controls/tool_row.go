@@ -22,7 +22,13 @@ const ToolRowGap = 1
 // per draw and per click (one that depends on a probe not yet run when the row was
 // built) leaves them unset.
 type ToolCell struct {
-	Label    string
+	// Label is the cell's text. An empty Label is an empty slot: a Uniform
+	// layout draws it as a blank button, any other layout neither places it
+	// nor lists it behind More.
+	Label string
+	// Short is the label a Uniform layout falls back to when Label does not
+	// fit a slot. Run's refusal and the More menu still name the cell by Label.
+	Short    string
 	Selected bool
 	Disabled bool
 	Action   func()
@@ -44,6 +50,17 @@ type ToolCell struct {
 	// "neither drawn nor hit-tested". Truncating instead would put half a label
 	// on the row and still accept clicks on it.
 	Rect core.Rect
+
+	// shown is the label Layout chose to draw (Label or Short).
+	shown string
+}
+
+// text is the label Draw paints: the one Layout chose, else Label.
+func (c ToolCell) text() string {
+	if c.shown != "" {
+		return c.shown
+	}
+	return c.Label
 }
 
 func (c ToolCell) width() int {
@@ -61,7 +78,8 @@ type ToolRow struct {
 	// Numbered reserves a position number on the bar before each cell.
 	// Numbers follow visible layout order, including More. The host can bind
 	// keyboard shortcuts through RunPosition. Overflow items keep their original
-	// cell numbers, with Alt+1..9 active while their menu box is open.
+	// cell numbers, with Alt+1..9 and Alt+0 (the tenth) active while their menu
+	// box is open.
 	Numbered bool
 	// MaxVisible caps visible positions, including More. Zero is unlimited.
 	MaxVisible int
@@ -70,6 +88,12 @@ type ToolRow struct {
 	KeepFirst bool
 	// OverflowAbove opens More above the row, for bottom-screen toolbars.
 	OverflowAbove bool
+	// Uniform divides the whole row into one equal-width slot per cell, as
+	// Midnight Commander's function-key bar does, whenever every cell's Label
+	// or Short fits its slot; empty-Label cells stay as blank slots and the
+	// prefix is not drawn. A row too narrow for that falls back to the
+	// ordinary layout, More included (see Uniformed).
+	Uniform bool
 
 	// More is the stand-in cell for the hidden ones: zero Rect when everything
 	// fitted or the row is too narrow even for it.
@@ -102,6 +126,48 @@ type ToolRow struct {
 	ReasonOnly bool
 
 	prefixHidden bool
+	uniformed    bool
+}
+
+// Uniformed reports whether the last Layout placed the row as Uniform slots.
+func (tr *ToolRow) Uniformed() bool { return tr.uniformed }
+
+// layoutUniform places every cell in its equal-width slot of r, or places
+// nothing and returns false when a cell's Label and Short both overflow it.
+// Leftover columns widen the last slots by one each.
+func (tr *ToolRow) layoutUniform(r core.Rect) bool {
+	n := len(tr.Cells)
+	if n == 0 || r.W < n {
+		return false
+	}
+	base := r.W / n
+	fits := func(label string, c ToolCell) bool {
+		c.Label = label
+		return label != "" && tr.cellWidth(c) <= base
+	}
+	shown := make([]string, n)
+	for i, c := range tr.Cells {
+		switch {
+		case c.Label == "" || fits(c.Label, c):
+			shown[i] = c.Label
+		case fits(c.Short, c):
+			shown[i] = c.Short
+		default:
+			return false
+		}
+	}
+	x, wide := r.X, n-r.W%n
+	for i := range tr.Cells {
+		w := base
+		if i >= wide {
+			w++
+		}
+		tr.Cells[i].Rect = core.Rect{X: x, Y: r.Y, W: w, H: 1}
+		tr.Cells[i].shown = shown[i]
+		x += w
+	}
+	tr.uniformed = true
+	return true
 }
 
 func (tr *ToolRow) numberWidth() int {
@@ -225,13 +291,17 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 // for More itself goes without (see PrefixShown).
 func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	tr.More, tr.Hidden = ToolCell{}, nil
-	tr.prefixHidden = false
+	tr.prefixHidden, tr.uniformed = false, false
 	for i := range tr.Cells {
-		tr.Cells[i].Rect = core.Rect{}
+		tr.Cells[i].Rect, tr.Cells[i].shown = core.Rect{}, ""
 	}
 	if r.H != 1 {
 		return r.X
 	}
+	if tr.Uniform && tr.layoutUniform(r) {
+		return r.Right()
+	}
+	blank := func(i int) bool { return tr.Cells[i].Label == "" }
 	x0 := r.X + 1
 	if prefix != "" {
 		x0 += core.DisplayWidth(prefix) + 1
@@ -241,28 +311,28 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	shown := make([]bool, len(tr.Cells))
 	order := make([]int, 0, len(tr.Cells))
 	for i := range shown {
-		shown[i] = true
+		shown[i] = !blank(i)
 	}
 	for _, kept := range []bool{false, true} {
 		for i := len(tr.Cells) - 1; i >= 0; i-- {
-			if tr.Cells[i].KeepVisible == kept {
+			if !blank(i) && tr.Cells[i].KeepVisible == kept {
 				order = append(order, i)
 			}
 		}
 	}
-	if tr.MaxVisible > 0 && len(shown) > tr.MaxVisible {
+	if tr.MaxVisible > 0 && len(order) > tr.MaxVisible {
 		limit := tr.MaxVisible
 		if !tr.NoOverflow {
 			limit--
 		}
-		for _, i := range order[:len(shown)-limit] {
+		for _, i := range order[:len(order)-limit] {
 			shown[i] = false
 		}
 	}
 	keptWidth, totalWidth, ordinary, hidden := 0, x0, false, false
 	for i, c := range tr.Cells {
 		if !shown[i] {
-			hidden = true
+			hidden = hidden || !blank(i)
 			continue
 		}
 		w := tr.cellWidth(c) + ToolRowGap
@@ -289,7 +359,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 		x, placed, hidden := x0, false, false
 		for i, c := range tr.Cells {
 			if !shown[i] {
-				hidden = true
+				hidden = hidden || !blank(i)
 				continue
 			}
 			x += tr.cellWidth(c) + ToolRowGap
@@ -307,7 +377,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	hideToFit(shown, order, need, r.W)
 
 	for i := range tr.Cells {
-		if !shown[i] {
+		if !shown[i] && !blank(i) {
 			tr.Hidden = append(tr.Hidden, i)
 		}
 	}
@@ -414,9 +484,10 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		if tr.Numbered {
 			number := strconv.Itoa(i + 1)
 			item.Label = number + " " + item.Label
-			if i < 9 {
-				item.AltKey = rune('1' + i)
-				item.Shortcut = "Alt+" + number
+			// Alt+0 is the tenth, as F10 follows F9 on a function-key bar.
+			if i < 10 {
+				item.AltKey = rune('0' + (i+1)%10)
+				item.Shortcut = "Alt+" + string(item.AltKey)
 			}
 		}
 		items = append(items, item)
@@ -519,7 +590,7 @@ func (tr *ToolRow) drawCell(s tcell.Screen, c ToolCell, style, barStyle tcell.St
 		c.Rect.X += n
 		c.Rect.W -= n
 		core.FillRect(s, c.Rect, ' ', style)
-		core.DrawText(s, c.Rect.X, c.Rect.Y, style, c.Label)
+		core.DrawText(s, c.Rect.X, c.Rect.Y, style, c.text())
 		return
 	}
 	drawToolCell(s, c, style)
@@ -542,7 +613,7 @@ func (tr *ToolRow) position(c ToolCell) int {
 // padding.
 func drawToolCell(s tcell.Screen, c ToolCell, style tcell.Style) {
 	core.FillRect(s, c.Rect, ' ', style)
-	core.DrawText(s, c.Rect.X+1, c.Rect.Y, style, c.Label)
+	core.DrawText(s, c.Rect.X+1, c.Rect.Y, style, c.text())
 }
 
 // runLabel is a cell's label as Run's refusal names it: without the trailing

@@ -689,8 +689,12 @@ colors; unset roles inherit their corresponding base status colors.
 or selected. `ToolRow.Numbered` adds clickable position numbers on the base
 background directly against their labels; `RunPosition` lets hosts bind keys to
 that visible order (including More), retaining the click gates.
-Numbered overflow items keep their original cell numbers; Alt+1..9 activates
-those items only while their menu box is open. `MenuItem.AltKey` opts a menu item
+Numbered overflow items keep their original cell numbers; Alt+1..9 and Alt+0
+(the tenth) activate those items only while their menu box is open.
+`Uniform` divides the row into one equal slot per cell, as Midnight Commander's
+function-key bar, whenever each cell's `Label` or `Short` fits; an empty-Label
+cell is a blank slot there and is neither placed nor overflowed otherwise. A row
+too narrow for that takes the ordinary packed layout with More (`Uniformed`). `MenuItem.AltKey` opts a menu item
 into an exact Alt-rune binding; `Shortcut` alone remains display-only.
 `KeepFirst` leaves the first cell before More; paired with `KeepVisible` on that
 cell, a host can retain a leading Help action while other cells overflow.
