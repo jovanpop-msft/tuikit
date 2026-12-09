@@ -1,6 +1,10 @@
 package controls
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/gdamore/tcell/v3"
+)
 
 // datagrid_sort.go is the mechanics of a host's column sort, shared by every
 // grid that sorts on a header click: a source shown through a permutation, the
@@ -13,8 +17,8 @@ import "slices"
 // row shown. The rows are not copied, so a host writing cells of Src in place
 // reaches the permuted view too.
 //
-// It passes NullSource, RowKindSource, CellEmphasisSource and CellPrefixSource
-// through when Src implements them, so reordered rows keep their decoration.
+// It passes NullSource, RowKindSource, CellEmphasisSource, CellForegroundSource
+// and CellPrefixSource through, so reordered rows keep their decoration.
 type PermutedSource struct {
 	Src  RowSource
 	Perm []int
@@ -46,6 +50,13 @@ func (s PermutedSource) CellEmphasis(row, col int) bool {
 		return source.CellEmphasis(s.Perm[row], col)
 	}
 	return false
+}
+
+func (s PermutedSource) CellForeground(row, col int) tcell.Color {
+	if source, ok := s.Src.(CellForegroundSource); ok {
+		return source.CellForeground(s.Perm[row], col)
+	}
+	return tcell.ColorDefault
 }
 
 func (s PermutedSource) CellPrefix(row, col int) string {

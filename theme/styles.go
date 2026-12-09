@@ -215,6 +215,13 @@ func StyleGridRow() tcell.Style {
 func StyleGridRowAlt() tcell.Style {
 	return On(active.GridRowAlt, gridText())
 }
+func StyleGridItem() tcell.Style {
+	fg := active.GridItemText
+	if fg == tcell.ColorDefault {
+		fg = gridText()
+	}
+	return StyleGridRow().Foreground(fg)
+}
 func gridText() tcell.Color {
 	if active.GridText == tcell.ColorDefault {
 		return active.Text

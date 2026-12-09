@@ -75,6 +75,12 @@ type CellEmphasisSource interface {
 	CellEmphasis(row, col int) bool
 }
 
+// CellForegroundSource optionally overrides ordinary unselected data-cell text.
+// tcell.ColorDefault keeps the row foreground; emphasis, NULL and selection take priority.
+type CellForegroundSource interface {
+	CellForeground(row, col int) tcell.Color
+}
+
 // colWidthSampleRows caps how many rows computeColWidths inspects, so sizing
 // columns never scans a million-row source.
 const colWidthSampleRows = 200
