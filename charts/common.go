@@ -281,8 +281,8 @@ type plotFrame struct {
 // widest label the scale will actually produce plus a trailing space.
 func axisGutter(sc Scale, levels int) int {
 	w := 0
-	for _, t := range sc.Ticks(levels) {
-		w = max(w, core.DisplayWidth(FormatValue(t)))
+	for _, label := range yAxisLabels(sc.Ticks(levels)) {
+		w = max(w, core.DisplayWidth(label))
 	}
 	return w + 1
 }
@@ -341,7 +341,9 @@ func (sp historySpec) layout(r core.Rect) (Scale, plotFrame) {
 	if sc.IsZero() {
 		sc = AutoScale(sp.autoMax())
 	}
-	return sc, layoutPlot(r, axisGutter(sc, levelsFor(sp.yLevels, r.H)), legendRowsFor(sp.legendRows, sp.series))
+	legendRows := legendRowsFor(sp.legendRows, sp.series)
+	plotH := layoutPlot(r, 0, legendRows).plot.H
+	return sc, layoutPlot(r, axisGutter(sc, levelsFor(sp.yLevels, plotH)), legendRows)
 }
 
 // drawFrame draws the chart and reports both rects a caller can need, from the
