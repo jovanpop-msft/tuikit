@@ -331,6 +331,14 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
   rows together; it publishes both before clamping horizontal scroll.
   Hosts with other row widths can use
   the same formatter without adopting TreeView's input policy.
+- **Tree padding stays outside logical content.** `SetContentLeftPadding`
+  defaults to zero; roots inherit it unless `SetRootContentLeftPadding`
+  overrides it. Per-depth text rects drive drawing, horizontal scrolling,
+  scrollbar gestures and menu anchors; row styling, selection and node drag
+  hit-tests still include the gap. Padding cannot toggle or activate a node,
+  even when scrolling brings its virtual column under a prefix or label.
+  Scroll limits use the largest row overflow, accounting for roots' own width.
+  `treeview_padding_test.go` covers both branch styles and every palette.
 - **Read colours at draw time**, from `theme.Active()` or a `theme.Style*()`
   call — never once at construction: `theme.SetPalette` switches live, and a
   captured style keeps the old theme. Build a style with a `theme.Style*()`
