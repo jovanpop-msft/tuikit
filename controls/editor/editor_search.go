@@ -812,14 +812,20 @@ func (e *Editor) matchSpansForLine(row int) []searchMatch {
 	return matches[start:end]
 }
 
+func (e *Editor) setScrollCol(col int) {
+	if col != e.scrollCol {
+		e.resizeScrollAdded = 0
+	}
+	e.scrollCol = col
+}
+
 // ensureColumnVisible scrolls horizontally so the cursor's display column is
-// inside the content area: the horizontal half of ensureCursorVisible (its only
-// caller), separate only to keep the vertical arithmetic readable.
+// inside the content area, also used to retain a visible caret during layout.
 func (e *Editor) ensureColumnVisible() {
 	if e.wrapMode {
 		return
 	}
-	contentW := e.rect.W - e.gutterWidth()
+	contentW := e.textWidth(e.doc.Len())
 	if contentW <= 0 {
 		return
 	}
@@ -830,17 +836,14 @@ func (e *Editor) ensureColumnVisible() {
 	// would sit on a character the user cannot see. Past the line's end the caret
 	// is one cell.
 	col := e.cursorDisplayCol()
-	cw := 1
-	if line := e.cursorLine(); e.cursorCol < len(line) {
-		_, cw = core.GraphemeAt(line, e.cursorCol)
-		cw = max(cw, 1)
-	}
-	if col+cw > e.scrollCol+contentW {
-		e.scrollCol = col + cw - contentW
+	cw := e.cursorClusterWidth(col)
+	offset := e.scrollCol
+	if col+cw > offset+contentW {
+		offset = col + cw - contentW
 	}
 	// A view narrower than the cluster shows its start, never scrolls past it.
-	if col < e.scrollCol {
-		e.scrollCol = col
+	if col < offset {
+		offset = col
 	}
-	e.scrollCol = max(0, e.scrollCol)
+	e.setScrollCol(max(0, offset))
 }

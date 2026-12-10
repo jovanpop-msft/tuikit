@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // gestureZone returns the zone owning the held press, nil when none is held.
@@ -44,6 +45,68 @@ func newTallWideGrid() *DataGrid {
 
 func mouse(g *DataGrid, x, y int, b tcell.ButtonMask) bool {
 	return g.HandleMouse(tcell.NewEventMouse(x, y, b, tcell.ModNone))
+}
+
+func TestDataGridZeroWidthScrollbarRetainsOffsetAndGesture(t *testing.T) {
+	for _, width := range []int{0, -1} {
+		g := newTallWideGrid()
+		mouse(g, 39, 8, tcell.Button1)
+		if !g.gestureIs(gridVBar) || g.scrollRow == 0 {
+			t.Fatal("control press did not acquire a visible scrollbar")
+		}
+		g.SetBounds(0, 0, width, 10)
+		before := g.scrollRow
+		if !mouse(g, 0, 2, tcell.Button1) || !g.gestureIs(gridVBar) || g.scrollRow != before {
+			t.Fatalf("width=%d: hidden track reset %d to %d or lost gesture", width, before, g.scrollRow)
+		}
+		g.SetBounds(0, 0, 40, 10)
+		mouse(g, -1, -1, tcell.ButtonNone)
+		if g.scrollRow != before || g.gestureZone() != nil {
+			t.Fatal("restoration and release lost viewport or kept stale gesture")
+		}
+	}
+}
+
+func TestDataGridSingleRowDoesNotOfferVerticalScrollbar(t *testing.T) {
+	g := newTallWideGrid()
+	g.SetBounds(0, 0, 40, 4)
+	g.SetSelectedRow(49)
+	s := tuikittest.NewScreen(45, 8)
+	g.Draw(s)
+	if got := s.RuneAt(39, 2); got == '█' {
+		t.Fatal("one-cell vertical track must not cover the last visible row")
+	}
+	_, _, _, _, visible, _, ok := g.hScrollbar()
+	if !ok || visible != 40 {
+		t.Fatal("horizontal geometry still reserves the hidden vertical scrollbar")
+	}
+	mouse(g, 39, 2, tcell.Button1)
+	if g.gestureIs(gridVBar) || g.scrollRow != 49 {
+		t.Fatalf("single-row press jumped from last row to %d", g.scrollRow)
+	}
+	mouse(g, 39, 2, tcell.ButtonNone)
+	mouse(g, 2, 2, tcell.WheelUp)
+	if g.scrollRow >= 49 {
+		t.Fatal("wheel must still reach other rows without an absolute scrollbar")
+	}
+}
+
+func TestDataGridHiddenVerticalScrollbarRetainsHeldGesture(t *testing.T) {
+	g := newTallWideGrid()
+	g.SetBounds(0, 0, 40, 5)
+	mouse(g, 39, 3, tcell.Button1)
+	if !g.gestureIs(gridVBar) || g.scrollRow == 0 {
+		t.Fatal("control press did not acquire a working two-row scrollbar")
+	}
+	g.SetBounds(0, 0, 40, 4)
+	before := g.scrollRow
+	if !mouse(g, 39, 2, tcell.Button1) || !g.gestureIs(gridVBar) || g.scrollRow != before {
+		t.Fatalf("hidden held bar reset offset from %d to %d or lost gesture", before, g.scrollRow)
+	}
+	mouse(g, -1, -1, tcell.ButtonNone)
+	if g.gestureZone() != nil {
+		t.Fatal("release outside did not end the hidden scrollbar gesture")
+	}
 }
 
 // BG2: a cell-selection drag owns its gesture. Drifting onto a header

@@ -368,7 +368,7 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 		g.dragHScrollbar(mx)
 		return gridHBar, doubleRow
 	}
-	if dataH := g.dataRows(); core.OnScrollbar(mx, my, g.rect.Right()-1, g.rect.Y+2, dataH, g.rows.Len()) {
+	if dataH := g.dataRows(); g.showsVScrollbar() && core.OnScrollbar(mx, my, g.rect.Right()-1, g.rect.Y+2, dataH, g.rows.Len()) {
 		g.dragVScrollbar(my)
 		return gridVBar, doubleRow
 	}
@@ -479,7 +479,8 @@ func (g *DataGrid) routeDrag(ev *tcell.EventMouse, z gridZone) {
 
 // dragVScrollbar points the view at the track position of screen row my.
 func (g *DataGrid) dragVScrollbar(my int) {
-	if dataH := g.dataRows(); dataH > 0 && g.rows.Len() > dataH {
+	if g.showsVScrollbar() {
+		dataH := g.dataRows()
 		g.scrollRow = core.ScrollOffsetForDrag(my-(g.rect.Y+2), dataH, g.rows.Len(), dataH)
 	}
 }

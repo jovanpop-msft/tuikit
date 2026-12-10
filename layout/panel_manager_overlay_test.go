@@ -12,6 +12,12 @@ func TestFramedEmptyContentKeepsChildOverlayVisible(t *testing.T) {
 	for _, bounds := range []core.Rect{
 		{X: 3, Y: 2, W: 40, H: 2},
 		{X: 3, Y: 2, W: 2, H: 12},
+		{X: 3, Y: 2, W: 1, H: 12},
+		{X: 3, Y: 2, W: 40, H: 1},
+		{X: 3, Y: 2, W: 0, H: 12},
+		{X: 3, Y: 2, W: 40, H: 0},
+		{X: 3, Y: 2, W: -1, H: 12},
+		{X: 3, Y: 2, W: 40, H: -1},
 	} {
 		pm := NewPanelManager()
 		pm.SetFramed(true)

@@ -55,6 +55,12 @@ type Editor struct {
 	active    bool
 	highlight Highlighter
 
+	// Track only caret-retention scroll added by layout. An intervening offset
+	// change invalidates it, so widening never undoes manual scrolling.
+	resizeScrollCol   int
+	resizeScrollAdded int
+	resizeScrollWidth int
+
 	// desiredCol is the "goal column" for vertical caret movement: Up/Down/PgUp/PgDn
 	// keep aiming for it after a shorter line clamped cursorCol, so moving back onto
 	// a longer line snaps to where the movement started. Any other cursor-moving
@@ -261,14 +267,14 @@ func (e *Editor) SetFrameEdges(right, bottom bool) {
 // (propsheet.EditorRow, as its form's scrollbar comes and goes) keeps the other.
 func (e *Editor) FrameEdges() (right, bottom bool) { return e.frameRight, e.frameBottom }
 
-// gutterWidth returns the width reserved for the line-number gutter: 0 when
-// hidden, else gutterW, widened to the last line number plus a column each side
+// gutterWidth returns the line-number gutter's width, capped by the editor:
+// 0 when hidden, else gutterW, widened to the last number plus a column each side
 // beyond three digits (a fixed gutterW drew line 10,000 over the border).
 func (e *Editor) gutterWidth() int {
 	if e.hideGutter {
 		return 0
 	}
-	return max(gutterW, len(strconv.Itoa(e.doc.Len()))+2)
+	return min(max(0, e.rect.W), max(gutterW, len(strconv.Itoa(e.doc.Len()))+2))
 }
 
 // wrapWidth is the width word-wrap mode segments lines at: the content area less
@@ -335,11 +341,23 @@ func (e *Editor) CurrentLineHighlight() bool { return e.lineHighlight }
 // selection. Wrapped, scrollRow counts visual rows, whose number changes with
 // the width: the top row keeps showing the text it showed (its logical line
 // and the segment holding its first column), so a widened editor neither
-// points past the end nor jumps to unrelated text.
+// points past the end nor jumps to unrelated text. A visible focused caret
+// stays in view if relayout shrinks its text width.
 func (e *Editor) SetBounds(x, y, w, h int) {
 	r := core.Rect{X: x, Y: y, W: w, H: h}
 	if r == e.rect {
 		return
+	}
+	if e.wrapMode || e.scrollCol != e.resizeScrollCol {
+		e.resizeScrollAdded = 0
+	}
+	oldWidth, caretCol, keepCaret := 0, 0, false
+	if !e.wrapMode {
+		oldWidth = e.textWidth(e.doc.Len())
+		if e.active && e.cursorRow >= e.scrollRow && e.cursorRow < e.scrollRow+e.contentH() {
+			caretCol = e.cursorDisplayCol()
+			keepCaret = caretCol >= e.scrollCol && caretCol < e.scrollCol+oldWidth
+		}
 	}
 	topRow, topCol := -1, 0
 	if e.wrapMode && e.rect.W > 0 {
@@ -352,6 +370,27 @@ func (e *Editor) SetBounds(x, y, w, h int) {
 		e.scrollRow = visualIndexForCursor(e.buildVisualLines(e.wrapWidth()), topRow, topCol)
 	}
 	e.scrollRow = core.Clamp(e.scrollRow, 0, max(0, e.scrollRows()-1))
+	newWidth := e.textWidth(e.doc.Len())
+	caretRowVisible := e.cursorRow >= e.scrollRow && e.cursorRow < e.scrollRow+e.contentH()
+	if !e.wrapMode && caretRowVisible && newWidth > e.resizeScrollWidth {
+		giveBack := min(e.resizeScrollAdded, newWidth-e.resizeScrollWidth, max(0, e.scrollCol))
+		if giveBack > 0 && keepCaret {
+			giveBack = min(giveBack, max(0, e.scrollCol+newWidth-caretCol-e.cursorClusterWidth(caretCol)))
+		}
+		e.scrollCol -= giveBack
+		e.resizeScrollAdded -= giveBack
+		e.resizeScrollWidth += giveBack
+	}
+	if keepCaret && newWidth < oldWidth && caretRowVisible {
+		before := e.scrollCol
+		budget := e.resizeScrollAdded
+		e.ensureColumnVisible()
+		if added := e.scrollCol - before; added > 0 {
+			e.resizeScrollAdded = budget + added
+			e.resizeScrollWidth = newWidth
+		}
+	}
+	e.resizeScrollCol = e.scrollCol
 }
 
 // Bounds returns the editor's screen rect, so a caller outside the package can
@@ -512,6 +551,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 // resetForNewText drops everything that referred to the previous document.
 func (e *Editor) resetForNewText() {
 	e.cursorRow, e.cursorCol, e.scrollRow, e.scrollCol = 0, 0, 0, 0
+	e.resizeScrollCol, e.resizeScrollAdded, e.resizeScrollWidth = 0, 0, 0
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()
 	e.undoStack, e.redoStack, e.undoBytes, e.stepOpen = nil, nil, 0, false
@@ -552,6 +592,16 @@ func (e *Editor) cursorLine() []rune {
 // scrolling, the caret's x and desiredCol work in.
 func (e *Editor) cursorDisplayCol() int {
 	return core.ColumnOfRune(e.cursorLine(), e.cursorCol)
+}
+
+func (e *Editor) cursorClusterWidth(col int) int {
+	line := e.cursorLine()
+	if e.cursorCol >= len(line) {
+		return 1
+	}
+	start := core.RuneIndexAtColumn(line, col)
+	_, width := core.GraphemeAt(line, start)
+	return max(1, width)
 }
 
 // contentH is how many rows of text the editor shows: its height less the bottom

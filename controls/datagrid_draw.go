@@ -18,7 +18,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 		g.computeColWidths()
 	}
 	core.FillRect(s, g.rect, ' ', theme.StylePanel())
-	if g.rect.H < 3 {
+	if g.rect.W <= 0 || g.rect.H < 3 {
 		return
 	}
 	gw := g.gutterWidth()
@@ -216,6 +216,9 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 	col := g.rect.X + xOffset
 	for i := g.scrollCol; i < len(g.colWidths); i++ {
 		cw := g.colWidths[i]
+		if cw <= 0 {
+			continue
+		}
 		if col >= g.rect.Right() {
 			break
 		}

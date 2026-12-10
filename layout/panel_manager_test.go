@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -38,6 +39,9 @@ func TestComboScrollbarGestureStaysOwnedAfterClose(t *testing.T) {
 			}},
 			{"escape", func(pm *PanelManager) {
 				pm.HandleKey(tuikittest.Key(tcell.KeyEscape, tcell.ModNone))
+			}},
+			{"blur", func(pm *PanelManager) {
+				pm.Focus(false)
 			}},
 		} {
 			t.Run(fmt.Sprintf("%t/%s", framed, close.name), func(t *testing.T) {
@@ -77,6 +81,98 @@ func TestComboScrollbarGestureStaysOwnedAfterClose(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPanelManagerBlurClosesOwnComboWithoutChangingActiveTab(t *testing.T) {
+	for _, framed := range []bool{false, true} {
+		pm, _ := openCombo(t, 30, 80, 12)
+		pm.SetFramed(framed)
+		pm.Focus(true)
+		active := pm.ActivePanel()
+		if !pm.comboOpen {
+			t.Fatal("focusing dismissed the open combo")
+		}
+		pm.Focus(false)
+		if pm.Focused() || pm.comboOpen || pm.OverlayActive() {
+			t.Fatal("blur left the manager's combo owning input")
+		}
+		if pm.ActivePanel() != active {
+			t.Fatal("blur changed the selected tab")
+		}
+	}
+}
+
+func TestPanelManagerFramedNarrowComboKeepsReadableEntries(t *testing.T) {
+	for _, size := range []struct{ w, h int }{{6, 5}, {6, 6}, {7, 5}, {7, 6}} {
+		t.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(t *testing.T) {
+			pm := NewPanelManager()
+			pm.SetFramed(true)
+			titles := []string{"Alpha", "Beta", "Gamma", "Delta"}
+			for _, title := range titles {
+				pm.AddPanel(&fakePanel{title: title})
+			}
+			pm.SetBounds(3, 2, size.w, size.h)
+			arrow := pm.arrowRect()
+			pm.HandleMouse(tuikittest.Press(arrow.X, arrow.Y))
+			pm.HandleMouse(tuikittest.Release(arrow.X, arrow.Y))
+			if !pm.comboOpen {
+				t.Fatal("drawn arrow did not open its combo")
+			}
+			s := tuikittest.NewScreen(20, 12)
+			pm.Draw(s)
+			x, w, h := pm.comboGeom()
+			if len(titles) > h {
+				w--
+			}
+			for row := range h {
+				if got := s.Text(x, pm.contentY()+row, w); !strings.Contains(got, titles[row][:1]) {
+					t.Fatalf("entry %q is unreadable: %q", titles[row], got)
+				}
+			}
+			pm.HandleMouse(tuikittest.Press(x, pm.contentY()+1))
+			if pm.ActiveIndex() != 1 || pm.comboOpen {
+				t.Fatal("click did not select the visibly labelled second entry")
+			}
+		})
+	}
+}
+
+func TestPanelManagerFramedBoundsPreserveManualComboViewport(t *testing.T) {
+	pm, _ := openCombo(t, 30, 80, 12)
+	pm.SetFramed(true)
+	pm.HandleMouse(tuikittest.Release(78, 0))
+	x, _, _ := pm.comboGeom()
+	scroll := func() {
+		for range 8 {
+			pm.HandleMouse(tuikittest.Mouse(x, pm.contentY()+1, tcell.WheelDown))
+		}
+		if pm.comboScroll == 0 || pm.ActiveIndex() != 0 {
+			t.Fatal("fixture did not scroll away from the unchanged active tab")
+		}
+	}
+	scroll()
+	offset := pm.comboScroll
+	for _, bounds := range []core.Rect{
+		{W: 80, H: 12},
+		{X: 2, Y: 3, W: 80, H: 12},
+		{X: 2, Y: 3, W: 81, H: 12},
+		{X: 2, Y: 3, W: 79, H: 12},
+	} {
+		pm.SetBounds(bounds.X, bounds.Y, bounds.W, bounds.H)
+		if !pm.comboOpen || pm.comboScroll != offset {
+			t.Fatalf("same-capacity bounds %v discarded manual scroll %d: %d", bounds, offset, pm.comboScroll)
+		}
+	}
+	pm.SetBounds(2, 3, 79, 10)
+	if pm.comboScroll != 0 {
+		t.Fatal("changed row capacity did not reconcile the active tab")
+	}
+	x, _, _ = pm.comboGeom()
+	scroll()
+	pm.SetFramed(false)
+	if pm.comboScroll != 0 {
+		t.Fatal("framing toggle changed row capacity without reconciling the active tab")
 	}
 }
 
@@ -181,6 +277,182 @@ func TestPanelManagerFramedTabsAndComboUseDrawnInnerGeometry(t *testing.T) {
 	pm.SetFramed(true)
 	if pm.comboOpen {
 		t.Fatal("enabling the frame retained a now-invisible combo")
+	}
+}
+
+func TestPanelManagerDismissedOverlayStillLetsFrameOwnPress(t *testing.T) {
+	for _, point := range [][2]int{{52, 5}, {3, 5}, {10, 13}, {3, 2}, {49, 2}} {
+		t.Run(fmt.Sprint(point), func(t *testing.T) {
+			pm := NewPanelManager()
+			pm.SetFramed(true)
+			p := &framePanel{fakePanel: fakePanel{title: "A"}, popup: true}
+			pm.AddPanel(p)
+			pm.SetBounds(3, 2, 50, 12)
+			if !pm.HandleMouse(tuikittest.Press(point[0], point[1])) {
+				t.Fatal("declined popup press on frame was not claimed by chrome")
+			}
+			if p.popup || !slices.Equal(p.mouse, []tcell.ButtonMask{tcell.Button1}) {
+				t.Fatal("dismiss press did not reach the overlay exactly once")
+			}
+			if point == [2]int{49, 2} && !pm.comboOpen {
+				t.Fatal("dismissed overlay did not let the arrow act on its fresh press")
+			}
+			p.mouse = nil
+			pm.HandleMouse(tuikittest.Press(10, 5))
+			pm.HandleMouse(tuikittest.Press(0, 0))
+			if len(p.mouse) != 0 {
+				t.Fatal("frame-owned held motion leaked to the child after popup dismissal")
+			}
+			pm.HandleKey(tuikittest.Key(tcell.KeyEscape, tcell.ModNone))
+			pm.HandleMouse(tuikittest.Release(0, 0))
+			pm.HandleMouse(tuikittest.Press(10, 5))
+			if !slices.Equal(p.mouse, []tcell.ButtonMask{tcell.ButtonNone, tcell.Button1}) {
+				t.Fatal("release or subsequent fresh child press did not recover")
+			}
+		})
+	}
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	p := &framePanel{fakePanel: fakePanel{title: "A"}, popup: true}
+	pm.AddPanel(p)
+	pm.SetBounds(3, 2, 50, 12)
+	if pm.HandleMouse(tuikittest.Press(0, 0)) || pm.press.Held() || p.popup {
+		t.Fatal("outside dismissal did not fall through to a sibling")
+	}
+}
+
+func TestPanelManagerChromeOwnsPressAfterFramingDisabledAndPanelReplaced(t *testing.T) {
+	for _, switchFirst := range []bool{false, true} {
+		pm := NewPanelManager()
+		pm.SetFramed(true)
+		a := &fakePanel{title: "A"}
+		b := &framePanel{fakePanel: fakePanel{title: "B"}}
+		pm.AddPanel(a)
+		pm.AddPanel(b)
+		pm.SetBounds(3, 2, 50, 12)
+		pm.HandleMouse(tuikittest.Press(52, 5))
+		if switchFirst {
+			pm.SetActiveIndex(1)
+		}
+		pm.SetFramed(false)
+		if !switchFirst {
+			pm.SetActiveIndex(1)
+		}
+		b.popup = true
+		pm.HandleMouse(tuikittest.Press(10, 5))
+		if len(b.mouse) != 0 || !b.popup {
+			t.Fatal("old chrome press reached a replacement popup after unframing")
+		}
+		pm.HandleMouse(tuikittest.Release(10, 5))
+		pm.HandleMouse(tuikittest.Press(10, 5))
+		if b.popup || !slices.Equal(b.mouse, []tcell.ButtonMask{tcell.ButtonNone, tcell.Button1}) {
+			t.Fatal("replacement popup did not recover after the real release")
+		}
+	}
+}
+
+func TestPanelManagerFramedSingleRowComboHasNoAbsoluteScrollbar(t *testing.T) {
+	pm, s := openCombo(t, 30, 80, 3)
+	pm.SetFramed(true)
+	pm.HandleMouse(tuikittest.Release(78, 0))
+	x, w, h := pm.comboGeom()
+	if h != 1 {
+		t.Fatal("fixture did not produce a one-row list")
+	}
+	for range 3 {
+		pm.HandleMouse(tuikittest.Mouse(x, pm.contentY(), tcell.WheelDown))
+	}
+	pm.Draw(s)
+	if s.RuneAt(x+w-1, pm.contentY()) != ' ' {
+		t.Fatal("one-row combo drew an unusable absolute scrollbar")
+	}
+	pm.HandleMouse(tuikittest.Press(x+w-1, pm.contentY()))
+	if pm.ActiveIndex() != 3 || pm.comboOpen {
+		t.Fatal("click did not select the visible scrolled row")
+	}
+}
+
+func TestPanelManagerScrollbarShrunkToOneRowKeepsOwnershipWithoutJumping(t *testing.T) {
+	pm, _ := openCombo(t, 30, 80, 12)
+	pm.SetFramed(true)
+	pm.HandleMouse(tuikittest.Release(78, 0))
+	x, w, _ := pm.comboGeom()
+	pm.HandleMouse(tuikittest.Press(x+w-1, pm.contentY()+3))
+	if !pm.comboSbDragging {
+		t.Fatal("fixture did not start a scrollbar drag")
+	}
+	pm.SetBounds(0, 0, 80, 3)
+	for range 3 {
+		pm.HandleMouse(tuikittest.Mouse(x, pm.contentY(), tcell.WheelDown))
+	}
+	offset := pm.comboScroll
+	pm.HandleMouse(tuikittest.Press(x+w-1, pm.contentY()))
+	if !pm.comboOpen || pm.comboScroll != offset || pm.ActiveIndex() != 0 {
+		t.Fatal("hidden one-row scrollbar lost ownership or reset the viewport")
+	}
+	pm.HandleMouse(tuikittest.Release(x+w-1, pm.contentY()))
+	pm.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone))
+	if pm.ActiveIndex() != 1 || pm.comboScroll != 1 {
+		t.Fatal("one-row combo keyboard navigation did not recover after release")
+	}
+}
+
+func TestPanelManagerFramedWideningPreservesWideTitlePrefixes(t *testing.T) {
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	titles := []string{"東京市街", "大阪市街", "北京市街", "上海市街", "京都市街"}
+	for _, title := range titles {
+		pm.AddPanel(&fakePanel{title: title})
+	}
+	pm.SetBounds(3, 2, 7, 5)
+	pm.setComboOpen(true)
+	visibleRunes := make([]int, 3)
+	for width := 7; width <= 16; width++ {
+		pm.SetBounds(3, 2, width, 5)
+		s := tuikittest.NewScreen(30, 12)
+		pm.Draw(s)
+		x, w, h := pm.comboGeom()
+		for row := range h {
+			got := s.Text(x, pm.contentY()+row, w-1)
+			if !strings.ContainsRune(got, []rune(titles[row])[0]) {
+				t.Fatalf("width %d erased the prefix of %q: %q", width, titles[row], got)
+			}
+			count := 0
+			for _, r := range got {
+				if strings.ContainsRune(titles[row], r) {
+					count++
+				}
+			}
+			if count < visibleRunes[row] {
+				t.Fatalf("width %d reduced the readable prefix: %q", width, got)
+			}
+			visibleRunes[row] = count
+		}
+	}
+}
+
+func TestPanelManagerFramingPreservesSplitterOuterBounds(t *testing.T) {
+	for _, dir := range []SplitterDir{SplitterVertical, SplitterHorizontal} {
+		sp := NewSplitter(dir, 0.5)
+		if dir == SplitterVertical {
+			sp.SetBounds(3, 2, 0, 12)
+		} else {
+			sp.SetBounds(3, 2, 40, 0)
+		}
+		want := sp.SecondRect()
+		pm := NewPanelManager()
+		p := &framePanel{fakePanel: fakePanel{title: "A"}}
+		pm.AddPanel(p)
+		pm.SetBounds(want.X, want.Y, want.W, want.H)
+		for _, framed := range []bool{true, false, true} {
+			pm.SetFramed(framed)
+			if got := pm.Bounds(); got != want {
+				t.Fatalf("framing changed splitter geometry: got %v, want %v", got, want)
+			}
+			if framed && (p.rect.W < 0 || p.rect.H < 0) {
+				t.Fatal("framed content dimensions were not clamped independently")
+			}
+		}
 	}
 }
 

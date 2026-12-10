@@ -5,9 +5,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDataGridNarrowErrorStaysInsideBounds(t *testing.T) {
+	g := newTestDataGrid()
+	g.SetError(errors.New("failed load"))
+	for _, width := range []int{0, 1, 2, 3, 4, 8} {
+		g.SetBounds(10, 2, width, 5)
+		s := tuikittest.NewScreen(25, 10)
+		s.Fill('~', tcell.StyleDefault)
+		g.Draw(s)
+		for y := range 10 {
+			for x := range 25 {
+				if !g.rect.Contains(x, y) && s.RuneAt(x, y) != '~' {
+					t.Fatalf("width=%d: error grid painted outside bounds at (%d,%d)", width, x, y)
+				}
+			}
+		}
+	}
+}
 
 // The three entry points that replace a grid's contents outright — SetData
 // (via SetSource), SetSource itself and SetError — must all leave the same

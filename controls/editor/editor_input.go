@@ -593,7 +593,7 @@ func (e *Editor) dragText(mx, my int) {
 	if e.wrapMode {
 		row, col = e.wrappedPosAt(e.buildVisualLines(e.wrapWidth()), mx, cy, contentX)
 	} else {
-		w := e.rect.W - e.gutterWidth()
+		w := e.textWidth(e.doc.Len())
 		dx := core.Clamp(mx-contentX, -1, max(0, w))
 		outside = outside || dx < 0 || dx >= w
 		row = core.Clamp(e.scrollRow+(cy-e.rect.Y), 0, e.doc.Len()-1)
@@ -659,10 +659,13 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 	// core.DrawScrollbar (visual rows in wrap mode, logical lines otherwise).
 	// wrappedPosAt reuses vls below rather than recomputing the same O(document)
 	// slice.
-	if x, y, w, total, _, ok := e.hScrollbar(); ok && core.OnScrollbarH(mx, my, x, y, w, total) {
-		e.dragHScrollbar(mx)
-		e.gesture.Arm(ev, editorHBar)
-		return true
+	if x, y, w, total, _, ok := e.hScrollbar(); ok {
+		corner := mx == x+w && my == y && e.vScrollbarVisible(e.doc.Len())
+		if core.OnScrollbarH(mx, my, x, y, w, total) || corner {
+			e.dragHScrollbar(mx)
+			e.gesture.Arm(ev, editorHBar)
+			return true
+		}
 	}
 	var vls []visualLine
 	total := e.doc.Len()
@@ -670,7 +673,7 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 		vls = e.buildVisualLines(e.wrapWidth())
 		total = len(vls)
 	}
-	if core.OnScrollbar(mx, my, e.rect.Right()-1, e.rect.Y, e.contentH(), total) {
+	if e.vScrollbarVisible(total) && core.OnScrollbar(mx, my, e.rect.Right()-1, e.rect.Y, e.contentH(), total) {
 		e.dragVScrollbar(my)
 		e.gesture.Arm(ev, editorVBar)
 		return true
@@ -706,7 +709,8 @@ func (e *Editor) routeDrag(ev *tcell.EventMouse, z editorZone) {
 // track counts what scrollRow counts: visual rows wrapped, logical lines
 // otherwise.
 func (e *Editor) dragVScrollbar(my int) {
-	if h, total := e.contentH(), e.scrollRows(); h > 0 && total > h {
+	if total := e.scrollRows(); e.vScrollbarVisible(total) {
+		h := e.contentH()
 		e.scrollRow = core.ScrollOffsetForDrag(my-e.rect.Y, h, total, h)
 	}
 }
@@ -716,7 +720,7 @@ func (e *Editor) dragVScrollbar(my int) {
 // visible count, both in rune columns.
 func (e *Editor) dragHScrollbar(mx int) {
 	if x, _, w, total, _, ok := e.hScrollbar(); ok {
-		e.scrollCol = core.ScrollOffsetForDrag(mx-x, w, total, w)
+		e.setScrollCol(core.ScrollOffsetForDrag(mx-x, w, total, w))
 	}
 }
 
@@ -824,5 +828,5 @@ func (e *Editor) colForDesired() int {
 // scrollColBy shifts scrollCol by delta (negative scrolls left), clamped so it
 // can't pass the last character of the longest line.
 func (e *Editor) scrollColBy(delta int) {
-	e.scrollCol = core.Clamp(e.scrollCol+delta, 0, max(0, e.doc.maxDisplayWidth()-1))
+	e.setScrollCol(core.Clamp(e.scrollCol+delta, 0, max(0, e.doc.maxDisplayWidth()-1)))
 }
