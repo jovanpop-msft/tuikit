@@ -1,6 +1,7 @@
 package controls
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -592,5 +593,38 @@ func TestDataGridFrameEdgesDropOnlyTheBarsOnTheFrame(t *testing.T) {
 	g.Draw(s)
 	if got, _, _ := s.Get(29, 0); got != "|" {
 		t.Errorf("unframed right lost its closing bar: %q", got)
+	}
+}
+
+// SetFrameBottom shades the horizontal scrollbar's track, drawn on the status
+// row: a ─ there sat directly above the frame's bottom (or a splitter bar)
+// and read as a second line.
+func TestDataGridFrameBottomShadesTheHorizontalTrack(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Default)
+	cols := make([]string, 12)
+	row := make([]string, 12)
+	for i := range cols {
+		cols[i], row[i] = fmt.Sprintf("Column%02d", i), "value"
+	}
+	g := NewDataGrid()
+	g.SetBounds(0, 0, 40, 6)
+	g.SetData(cols, [][]string{row})
+	x, y, w, _, _, _, ok := g.hScrollbar()
+	if !ok {
+		t.Fatal("no horizontal scrollbar: test geometry drifted")
+	}
+	for _, tc := range []struct {
+		bottom bool
+		want   string
+	}{{false, "─"}, {true, "░"}} {
+		g.SetFrameBottom(tc.bottom)
+		s := tuikittest.NewScreen(40, 6)
+		g.Draw(s)
+		// Scrolled to the left, so the track's right end is clear of the thumb.
+		if got, _, _ := s.Get(x+w-1, y); got != tc.want {
+			t.Errorf("bottom=%v: horizontal track = %q, want %q", tc.bottom, got, tc.want)
+		}
 	}
 }

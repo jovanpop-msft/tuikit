@@ -212,6 +212,7 @@ type DataGrid struct {
 	showLeadingSeparator  bool
 	hideTrailingSeparator bool
 	frameLeft, frameRight bool // see SetFrameEdges
+	frameBottom           bool // see SetFrameBottom
 
 	// maxCellWidth overrides defaultMaxCellWidth for computeColWidths's upper
 	// clamp; 0 means "use the default".
@@ -843,6 +844,14 @@ func (g *DataGrid) SetTrailingSeparator(v bool) {
 func (g *DataGrid) SetFrameEdges(left, right bool) {
 	g.frameLeft, g.frameRight = left, right
 }
+
+// SetFrameBottom tells the grid its last row (the status row, which the
+// horizontal scrollbar shares) sits directly above a border line: a frame's
+// bottom or a splitter bar. The horizontal scrollbar's track is then shaded
+// (░) rather than a ─ above the border's, which would read as a second line.
+// False (the default) draws a ─ track. The SetFrameEdges counterpart for the
+// bottom side, where only the scrollbar meets the border.
+func (g *DataGrid) SetFrameBottom(v bool) { g.frameBottom = v }
 
 // leadingBar reports whether a bar is drawn before the first visible column.
 func (g *DataGrid) leadingBar() bool {

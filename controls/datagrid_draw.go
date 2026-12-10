@@ -102,7 +102,11 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 			// the bar doesn't sit in a stripe of its own.
 			hStyle = statusStyle.Foreground(p.Border)
 		}
-		core.DrawScrollbarH(s, x, y, w, total, visible, offset, hStyle, sbThumb)
+		track := '─'
+		if g.frameBottom {
+			track = '░' // a ─ above the border below would double it
+		}
+		core.DrawScrollbarHTrack(s, x, y, w, total, visible, offset, track, hStyle, sbThumb)
 	}
 }
 

@@ -412,8 +412,15 @@ func ScrollOffsetForDrag(y, h, total, visible int) int {
 // counterpart of DrawScrollbar for content (like PlanView's operator graph
 // canvas) that scrolls sideways.
 func DrawScrollbarH(s tcell.Screen, x, y, w, total, visible, offset int, style, thumbStyle tcell.Style) {
+	DrawScrollbarHTrack(s, x, y, w, total, visible, offset, '─', style, thumbStyle)
+}
+
+// DrawScrollbarHTrack is DrawScrollbarH with the track drawn in track rather
+// than ─: a scrollbar on a row beside a border, where a ─ track would read as
+// a second line (see DrawScrollbarTrack).
+func DrawScrollbarHTrack(s tcell.Screen, x, y, w, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
 	for i := range w {
-		PutRune(s, x+i, y, '─', style)
+		PutRune(s, x+i, y, track, style)
 	}
 	if total <= visible || total == 0 {
 		return

@@ -106,6 +106,39 @@ func TestViewportBarsPlacementAndDraw(t *testing.T) {
 	}
 }
 
+// A bar beside a border drew its │ or ─ track next to the border's own line;
+// FrameRight/FrameBottom shade each side's track and leave the other alone.
+func TestViewportFrameEdgesShadeTracks(t *testing.T) {
+	track, thumb := tcell.StyleDefault.Bold(true), tcell.StyleDefault.Reverse(true)
+	for _, tc := range []struct {
+		right, bottom bool
+		v, h          rune
+	}{
+		{false, false, '│', '─'},
+		{true, false, '░', '─'},
+		{false, true, '│', '░'},
+		{true, true, '░', '░'},
+	} {
+		for _, inside := range []bool{false, true} {
+			v := newTestViewport(inside)
+			v.FrameRight, v.FrameBottom = tc.right, tc.bottom
+			b := NewBuffer(20, 10)
+			v.DrawScrollbars(b, track, thumb)
+			// At the top-left offset each bar's far end is track.
+			vb, hb := v.VBar(), v.HBar()
+			if got := b.RuneAt(vb.X, vb.Bottom()-1); got != tc.v {
+				t.Errorf("inside=%v right=%v: vertical track = %q, want %q", inside, tc.right, got, tc.v)
+			}
+			if got := b.RuneAt(hb.Right()-1, hb.Y); got != tc.h {
+				t.Errorf("inside=%v bottom=%v: horizontal track = %q, want %q", inside, tc.bottom, got, tc.h)
+			}
+			if got := b.RuneAt(vb.X, vb.Y); got != '█' {
+				t.Errorf("inside=%v: vertical thumb = %q, want █", inside, got)
+			}
+		}
+	}
+}
+
 func viewportPress(x, y int) *tcell.EventMouse { return tcell.NewEventMouse(x, y, tcell.Button1, 0) }
 
 func TestViewportScrollbarDrag(t *testing.T) {
