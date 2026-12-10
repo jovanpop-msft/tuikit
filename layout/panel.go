@@ -48,7 +48,7 @@ type Disposable interface {
 // OverlayPanel is an optional interface a Panel implements when it can show
 // something floating outside a child's rect (a grid's cell menu or value
 // popup, a completion list) — core.Overlay's OverlayActive, without
-// DrawOverlay, since a panel draws its own overlays in Draw. While it reports
+// DrawOverlay, since legacy panels draw their own overlays in Draw. While it reports
 // true, PanelManager.OverlayActive does too and PanelManager.HandleMouse hands
 // the panel every mouse event wherever it lands, so a press outside the panel
 // still reaches the overlay and dismisses it (core.MouseHandler). The panel's
@@ -56,4 +56,15 @@ type Disposable interface {
 // routing of its own.
 type OverlayPanel interface {
 	OverlayActive() bool
+}
+
+// LayeredPanel separates content from overlays so hosts can finish joining
+// frames first. Draw must still render both phases for standalone callers.
+// A host using PanelManager's phases calls DrawOverlay exactly once after
+// joining its frames: an overlay may dim its backdrop on each draw.
+// DrawOverlay must tolerate empty content bounds after resize.
+// Implement OverlayPanel separately for overlays that take input.
+type LayeredPanel interface {
+	DrawContent(s tcell.Screen)
+	DrawOverlay(s tcell.Screen)
 }

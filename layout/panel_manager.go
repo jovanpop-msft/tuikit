@@ -491,6 +491,14 @@ func (pm *PanelManager) tabStrip() (int, [][]core.TabSegment) {
 
 // Draw renders the tab bar and the active panel.
 func (pm *PanelManager) Draw(s tcell.Screen) {
+	pm.DrawContent(s)
+	pm.DrawOverlay(s)
+}
+
+// DrawContent renders the frame, tabs and active panel content. A LayeredPanel's
+// overlays are deferred to DrawOverlay; other panels retain their legacy Draw.
+// Call DrawOverlay once after any further frame composition.
+func (pm *PanelManager) DrawContent(s tcell.Screen) {
 	barStyle := theme.StyleMenuBar()
 	if pm.framed {
 		if pm.rect.W <= 0 || pm.rect.H <= 0 {
@@ -552,7 +560,17 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 	}
 
 	pm.drawActivePanel(s)
+}
 
+// DrawOverlay draws a LayeredPanel's overlays, then the tab drop-down above
+// them. Legacy panels already drew their overlays in DrawContent.
+func (pm *PanelManager) DrawOverlay(s tcell.Screen) {
+	if panel, ok := pm.ActivePanel().(LayeredPanel); ok {
+		panel.DrawOverlay(s)
+	}
+	if pm.framed && (pm.rect.W <= 1 || pm.rect.H <= 1) {
+		return
+	}
 	// Drop-down list — drawn after the active panel, whose content occupies the
 	// same rows.
 	if pm.comboOpen && len(pm.panels) > 0 {
@@ -593,7 +611,11 @@ func (pm *PanelManager) drawActivePanel(s tcell.Screen) {
 	if panel := pm.ActivePanel(); panel != nil {
 		// A live popup still draws outside an empty content rect after resize.
 		if r := pm.contentRect(); !pm.framed || r.W > 0 && r.H > 0 || panelOverlayActive(panel) {
-			panel.Draw(s)
+			if layered, ok := panel.(LayeredPanel); ok {
+				layered.DrawContent(s)
+			} else {
+				panel.Draw(s)
+			}
 		}
 		// A separator the panel draws across its whole width meets the frame
 		// as a tee rather than stopping short of a plain edge.
@@ -681,6 +703,19 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 
+	mx, my := ev.Position()
+	// Previewing a tab can restore a retained popup beneath the open combo.
+	// The combo is painted above it, so it takes input first as well.
+	if pm.comboOpen {
+		if mx >= pm.rect.X && mx < pm.rect.Right() {
+			if pm.mouseTabRow(ev, mx, my) || pm.mouseCombo(ev, mx, my) {
+				return true
+			}
+		} else if ev.Buttons() == tcell.Button1 {
+			pm.setComboOpen(false)
+		}
+	}
+
 	// The active panel's overlay gets first refusal wherever the event lands:
 	// a press outside it dismisses it and falls through (core.MouseHandler),
 	// which a host routing by position would otherwise never deliver.
@@ -696,7 +731,6 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 		// A dismissed popup must not strand a fresh press aimed at the frame.
 	}
 
-	mx, my := ev.Position()
 	if mx < pm.rect.X || mx >= pm.rect.X+pm.rect.W {
 		// A press outside closes the drop-down and falls through, as one
 		// outside its list does in mouseCombo.

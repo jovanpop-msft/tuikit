@@ -258,6 +258,17 @@ A widget whose open state floats outside its rect — `DropDown`'s list,
   opens invisibly and swallows keys until Escape. A host that cannot draw the
   overlay from the method that draws the grid exposes its own `DrawOverlay`
   for *its* host to call last (`propsheet.GridRow` does).
+  A panel opts into `layout.LayeredPanel` (`DrawContent`/`DrawOverlay`) so
+  `PanelManager` joins its frame before drawing the panel's overlays, then
+  draws its tab combo above them. `Panel.Draw` still calls both phases for
+  standalone callers; panels without this optional interface keep their
+  legacy `Draw` path. A host joining further workspace frames calls
+  `PanelManager.DrawContent`, joins those frames, then calls
+  `PanelManager.DrawOverlay` exactly once, before higher application menus.
+  Repainting an overlay is not a substitute: a `ValueViewer` dims its
+  backdrop on each draw. Overlay drawing must tolerate empty content bounds
+  after resize, because a screen-centred popup can still be visible there.
+  Frame glyphs or styles cannot identify ownership after an overlay draws.
 - offers every event to an `OverlayActive()` widget first in its own
   `HandleKey`/`HandleMouse` — the wheel included — before positional routing
   (`core.OpenOverlay(children...)` finds it among several). For the mouse,
