@@ -257,6 +257,10 @@ func (e *Editor) SetFrameEdges(right, bottom bool) {
 	e.frameRight, e.frameBottom = right, bottom
 }
 
+// FrameEdges reports what SetFrameEdges last set, so a host adjusting one side
+// (propsheet.EditorRow, as its form's scrollbar comes and goes) keeps the other.
+func (e *Editor) FrameEdges() (right, bottom bool) { return e.frameRight, e.frameBottom }
+
 // gutterWidth returns the width reserved for the line-number gutter: 0 when
 // hidden, else gutterW, widened to the last line number plus a column each side
 // beyond three digits (a fixed gutterW drew line 10,000 over the border).

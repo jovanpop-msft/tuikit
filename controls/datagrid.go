@@ -845,6 +845,10 @@ func (g *DataGrid) SetFrameEdges(left, right bool) {
 	g.frameLeft, g.frameRight = left, right
 }
 
+// FrameEdges reports what SetFrameEdges last set, so a host adjusting one side
+// (propsheet.Form, as its own scrollbar comes and goes) keeps the other.
+func (g *DataGrid) FrameEdges() (left, right bool) { return g.frameLeft, g.frameRight }
+
 // SetFrameBottom tells the grid its last row (the status row, which the
 // horizontal scrollbar shares) sits directly above a border line: a frame's
 // bottom or a splitter bar. The horizontal scrollbar's track is then shaded
