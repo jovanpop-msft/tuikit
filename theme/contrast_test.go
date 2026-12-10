@@ -84,6 +84,7 @@ var styleFuncs = map[string]func() tcell.Style{
 	"StyleGridHeader":           StyleGridHeader,
 	"StyleGridRow":              StyleGridRow,
 	"StyleGridRowAlt":           StyleGridRowAlt,
+	"StyleGridItem":             StyleGridItem,
 	"StyleGridEmphasis":         StyleGridEmphasis,
 	"StyleGridSelected":         StyleGridSelected,
 	"StyleGridInactiveSelected": StyleGridInactiveSelected,

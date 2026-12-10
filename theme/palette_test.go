@@ -42,6 +42,7 @@ func TestPalettesSetEveryColour(t *testing.T) {
 		"StatusBarButtonBg":       true,
 		"StatusBarButtonText":     true,
 		"GridText":                true,
+		"GridItemText":            true,
 		"MenuBarOpenText":         true,
 		"PopupMenuText":           true,
 		"PopupMenuShortcutText":   true,
@@ -169,5 +170,36 @@ func TestOptionalGridTextFollowsLiveLegacyColors(t *testing.T) {
 	}
 	if StylePanel().GetForeground() != p.Text {
 		t.Error("grid text override changed ordinary panel text")
+	}
+}
+
+func TestGridItemFallbackIsLiveAndIndependentOfEmphasis(t *testing.T) {
+	saved := *Active()
+	t.Cleanup(func() { SetPalette(saved) })
+	text := tcell.NewRGBColor(210, 220, 230)
+	grid := tcell.NewRGBColor(250, 240, 230)
+	item := tcell.NewRGBColor(180, 190, 200)
+	emphasis := tcell.NewRGBColor(150, 255, 100)
+	for _, tc := range []struct {
+		grid, item, emphasis             tcell.Color
+		wantGrid, wantItem, wantEmphasis tcell.Color
+	}{
+		{grid, item, emphasis, grid, item, emphasis},
+		{grid, item, tcell.ColorDefault, grid, item, grid},
+		{grid, tcell.ColorDefault, emphasis, grid, grid, emphasis},
+		{tcell.ColorDefault, item, tcell.ColorDefault, text, item, text},
+		{tcell.ColorDefault, tcell.ColorDefault, tcell.ColorDefault, text, text, text},
+	} {
+		p := Default
+		p.Text, p.GridText, p.GridItemText, p.GridEmphasisText = text, tc.grid, tc.item, tc.emphasis
+		SetPalette(p)
+		if got, want := StyleGridItem(), On(p.PanelBg, tc.wantItem); got != want {
+			t.Errorf("item style = %v, want %v", got, want)
+		}
+		if StyleGridRow().GetForeground() != tc.wantGrid ||
+			StyleGridRowAlt().GetForeground() != tc.wantGrid ||
+			StyleGridEmphasis().GetForeground() != tc.wantEmphasis {
+			t.Fatal("item text changed ordinary grid or emphasis fallback")
+		}
 	}
 }

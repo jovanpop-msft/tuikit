@@ -671,6 +671,11 @@ at the prefix/text junction without copying undisplayed large-cell tails.
 The joining helper is `core.PrefixTextLine`; indivisible Unicode clusters may
 require a longer preview.
 
+`CellForegroundSource` optionally overrides ordinary unselected cell foregrounds.
+`tcell.ColorDefault` preserves the row's color. Emphasis is applied afterward;
+selection, NULL, marked rows, group rows and headers retain their existing styles.
+`PermutedSource` forwards this capability through the same row mapping.
+
 `DataGrid.SetTrailingSeparator(false)` hides the bar after the last data
 column without changing column widths or header resize handles. The default
 keeps it visible; all remaining bars use the live palette's separator glyph.
@@ -733,6 +738,11 @@ Custom palettes may use any prefix without a theme-name check.
 MC Retro uses pure white (`#FFFFFF`); unset inherits the live `Text`, preserving
 the other built-ins and legacy custom palettes. Selection, NULL, marked-row and
 heading foregrounds keep their existing roles.
+
+`Palette.GridItemText` is an optional host-applied item tone, exposed by the live
+`StyleGridItem`. Unset inherits `GridText`, then `Text`; it never changes plain grids.
+MC Retro uses light gray (`#CCCCCC`) for items. A host can opt individual cells in
+through `CellForegroundSource`, retaining white fixed folders and orange emphasis.
 
 `Palette.GridEmphasisText` colors important cells identified by a
 `CellEmphasisSource`, independently of cursor selection. MC Retro uses readable

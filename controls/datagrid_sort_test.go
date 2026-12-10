@@ -140,12 +140,13 @@ func TestDataGridSortIndicator(t *testing.T) {
 	}
 }
 
-// permTestRows carries NULL, marked-row and emphasis metadata by source index.
+// permTestRows carries NULL, marked-row and cell-decoration metadata by source index.
 type permTestRows struct {
-	rows     [][]string
-	null     map[[2]int]bool
-	marked   map[int]bool
-	emphasis map[[2]int]bool
+	rows       [][]string
+	null       map[[2]int]bool
+	marked     map[int]bool
+	emphasis   map[[2]int]bool
+	foreground map[[2]int]tcell.Color
 }
 
 func (s permTestRows) Len() int                 { return len(s.rows) }
@@ -160,14 +161,19 @@ func (s permTestRows) RowKind(i int) RowKind {
 
 func (s permTestRows) CellEmphasis(row, col int) bool { return s.emphasis[[2]int{row, col}] }
 
+func (s permTestRows) CellForeground(row, col int) tcell.Color {
+	return s.foreground[[2]int{row, col}]
+}
+
 // PermutedSource reads each shown row, its NULLs and its kind from the
 // underlying row Perm names, not from the shown index.
 func TestPermutedSourcePassesCapabilitiesThrough(t *testing.T) {
 	src := permTestRows{
-		rows:     [][]string{{"a"}, {"NULL"}, {"c"}},
-		null:     map[[2]int]bool{{1, 0}: true},
-		marked:   map[int]bool{2: true},
-		emphasis: map[[2]int]bool{{0, 0}: true},
+		rows:       [][]string{{"a"}, {"NULL"}, {"c"}},
+		null:       map[[2]int]bool{{1, 0}: true},
+		marked:     map[int]bool{2: true},
+		emphasis:   map[[2]int]bool{{0, 0}: true},
+		foreground: map[[2]int]tcell.Color{{0, 0}: tcell.NewRGBColor(180, 190, 200)},
 	}
 	p := PermutedSource{Src: src, Perm: []int{2, 1, 0}}
 	if p.Len() != 3 || p.Row(0)[0] != "c" || p.Row(2)[0] != "a" {
@@ -182,10 +188,15 @@ func TestPermutedSourcePassesCapabilitiesThrough(t *testing.T) {
 	if !p.CellEmphasis(2, 0) || p.CellEmphasis(0, 0) {
 		t.Fatal("emphasis followed the shown index rather than the source row")
 	}
-	// A source with neither capability has no NULLs and only normal rows.
+	if p.CellForeground(2, 0) != src.foreground[[2]int{0, 0}] ||
+		p.CellForeground(0, 0) != tcell.ColorDefault {
+		t.Fatal("foreground followed the shown index rather than the source row")
+	}
+	// A plain source retains the legacy defaults.
 	plain := PermutedSource{Src: SliceRowSource{{"x"}}, Perm: []int{0}}
-	if plain.IsNull(0, 0) || plain.RowKind(0) != RowNormal || plain.CellEmphasis(0, 0) || plain.CellPrefix(0, 0) != "" {
-		t.Error("a plain source's permuted view reports a NULL or a marked row")
+	if plain.IsNull(0, 0) || plain.RowKind(0) != RowNormal || plain.CellEmphasis(0, 0) || plain.CellPrefix(0, 0) != "" ||
+		plain.CellForeground(0, 0) != tcell.ColorDefault {
+		t.Error("a plain source's permuted view added cell decoration")
 	}
 }
 

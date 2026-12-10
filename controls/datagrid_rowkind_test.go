@@ -93,6 +93,9 @@ func TestDataGridCellEmphasisPreservesSemanticAndSelectionStyles(t *testing.T) {
 		emphasis: map[[2]int]bool{
 			{0, 0}: true, {0, 1}: true, {2, 0}: true, {2, 1}: true, {3, 0}: true,
 		},
+		foreground: map[[2]int]tcell.Color{
+			{0, 0}: p.Text, {0, 1}: p.Text, {2, 1}: p.Text, {3, 0}: p.Text,
+		},
 	}
 	g.SetSource([]string{"Property", "Value"}, src)
 	g.SetSelectedCell(1, 0)
@@ -124,6 +127,11 @@ func TestDataGridCellEmphasisPreservesSemanticAndSelectionStyles(t *testing.T) {
 		if g.SelectedCellsText() != "Name" || g.Row(0)[1] != "demo" {
 			t.Fatal("emphasis changed raw data or copy")
 		}
+		g.SetSelectedCell(2, 1)
+		g.Draw(s)
+		if got := s.StyleAt(valueX, 4); got != want.Foreground(p.TextDim) {
+			t.Fatal("foreground or emphasis replaced the selected NULL style")
+		}
 	}
 	g.Focus(true)
 	g.SetCellCursor(false)
@@ -147,6 +155,103 @@ func TestDataGridCellEmphasisPreservesSemanticAndSelectionStyles(t *testing.T) {
 		if s.StyleAt(x, 2).GetForeground() != p.GridEmphasisText {
 			t.Fatal("parent focus suppressed the remembered row's emphasis")
 		}
+	}
+}
+
+// This source deliberately has no CellEmphasis capability.
+type foregroundTestRows struct {
+	kindSource
+	foreground tcell.Color
+	calls      map[[2]int]int
+}
+
+func (s foregroundTestRows) CellForeground(row, col int) tcell.Color {
+	if row < 0 || s.RowKind(row) != RowNormal || col < 0 || col >= len(s.Row(row)) {
+		panic("foreground requested for chrome, a special row or a missing cell")
+	}
+	s.calls[[2]int{row, col}]++
+	return s.foreground
+}
+
+func TestDataGridCellForegroundWithoutEmphasisPreservesStyles(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := theme.Default
+	p.GridShowParentRow = true
+	theme.SetPalette(p)
+	fg := tcell.NewRGBColor(180, 190, 200)
+	src := foregroundTestRows{
+		kindSource: kindSource{
+			rows:  [][]string{{"one", "first"}, {"two", "second"}, {"marked", "entry"}, {"group", "total"}, {"sparse"}},
+			kinds: []RowKind{RowNormal, RowNormal, RowMarked, RowGroup, RowNormal},
+		},
+		foreground: fg,
+		calls:      make(map[[2]int]int),
+	}
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.SetSource([]string{"Name", "Value"}, src)
+	g.SetSelectedCell(1, 0)
+	s := tuikittest.NewScreen(40, 10)
+	valueX := g.ColumnWidth(0) + 1
+	for _, active := range []bool{true, false} {
+		g.Focus(active)
+		g.Draw(s)
+		selected := theme.StyleGridSelected()
+		if !active {
+			selected = theme.StyleGridInactiveSelected()
+		}
+		if s.StyleAt(1, 3) != selected ||
+			s.StyleAt(1, 2) != theme.StyleGridRow().Foreground(fg) ||
+			s.StyleAt(valueX, 3) != theme.StyleGridRowAlt().Foreground(fg) {
+			t.Fatal("foreground changed selection, zebra background or row attributes")
+		}
+		if s.StyleAt(1, 0) != theme.StyleGridHeader() ||
+			s.StyleAt(1, 4).GetForeground() != p.Warning ||
+			s.StyleAt(1, 5).GetForeground() != p.GridHeaderText {
+			t.Fatal("foreground replaced header, marked-row or group styling")
+		}
+	}
+	g.Focus(true)
+	g.SetSelectedCell(0, 0)
+	g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+	g.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
+	g.Draw(s)
+	for _, point := range [][2]int{{1, 2}, {valueX, 2}, {1, 3}, {valueX, 3}} {
+		if s.StyleAt(point[0], point[1]) != theme.StyleGridSelected() {
+			t.Fatal("foreground replaced block selection")
+		}
+	}
+	g.SetCellCursor(false)
+	g.SetSelectedRow(0)
+	g.Draw(s)
+	if s.StyleAt(1, 2) != theme.StyleGridSelected() || s.StyleAt(valueX, 2) != theme.StyleGridSelected() {
+		t.Fatal("foreground replaced whole-row selection")
+	}
+	g.OnParentClick = func() {}
+	g.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
+	g.Draw(s)
+	if !g.parentRowFocused() || s.StyleAt(1, 2).GetForeground() != fg {
+		t.Fatal("parent focus suppressed the remembered row's foreground")
+	}
+	g.OnParentClick = nil
+	g.SetSelectedRow(2)
+	clear(src.calls)
+	g.SetBounds(0, 0, g.ColumnWidth(0), 5)
+	g.SetScroll(0, 0)
+	g.Draw(s)
+	if src.calls[[2]int{0, 0}] != 1 || src.calls[[2]int{1, 0}] != 1 || len(src.calls) != 2 {
+		t.Fatalf("foreground callbacks included offscreen columns: %v", src.calls)
+	}
+	clear(src.calls)
+	g.SetBounds(0, 0, 10, 4)
+	g.SetScroll(4, 1)
+	g.Draw(s)
+	if len(src.calls) != 0 {
+		t.Fatalf("foreground callbacks included a group or missing cells: %v", src.calls)
+	}
+	if g.Row(0)[0] != "one" {
+		t.Fatal("foreground decoration changed raw data")
 	}
 }
 
