@@ -129,7 +129,9 @@ after every key.
 `Draw`, `HandleKey`, `HandleMouse`, `Title`. `layout.Activatable`
 (`SetActive(bool)`) is called by `PanelManager` on every switch if
 implemented; `layout.Disposable` (`Close()`) is called by the host before
-`RemovePanel` for panels owning a read or connection.
+`RemovePanel` for panels owning a read or connection. `layout.LayeredPanel`
+(`DrawContent`/`DrawOverlay`) lets frame composition finish before floating
+overlays; its ordinary `Draw` still renders both phases for standalone callers.
 
 **Row data behind an interface.** `controls.DataGrid` takes a `RowSource` (`Len()`, `Row(i)`); `SetData` wraps it with a `SliceRowSource`. Optional source interfaces mark group/marked rows, SQL NULL cells, display prefixes and host-side sorting; the grid never sorts or reads NULL from text. See `ARCHITECTURE.md` § DataGrid sources.
 
