@@ -55,6 +55,10 @@ type Form struct {
 	heights  []int
 	heightsW int
 	measured bool
+
+	// frameRight: the form's right side is flush against a border; see
+	// SetFrameRight.
+	frameRight bool
 }
 
 // NewForm creates a Form from an initial set of rows; order is tab order and
@@ -361,6 +365,33 @@ func (f *Form) drawHeight(i, w, avail int, first bool) (int, bool) {
 	return h, first
 }
 
+// SetFrameRight tells the form its right side sits flush against a border
+// line, as a PropertySheet page's does against the dialog's frame. Its
+// scrollbar's track is then shaded (░) rather than a │ beside the border's,
+// which would read as a second line; while the form does not scroll, a row
+// reaching its right edge with a scrollbar of its own (a grid, an editor) is
+// told the same (FrameRighter, GridHolder), and while it does, that row sits
+// beside the form's bar instead and keeps its │ track. False (the default)
+// draws every track as a line.
+func (f *Form) SetFrameRight(v bool) { f.frameRight = v }
+
+// setRowFrameRight passes a framed form's right edge on to every row that
+// draws a scrollbar there: v is true when the form has no bar of its own, false
+// when the row sits beside it.
+func (f *Form) setRowFrameRight(v bool) {
+	for _, row := range f.rows {
+		switch r := row.(type) {
+		case FrameRighter:
+			r.SetFrameRight(v)
+		case GridHolder:
+			if g := r.DataGrid(); g != nil {
+				left, _ := g.FrameEdges()
+				g.SetFrameEdges(left, v)
+			}
+		}
+	}
+}
+
 // Draw renders every row that fits below f.scroll, then rebuilds the
 // click-routing bands used by HandleMouse.
 func (f *Form) Draw(s tcell.Screen) {
@@ -383,6 +414,10 @@ func (f *Form) Draw(s tcell.Screen) {
 	// the page starting mid-list with dead space below and the thumb pinned to the
 	// bottom.
 	f.scroll = core.Clamp(f.scroll, 0, f.maxScroll(w))
+	total := f.totalHeight(w)
+	if f.frameRight { // an unframed form leaves its rows' edges as their host set them
+		f.setRowFrameRight(total <= f.rect.H)
+	}
 
 	// A row taller than the space left is drawn shrunk into it where it can be
 	// (drawHeight), so nothing renders past the bottom edge into the hint line and
@@ -404,7 +439,7 @@ func (f *Form) Draw(s tcell.Screen) {
 		y += h
 	}
 
-	if total := f.totalHeight(w); total > f.rect.H {
+	if total > f.rect.H {
 		sbStyle := theme.StyleDialogLine()
 		sbThumb := theme.StyleScrollThumb()
 		offset := f.scrollLines(w)
@@ -412,7 +447,11 @@ func (f *Form) Draw(s tcell.Screen) {
 			// Parked on the last row: put the thumb at the bottom of its track.
 			offset = total - f.rect.H
 		}
-		core.DrawScrollbar(s, f.rect.Right()-1, f.rect.Y, f.rect.H, total, f.rect.H, offset, sbStyle, sbThumb)
+		track := '│'
+		if f.frameRight {
+			track = '░' // a │ beside the border would double it
+		}
+		core.DrawScrollbarTrack(s, f.rect.Right()-1, f.rect.Y, f.rect.H, total, f.rect.H, offset, track, sbStyle, sbThumb)
 	}
 }
 

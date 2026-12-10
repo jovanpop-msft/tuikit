@@ -32,6 +32,8 @@ type ListBox struct {
 	// to connect).
 	clicks core.ClickTracker[int]
 
+	frameRight bool // see SetFrameRight
+
 	// OnSelect fires whenever the selected index changes (arrow keys,
 	// click). OnActivate fires on Enter, or a double-click on a row.
 	OnSelect   func(i int)
@@ -42,6 +44,13 @@ type ListBox struct {
 func NewListBox() *ListBox {
 	return new(ListBox{})
 }
+
+// SetFrameRight tells the list its right side sits flush against a border
+// line (a frame's side, or a divider standing in for one, as beside a property
+// sheet's page list): its scrollbar's track is then shaded (░) rather than a │
+// beside the border's, which would read as a second line. False (the default)
+// draws a │ track.
+func (l *ListBox) SetFrameRight(v bool) { l.frameRight = v }
 
 // SetBounds positions the list box. A change of bounds also re-clamps scroll
 // against the new height: Show() selects the first page (and scrolls it into view)
@@ -136,7 +145,11 @@ func (l *ListBox) Draw(s tcell.Screen) {
 	if hasBar {
 		sbStyle := theme.StyleDialogLine()
 		sbThumb := theme.StyleScrollThumb()
-		core.DrawScrollbar(s, l.rect.Right()-1, l.rect.Y, l.rect.H, len(l.items), l.rect.H, l.scroll, sbStyle, sbThumb)
+		track := '│'
+		if l.frameRight {
+			track = '░' // a │ beside the border would double it
+		}
+		core.DrawScrollbarTrack(s, l.rect.Right()-1, l.rect.Y, l.rect.H, len(l.items), l.rect.H, l.scroll, track, sbStyle, sbThumb)
 	}
 }
 

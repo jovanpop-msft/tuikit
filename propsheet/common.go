@@ -111,6 +111,15 @@ type GridHolder interface {
 	DataGrid() *controls.DataGrid
 }
 
+// FrameRighter is implemented by a row that draws a scrollbar at its right
+// edge and can shade its track when that edge is flush against a border:
+// EditorRow. Form.SetFrameRight passes its own edge on
+// through it; a GridHolder row needs no method of its own, Form sets its grid's
+// edge directly (controls.DataGrid.SetFrameEdges).
+type FrameRighter interface {
+	SetFrameRight(v bool)
+}
+
 // Revealer is implemented by a row that can ask, from a handler, to be scrolled
 // into view (a HintRow a page's button sets). TakeReveal reports whether it has
 // asked since the last call and clears the request; Form.Draw calls it every

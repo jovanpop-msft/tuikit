@@ -63,7 +63,7 @@ func (tv *TreeView) pressScrollbar(ev *tcell.EventMouse) bool {
 	if inner.W <= 0 || inner.H <= 0 {
 		return false
 	}
-	if core.OnScrollbar(mx, my, tv.rect.Right()-1, inner.Y, inner.H, len(tv.nodes)) {
+	if core.OnScrollbar(mx, my, tv.vbarX(), inner.Y, inner.H, len(tv.nodes)) {
 		tv.dragVScrollbar(my)
 		tv.gesture.Arm(ev, treeVBar)
 		return true
@@ -246,7 +246,7 @@ func (tv *TreeView) dragHScrollbar(mx int) {
 // against the content area, not the whole rect, so border columns and rows the
 // scrollbars are drawn over never resolve to a node.
 func (tv *TreeView) nodeIndexAt(mx, my int) (int, bool) {
-	inner := tv.rect.Inner(1)
+	inner := tv.rowsRect()
 	if !inner.Contains(mx, my) {
 		return 0, false
 	}

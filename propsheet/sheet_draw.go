@@ -118,6 +118,8 @@ func (p *PropertySheet) drawContent(s tcell.Screen, x, y, w, h int) {
 		core.DrawText(s, x, contentY+2, dimSt, Strings.Retry)
 	case PageReady:
 		if slot.form != nil {
+			// The content runs to the frame's right side (Draw's contentW).
+			slot.form.SetFrameRight(true)
 			slot.form.SetBounds(x, contentY, w, contentH)
 			slot.form.Draw(s)
 		}

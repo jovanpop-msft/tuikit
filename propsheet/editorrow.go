@@ -148,6 +148,14 @@ func (r *EditorRow) Focusable() bool { return true }
 // mutating key, Cut and Paste while read-only.
 func (r *EditorRow) Browsable() bool { return r.ed.ReadOnly() }
 
+// SetFrameRight implements FrameRighter: the editor's right side is flush
+// against a border, so its scrollbar track shades (editor.Editor.SetFrameEdges).
+// The bottom edge is left as the host set it.
+func (r *EditorRow) SetFrameRight(v bool) {
+	_, bottom := r.ed.FrameEdges()
+	r.ed.SetFrameEdges(v, bottom)
+}
+
 func (r *EditorRow) Draw(s tcell.Screen, focused bool) {
 	lst := theme.StyleDialogDim()
 	if focused {

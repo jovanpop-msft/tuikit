@@ -20,10 +20,18 @@ func PanelClosable(p Panel) bool {
 	return !ok || c.Closable()
 }
 
-// tabLabelText returns a panel's tab-bar title: truncated to 20 columns, with a
-// trailing "*" when the panel implements Dirty and reports unsaved changes.
-func tabLabelText(p Panel) string {
-	title := core.Truncate(p.Title(), 20)
+// tabTitleMin is the width tab titles are shortened down to, at most, before
+// the strip starts scrolling tabs out of sight (see tabStrip).
+const tabTitleMin = 20
+
+// tabLabelText returns a panel's tab-bar title: truncated to limit columns
+// (none when limit <= 0), with a trailing "*" when the panel implements Dirty
+// and reports unsaved changes.
+func tabLabelText(p Panel, limit int) string {
+	title := p.Title()
+	if limit > 0 {
+		title = core.Truncate(title, limit)
+	}
 	if dp, ok := p.(Dirty); ok && dp.Dirty() {
 		title += "*"
 	}
@@ -45,6 +53,9 @@ type PanelManager struct {
 	// tabFirst is the first panel the tab strip shows; tabStrip moves it to keep
 	// the active tab on screen.
 	tabFirst int
+
+	// tabLimit is the width tabStrip last cut tab titles to, 0 for none.
+	tabLimit int
 
 	// comboScroll is the drop-down's first visible row; the list is capped to the
 	// rows that fit below the tab bar.
@@ -395,45 +406,70 @@ func (pm *PanelManager) scrollCombo(delta int) {
 	pm.comboScroll = core.Clamp(pm.comboScroll+delta, 0, pm.comboScrollMax(h))
 }
 
-// tabLayout lays the tabs out from panel first on: segment 0 the label, segment
-// 1 the close glyph (zero-width if not closable). It stops at the first tab that
-// does not fit, so segment i belongs to panel first+i.
-func (pm *PanelManager) tabLayout(first int) [][]core.TabSegment {
+// tabLayout lays the tabs out from panel first on, titles cut to limit (see
+// tabLabelText): segment 0 the label, segment 1 the close glyph (zero-width if
+// not closable). It stops at the first tab that does not fit, so segment i
+// belongs to panel first+i.
+func (pm *PanelManager) tabLayout(first, limit int) [][]core.TabSegment {
 	widths := make([][]int, 0, len(pm.panels)-first)
 	for _, panel := range pm.panels[first:] {
 		closeW := 0
 		if PanelClosable(panel) {
 			closeW = core.DisplayWidth(tabCloseGlyph)
 		}
-		widths = append(widths, []int{core.TabLabelWidth(tabLabelText(panel)), closeW})
+		widths = append(widths, []int{core.TabLabelWidth(tabLabelText(panel, limit)), closeW})
 	}
 	return core.TabStripSegments(pm.tabRect().X, widths, pm.tabMaxX())
 }
 
+// fitTabLimit picks how far tab titles are cut: not at all while every tab
+// fits with its whole title; otherwise the widest limit at which every tab
+// still fits, shortening only the longest titles; and once even tabTitleMin
+// doesn't fit them all, tabTitleMin, leaving the rest to scrolling.
+func (pm *PanelManager) fitTabLimit() int {
+	n := len(pm.panels)
+	if len(pm.tabLayout(0, 0)) == n {
+		return 0
+	}
+	longest := 0
+	for _, p := range pm.panels {
+		longest = max(longest, core.DisplayWidth(p.Title()))
+	}
+	for limit := longest - 1; limit > tabTitleMin; limit-- {
+		if len(pm.tabLayout(0, limit)) == n {
+			return limit
+		}
+	}
+	return tabTitleMin
+}
+
 // tabStrip returns the index of the first panel the strip shows and the layout
-// from it (segment i is panel first+i). It first moves tabFirst so the active
+// from it (segment i is panel first+i). It first settles how far titles are
+// cut (fitTabLimit, kept in tabLimit for Draw), then moves tabFirst so the active
 // tab is drawn, and no further than that: the strip follows the selection
 // rather than the other way round. Draw and HandleMouse share it, and since the
 // scroll is settled here a changed width, title or panel count needs no hook.
 func (pm *PanelManager) tabStrip() (int, [][]core.TabSegment) {
 	n := len(pm.panels)
 	if n == 0 {
-		pm.tabFirst = 0
+		pm.tabFirst, pm.tabLimit = 0, 0
 		return 0, nil
 	}
+	limit := pm.fitTabLimit()
+	pm.tabLimit = limit
 	first := core.Clamp(pm.tabFirst, 0, n-1)
 	if pm.active >= 0 && pm.active < first {
 		first = pm.active
 	}
-	segs := pm.tabLayout(first)
+	segs := pm.tabLayout(first, limit)
 	for pm.active >= first+len(segs) && first < pm.active {
 		first++
-		segs = pm.tabLayout(first)
+		segs = pm.tabLayout(first, limit)
 	}
 	// Room to spare after the last tab (a widened bar, a removed panel): pull
 	// the strip back left rather than leave hidden tabs beside a gap.
 	for first > 0 {
-		prev := pm.tabLayout(first - 1)
+		prev := pm.tabLayout(first-1, limit)
 		if len(prev) != n-(first-1) {
 			break
 		}
@@ -486,7 +522,7 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 			if i == pm.active {
 				tabStyle = theme.StyleTitleActive()
 			}
-			label := " " + tabLabelText(panel) + " "
+			label := " " + tabLabelText(panel, pm.tabLimit) + " "
 			core.DrawText(s, seg[0].X, pm.rect.Y, tabStyle, label)
 			if seg[1].W > 0 {
 				closeStyle := tabStyle
@@ -507,6 +543,12 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 		// A live popup still draws outside an empty content rect after resize.
 		if r := pm.contentRect(); !pm.framed || r.W > 0 && r.H > 0 || panelOverlayActive(panel) {
 			panel.Draw(s)
+		}
+		// A separator the panel draws across its whole width meets the frame
+		// as a tee rather than stopping short of a plain edge.
+		if pm.framed && pm.rect.W >= 3 && pm.rect.H >= 3 {
+			teeFrameEdge(s, pm.rect.X, pm.rect.Y, pm.rect.H, 1)
+			teeFrameEdge(s, pm.rect.Right()-1, pm.rect.Y, pm.rect.H, -1)
 		}
 	}
 

@@ -90,6 +90,9 @@ type Editor struct {
 	// and copy (DataGrid's cell-content popup).
 	readOnly bool
 
+	// frameRight and frameBottom: see SetFrameEdges.
+	frameRight, frameBottom bool
+
 	// lineHighlight paints the cursor's line in EditorCurrentLineBg, as an
 	// IDE marks the current line. Off by default: an opt-in for the SQL editor,
 	// leaving read-only views and plain text boxes alone.
@@ -243,6 +246,20 @@ func (e *Editor) SetHighlighter(h Highlighter) { e.highlight = h }
 // SetGutterVisible shows or hides the line-number gutter, visible by default.
 // Pass false for plain multi-line text boxes.
 func (e *Editor) SetGutterVisible(v bool) { e.hideGutter = !v }
+
+// SetFrameEdges tells the editor which of its sides sit flush against a
+// border line: right a frame's side (or a divider standing in for one),
+// bottom a frame's bottom or a splitter bar below it. A scrollbar on such a
+// side draws its track shaded (░) rather than as a line (│ or ─) beside the
+// border's, which would read as a second line. The thumb is unchanged. Both
+// false (the default) draws line tracks.
+func (e *Editor) SetFrameEdges(right, bottom bool) {
+	e.frameRight, e.frameBottom = right, bottom
+}
+
+// FrameEdges reports what SetFrameEdges last set, so a host adjusting one side
+// (propsheet.EditorRow, as its form's scrollbar comes and goes) keeps the other.
+func (e *Editor) FrameEdges() (right, bottom bool) { return e.frameRight, e.frameBottom }
 
 // gutterWidth returns the width reserved for the line-number gutter: 0 when
 // hidden, else gutterW, widened to the last line number plus a column each side

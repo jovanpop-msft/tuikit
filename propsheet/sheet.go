@@ -220,6 +220,7 @@ func NewPropertySheet(title string) *PropertySheet {
 	p := &PropertySheet{current: -1, hints: Strings.Hints}
 	p.InitModal(title, 90, 28)
 	p.pageList = controls.NewListBox()
+	p.pageList.SetFrameRight(true) // the │ divider is its right border (Draw)
 	p.pageList.OnSelect = func(i int) { p.SelectPage(i) }
 	p.pageList.OnActivate = func(i int) { p.SelectPage(i); p.setZone(zoneForm) }
 	return p

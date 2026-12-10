@@ -27,6 +27,13 @@ type Viewport struct {
 	ContentW, ContentH int  // the canvas size
 	BarsInside         bool // bars over View's last column/row, not beside it
 
+	// FrameRight and FrameBottom say the vertical bar sits beside a border
+	// line on its right (a frame's side) and the horizontal bar beside one
+	// below it (a frame's bottom or a splitter bar). That bar's track is then
+	// shaded (░) rather than drawn as a line (│ or ─), which beside the
+	// border's own would read as a second one; the thumb is unchanged.
+	FrameRight, FrameBottom bool
+
 	// vDrag/hDrag latch a scrollbar for the whole Button1 gesture, so a drag
 	// wandering off the bar keeps scrolling; Release clears them.
 	vDrag, hDrag bool
@@ -204,15 +211,23 @@ func (v *Viewport) DrawScrollbars(s tcell.Screen, track, thumb tcell.Style) {
 	w, h := v.Visible()
 	if v.showsV() {
 		b := v.VBar()
-		DrawScrollbar(s, b.X, b.Y, b.H, v.ContentH, h, v.Y, track, thumb)
+		DrawScrollbarTrack(s, b.X, b.Y, b.H, v.ContentH, h, v.Y, trackRune('│', v.FrameRight), track, thumb)
 	}
 	if v.showsH() {
 		b := v.HBar()
-		DrawScrollbarH(s, b.X, b.Y, b.W, v.ContentW, w, v.X, track, thumb)
+		DrawScrollbarHTrack(s, b.X, b.Y, b.W, v.ContentW, w, v.X, trackRune('─', v.FrameBottom), track, thumb)
 	}
 	if !v.BarsInside && v.View.W > 0 && v.View.H > 0 {
 		PutRune(s, v.View.Right(), v.View.Bottom(), ' ', track)
 	}
+}
+
+// trackRune is a scrollbar's track: line, or ░ beside a border (framed).
+func trackRune(line rune, framed bool) rune {
+	if framed {
+		return '░'
+	}
+	return line
 }
 
 // HandleScrollbars handles a Button1 press or drag on either bar: a fresh

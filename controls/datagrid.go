@@ -211,6 +211,8 @@ type DataGrid struct {
 
 	showLeadingSeparator  bool
 	hideTrailingSeparator bool
+	frameLeft, frameRight bool // see SetFrameEdges
+	frameBottom           bool // see SetFrameBottom
 
 	// maxCellWidth overrides defaultMaxCellWidth for computeColWidths's upper
 	// clamp; 0 means "use the default".
@@ -830,6 +832,42 @@ func (g *DataGrid) SetLeadingSeparator(v bool) {
 // Shown by default. Column widths and header resize handles are unchanged.
 func (g *DataGrid) SetTrailingSeparator(v bool) {
 	g.hideTrailingSeparator = !v
+}
+
+// SetFrameEdges tells the grid which of its sides sit flush against a frame
+// border, which then is the grid's outer edge there: no column bar is drawn
+// on that side's outermost column, where it would double the frame's line —
+// a leading separator on the left; on the right, a column's closing bar its
+// width puts on the last column, while one ending a narrower table still
+// draws — and with right set the vertical scrollbar's track is shaded rather
+// than a │ beside the frame's. Both false (the default) draws every bar.
+func (g *DataGrid) SetFrameEdges(left, right bool) {
+	g.frameLeft, g.frameRight = left, right
+}
+
+// FrameEdges reports what SetFrameEdges last set, so a host adjusting one side
+// (propsheet.Form, as its own scrollbar comes and goes) keeps the other.
+func (g *DataGrid) FrameEdges() (left, right bool) { return g.frameLeft, g.frameRight }
+
+// SetFrameBottom tells the grid its last row (the status row, which the
+// horizontal scrollbar shares) sits directly above a border line: a frame's
+// bottom or a splitter bar. The horizontal scrollbar's track is then shaded
+// (░) rather than a ─ above the border's, which would read as a second line.
+// False (the default) draws a ─ track. The SetFrameEdges counterpart for the
+// bottom side, where only the scrollbar meets the border.
+func (g *DataGrid) SetFrameBottom(v bool) { g.frameBottom = v }
+
+// leadingBar reports whether a bar is drawn before the first visible column.
+func (g *DataGrid) leadingBar() bool {
+	return g.showLeadingSeparator && !g.frameLeft
+}
+
+// barAfter reports whether column i's closing bar is drawn at screen column x.
+func (g *DataGrid) barAfter(i, x int) bool {
+	if g.hideTrailingSeparator && i == len(g.colWidths)-1 {
+		return false
+	}
+	return !g.frameRight || x != g.rect.Right()-1
 }
 
 // SetMaxCellWidth overrides the bound computeColWidths clamps every column's

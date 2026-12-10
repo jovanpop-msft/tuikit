@@ -286,7 +286,11 @@ func (e *Editor) drawScrollbar(s tcell.Screen, p *theme.Palette, total int) {
 	}
 	sbStyle := theme.On(p.EditorBg, p.Border)
 	sbThumb := theme.StyleScrollThumb()
-	core.DrawScrollbar(s, e.rect.Right()-1, e.rect.Y, h, total, h, e.scrollRow, sbStyle, sbThumb)
+	track := '│'
+	if e.frameRight {
+		track = '░' // a │ beside the frame's border would double it
+	}
+	core.DrawScrollbarTrack(s, e.rect.Right()-1, e.rect.Y, h, total, h, e.scrollRow, track, sbStyle, sbThumb)
 }
 
 // hScrollbar returns the horizontal scrollbar's screen span and the total and
@@ -329,7 +333,11 @@ func (e *Editor) drawScrollbarH(s tcell.Screen, p *theme.Palette) {
 	}
 	sbStyle := theme.On(p.EditorBg, p.Border)
 	sbThumb := theme.StyleScrollThumb()
-	core.DrawScrollbarH(s, x, y, w, total, w, offset, sbStyle, sbThumb)
+	track := '─'
+	if e.frameBottom {
+		track = '░' // a ─ above the border or splitter below would double it
+	}
+	core.DrawScrollbarHTrack(s, x, y, w, total, w, offset, track, sbStyle, sbThumb)
 }
 
 // cursorScreenPos returns the screen coordinates of the text cursor, valid only

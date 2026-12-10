@@ -361,8 +361,15 @@ func DrawBoxTitle(s tcell.Screen, r Rect, title string, borderStyle, titleStyle 
 // total item count; visible how many fit on screen; offset the first visible
 // item index.
 func DrawScrollbar(s tcell.Screen, x, y, h, total, visible, offset int, style, thumbStyle tcell.Style) {
+	DrawScrollbarTrack(s, x, y, h, total, visible, offset, '│', style, thumbStyle)
+}
+
+// DrawScrollbarTrack is DrawScrollbar with the track drawn in track rather
+// than │: a scrollbar not drawn over a border, where a │ track beside the
+// border would read as a second line.
+func DrawScrollbarTrack(s tcell.Screen, x, y, h, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
 	for i := range h {
-		PutRune(s, x, y+i, '│', style)
+		PutRune(s, x, y+i, track, style)
 	}
 	if total <= visible || total == 0 {
 		return
@@ -405,8 +412,15 @@ func ScrollOffsetForDrag(y, h, total, visible int) int {
 // counterpart of DrawScrollbar for content (like PlanView's operator graph
 // canvas) that scrolls sideways.
 func DrawScrollbarH(s tcell.Screen, x, y, w, total, visible, offset int, style, thumbStyle tcell.Style) {
+	DrawScrollbarHTrack(s, x, y, w, total, visible, offset, '─', style, thumbStyle)
+}
+
+// DrawScrollbarHTrack is DrawScrollbarH with the track drawn in track rather
+// than ─: a scrollbar on a row beside a border, where a ─ track would read as
+// a second line (see DrawScrollbarTrack).
+func DrawScrollbarHTrack(s tcell.Screen, x, y, w, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
 	for i := range w {
-		PutRune(s, x+i, y, '─', style)
+		PutRune(s, x+i, y, track, style)
 	}
 	if total <= visible || total == 0 {
 		return

@@ -1415,3 +1415,40 @@ func TestTreeViewCustomSelectionPalette(t *testing.T) {
 		})
 	}
 }
+
+// SetInsetScrollbar moves the vertical scrollbar off the right border onto the
+// column inside it, which the rows give up while it shows: a press there
+// drags the thumb rather than picking a node, and the border is left as drawn.
+func TestTreeViewInsetScrollbar(t *testing.T) {
+	tv := NewTreeView()
+	tv.SetInsetScrollbar(true)
+	tv.SetBounds(0, 0, 40, 10)
+	nodes := make([]TreeNode, 30)
+	for i := range nodes {
+		nodes[i] = TreeNode{ID: i + 1, Label: strings.Repeat("n", 37)}
+	}
+	tv.SetNodes(nodes)
+	s := tuikittest.NewScreen(40, 10)
+	tv.Draw(s)
+	if s.RuneAt(39, 4) != '│' || s.RuneAt(38, 1) != '█' {
+		t.Fatalf("inset scrollbar not inside the border: %q", s.Row(1))
+	}
+	if _, ok := tv.NodeIDAt(38, 3); ok {
+		t.Error("the inset scrollbar's column resolved to a node")
+	}
+	inset := tv.maxScrollX()
+	tv.SetInsetScrollbar(false)
+	if inset != tv.maxScrollX()+1 {
+		t.Errorf("rows scroll by %d with the inset scrollbar, %d without: want one more", inset, tv.maxScrollX())
+	}
+	tv.SetInsetScrollbar(true)
+	if !tv.HandleMouse(tuikittest.Press(38, 8)) || tv.scroll == 0 {
+		t.Error("a press on the inset scrollbar did not move the view")
+	}
+	tv.HandleMouse(tuikittest.Release(38, 8))
+
+	tv.SetNodes(nodes[:3]) // no scrollbar: the rows get the column back
+	if id, ok := tv.NodeIDAt(38, 1); !ok || id != 1 {
+		t.Errorf("without a scrollbar, NodeIDAt on its column = (%d, %v)", id, ok)
+	}
+}
