@@ -39,6 +39,8 @@ type PanelManager struct {
 	panels    []Panel
 	active    int
 	comboOpen bool
+	framed    bool
+	focused   bool
 
 	// tabFirst is the first panel the tab strip shows; tabStrip moves it to keep
 	// the active tab on screen.
@@ -48,10 +50,10 @@ type PanelManager struct {
 	// rows that fit below the tab bar.
 	comboScroll int
 
-	// press separates a fresh Button1 press on the combo arrow or tab row from a
-	// resent hold (all-motion tracking), which would otherwise toggle the combo or
-	// fire OnCloseTab twice. It is the chrome's latch only: a Button1 event with
-	// button1Held set and press unheld belongs to the active panel's drag.
+	// press separates a fresh Button1 press on the tabs, combo arrow or scrollbar
+	// from a resent hold (all-motion tracking), which would otherwise toggle the
+	// combo or fire OnCloseTab twice. It is the chrome's latch only: a Button1
+	// event with button1Held set and press unheld belongs to the active panel's drag.
 	press core.PressLatch
 
 	// comboSbDragging latches a drag of the drop-down's scrollbar. Not
@@ -223,37 +225,100 @@ func (pm *PanelManager) Prev() {
 
 // SetBounds updates the layout geometry.
 func (pm *PanelManager) SetBounds(x, y, w, h int) {
+	if pm.framed {
+		w, h = max(0, w), max(0, h)
+	}
 	pm.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	if _, listW, listH := pm.comboGeom(); listW <= 0 || listH <= 0 {
+	if _, listW, listH := pm.comboGeom(); listW <= 0 || listH <= 0 || pm.framed && pm.arrowRect().W == 0 {
 		pm.setComboOpen(false)
 	}
 	pm.relayout()
+	if pm.framed {
+		pm.scrollComboToActive()
+	}
 }
+
+// SetFramed opts into a shared border whose top row also holds the tabs.
+// The default is false; changing it immediately relays out the active panel.
+func (pm *PanelManager) SetFramed(v bool) {
+	if pm.framed != v {
+		pm.framed = v
+		pm.SetBounds(pm.rect.X, pm.rect.Y, pm.rect.W, pm.rect.H)
+	}
+}
+
+// Focus sets the optional frame's focus, independently of the selected tab.
+func (pm *PanelManager) Focus(v bool) { pm.focused = v }
+
+func (pm *PanelManager) Focused() bool { return pm.focused }
 
 // Bounds returns the rect SetBounds last gave the manager: tab bar and content.
 func (pm *PanelManager) Bounds() core.Rect { return pm.rect }
 
-func (pm *PanelManager) contentY() int { return pm.rect.Y + 1 }
-func (pm *PanelManager) contentH() int { return pm.rect.H - 1 }
+func (pm *PanelManager) contentRect() core.Rect {
+	r := pm.rect
+	r.Y++
+	r.H--
+	if pm.framed {
+		r.X++
+		r.W, r.H = max(0, r.W-2), max(0, r.H-1)
+	}
+	return r
+}
+
+func (pm *PanelManager) contentY() int { return pm.contentRect().Y }
+func (pm *PanelManager) contentH() int { return pm.contentRect().H }
+
+func (pm *PanelManager) tabRect() core.Rect {
+	r := core.Rect{X: pm.rect.X + 1, Y: pm.rect.Y, W: max(0, pm.rect.W-1), H: 1}
+	if pm.framed {
+		r.W = max(0, pm.rect.W-2)
+		if pm.rect.W < 2 || pm.rect.H < 2 {
+			r.W, r.H = 0, 0
+		}
+	}
+	return r
+}
+
+func (pm *PanelManager) arrowRect() core.Rect {
+	if pm.framed {
+		tabs := pm.tabRect()
+		if tabs.W < 4 || tabs.H == 0 {
+			return core.Rect{}
+		}
+		return core.Rect{X: tabs.Right() - 4, Y: tabs.Y, W: 4, H: 1}
+	}
+	return core.Rect{X: pm.rect.Right() - 4, Y: pm.rect.Y, W: 4, H: 1}
+}
 
 func (pm *PanelManager) relayout() {
 	if p := pm.ActivePanel(); p != nil {
-		p.SetBounds(pm.rect.X, pm.contentY(), pm.rect.W, pm.contentH())
+		r := pm.contentRect()
+		p.SetBounds(r.X, r.Y, r.W, r.H)
 	}
 }
 
 // tabMaxX returns the first column the tab row must not draw into, short of the
 // combo arrow at the right edge.
-func (pm *PanelManager) tabMaxX() int { return pm.rect.X + pm.rect.W - 5 }
+func (pm *PanelManager) tabMaxX() int {
+	if pm.framed {
+		if arrow := pm.arrowRect(); arrow.W > 0 {
+			return arrow.X
+		}
+		return pm.tabRect().Right()
+	}
+	return pm.rect.Right() - 5
+}
 
 // comboGeom returns the drop-down's origin column, width, and usable rows. Draw
 // and HandleMouse share it so a click lands on the entry drawn under it. Height
 // is what fits below the tab bar, never the panel count: one row per panel runs
 // off-screen past ~20 panels, leaving the rest unreachable.
 func (pm *PanelManager) comboGeom() (x, w, h int) {
-	x = max(pm.rect.X, pm.rect.X+pm.rect.W-30)
-	w = min(28, pm.rect.W)
-	return x, w, max(0, min(len(pm.panels), pm.contentH()))
+	r := pm.contentRect()
+	x = max(r.X, r.Right()-30)
+	w = min(28, r.W)
+	return x, w, max(0, min(len(pm.panels), r.H))
 }
 
 // comboScrollMax is the largest comboScroll that still fills the list.
@@ -277,7 +342,7 @@ func (pm *PanelManager) comboScrollMax(h int) int { return max(0, len(pm.panels)
 // every mouse event (OverlayActive), with nothing on screen to explain it.
 func (pm *PanelManager) setComboOpen(v bool) {
 	_, w, h := pm.comboGeom()
-	pm.comboOpen = v && w > 0 && h > 0
+	pm.comboOpen = v && w > 0 && h > 0 && (!pm.framed || pm.arrowRect().W > 0)
 	pm.comboSbDragging = false
 	if v {
 		pm.scrollComboToActive()
@@ -342,7 +407,7 @@ func (pm *PanelManager) tabLayout(first int) [][]core.TabSegment {
 		}
 		widths = append(widths, []int{core.TabLabelWidth(tabLabelText(panel)), closeW})
 	}
-	return core.TabStripSegments(pm.rect.X+1, widths, pm.tabMaxX())
+	return core.TabStripSegments(pm.tabRect().X, widths, pm.tabMaxX())
 }
 
 // tabStrip returns the index of the first panel the strip shows and the layout
@@ -382,10 +447,36 @@ func (pm *PanelManager) tabStrip() (int, [][]core.TabSegment) {
 // Draw renders the tab bar and the active panel.
 func (pm *PanelManager) Draw(s tcell.Screen) {
 	barStyle := theme.StyleMenuBar()
-	core.FillRect(s, core.Rect{X: pm.rect.X, Y: pm.rect.Y, W: pm.rect.W, H: 1}, ' ', barStyle)
+	if pm.framed {
+		if pm.rect.W <= 0 || pm.rect.H <= 0 {
+			return
+		}
+		core.FillRect(s, pm.rect, ' ', theme.StylePanel())
+		border := theme.StyleBorder()
+		if pm.focused {
+			border = theme.StyleActiveBorder()
+		}
+		switch {
+		case pm.rect.H == 1:
+			core.DrawHLine(s, pm.rect.X, pm.rect.Y, pm.rect.W, border)
+			return
+		case pm.rect.W == 1:
+			core.DrawVLine(s, pm.rect.X, pm.rect.Y, pm.rect.H, border)
+			return
+		default:
+			core.DrawBox(s, pm.rect, border)
+		}
+	} else {
+		core.FillRect(s, core.Rect{X: pm.rect.X, Y: pm.rect.Y, W: pm.rect.W, H: 1}, ' ', barStyle)
+	}
 
 	if len(pm.panels) == 0 {
-		core.DrawText(s, pm.rect.X+1, pm.rect.Y, barStyle, pm.EmptyText)
+		tabs := pm.tabRect()
+		if pm.framed {
+			core.DrawTextClipped(s, tabs.X, tabs.Y, tabs.W, barStyle, pm.EmptyText)
+		} else {
+			core.DrawText(s, tabs.X, tabs.Y, barStyle, pm.EmptyText)
+		}
 	} else {
 		first, segs := pm.tabStrip()
 		for k, seg := range segs {
@@ -407,11 +498,16 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 		}
 		// Combo arrow
 		arrowStyle := theme.StyleMenuDim()
-		core.DrawText(s, pm.rect.X+pm.rect.W-4, pm.rect.Y, arrowStyle, " [v]")
+		if arrow := pm.arrowRect(); arrow.W > 0 {
+			core.DrawText(s, arrow.X, arrow.Y, arrowStyle, " [v]")
+		}
 	}
 
 	if panel := pm.ActivePanel(); panel != nil {
-		panel.Draw(s)
+		// A live popup still draws outside an empty content rect after resize.
+		if r := pm.contentRect(); !pm.framed || r.W > 0 && r.H > 0 || panelOverlayActive(panel) {
+			panel.Draw(s)
+		}
 	}
 
 	// Drop-down list — drawn after the active panel, whose content occupies the
@@ -517,6 +613,9 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	if foreign {
 		return pm.mouseForeign(ev)
 	}
+	if pm.framed && pm.press.Held() && ev.Buttons() == tcell.Button1 {
+		return true
+	}
 
 	// The active panel's overlay gets first refusal wherever the event lands:
 	// a press outside it dismisses it and falls through (core.MouseHandler),
@@ -540,7 +639,12 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	if pm.mouseTabRow(ev, mx, my) || pm.mouseCombo(ev, mx, my) {
 		return true
 	}
-	return pm.mousePanel(ev, my)
+	if pm.framed && pm.rect.Contains(mx, my) && !pm.contentRect().Contains(mx, my) &&
+		ev.Buttons() == tcell.Button1 {
+		pm.press.Fresh(ev)
+		return true
+	}
+	return pm.mousePanel(ev, mx, my)
 }
 
 // mouseRelease ends every latch on a release and forwards it: to the stranded
@@ -570,8 +674,13 @@ func (pm *PanelManager) mouseComboScrollbar(ev *tcell.EventMouse, fresh bool) bo
 		return false
 	}
 	listX, listW, listH := pm.comboGeom()
-	return core.HandleScrollbarDrag(ev, listX+listW-1, pm.contentY(), listH,
+	handled := core.HandleScrollbarDrag(ev, listX+listW-1, pm.contentY(), listH,
 		len(pm.panels), fresh, &pm.comboSbDragging, &pm.comboScroll)
+	if handled {
+		// Keep chrome ownership if resize closes the combo before release.
+		pm.press.Fresh(ev)
+	}
+	return handled
 }
 
 // mouseForeign routes a drag whose press a panel took. The panel that took the
@@ -594,9 +703,12 @@ func (pm *PanelManager) mouseTabRow(ev *tcell.EventMouse, mx, my int) bool {
 	if my != pm.rect.Y || ev.Buttons() != tcell.Button1 {
 		return false
 	}
+	if pm.framed && !pm.tabRect().Contains(mx, my) {
+		return false
+	}
 	// Combo toggle arrow. Draw shows it only when there are panels; with none,
 	// the click falls through as one elsewhere on the empty bar does.
-	if len(pm.panels) > 0 && mx >= pm.rect.X+pm.rect.W-4 {
+	if len(pm.panels) > 0 && pm.arrowRect().Contains(mx, my) {
 		if !pm.press.Fresh(ev) {
 			// Same physical press; don't re-toggle on resent motion.
 			return true
@@ -668,7 +780,7 @@ func (pm *PanelManager) mouseCombo(ev *tcell.EventMouse, mx, my int) bool {
 }
 
 // mousePanel is the last zone: the active panel's content area.
-func (pm *PanelManager) mousePanel(ev *tcell.EventMouse, my int) bool {
+func (pm *PanelManager) mousePanel(ev *tcell.EventMouse, mx, my int) bool {
 	// A press claimed above owns the gesture until release, so held-Button1
 	// resends must not reach the panel underneath. The zones above return early
 	// only while their latch still matches: selecting from the drop-down closes it,
@@ -678,8 +790,10 @@ func (pm *PanelManager) mousePanel(ev *tcell.EventMouse, my int) bool {
 		return true
 	}
 
-	if p := pm.ActivePanel(); p != nil && my >= pm.contentY() {
-		return p.HandleMouse(ev)
+	if p := pm.ActivePanel(); p != nil {
+		if pm.framed && pm.contentRect().Contains(mx, my) || !pm.framed && my >= pm.contentY() {
+			return p.HandleMouse(ev)
+		}
 	}
 	return false
 }

@@ -10,8 +10,8 @@ import (
 )
 
 // Which of core's control interfaces each layout type implements; see the
-// widgets package's control_test.go for why these are pinned. PanelManager is
-// not a Focusable: its panels are, through Activatable.
+// widgets package's control_test.go for why these are pinned. PanelManager's
+// focus controls its optional frame, independently of its panels' Activatable.
 var (
 	_ interface {
 		core.Focusable
@@ -20,6 +20,7 @@ var (
 		core.MouseHandler
 	} = (*Splitter)(nil)
 	_ interface {
+		core.Focusable
 		core.Bounded
 		core.KeyHandler
 		core.MouseHandler

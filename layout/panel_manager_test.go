@@ -1,11 +1,462 @@
 package layout
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestComboScrollbarGestureStaysOwnedAfterClose(t *testing.T) {
+	for _, framed := range []bool{false, true} {
+		for _, close := range []struct {
+			name string
+			run  func(*PanelManager)
+		}{
+			{"narrow-resize", func(pm *PanelManager) {
+				width := 0
+				if framed {
+					width = 5
+				}
+				pm.SetBounds(3, 2, width, 12)
+			}},
+			{"short-resize", func(pm *PanelManager) {
+				height := 1
+				if framed {
+					height = 2
+				}
+				pm.SetBounds(3, 2, 70, height)
+			}},
+			{"framing-toggle", func(pm *PanelManager) {
+				pm.SetFramed(false)
+				pm.SetBounds(3, 2, 70, 2)
+				pm.SetFramed(true)
+			}},
+			{"escape", func(pm *PanelManager) {
+				pm.HandleKey(tuikittest.Key(tcell.KeyEscape, tcell.ModNone))
+			}},
+		} {
+			t.Run(fmt.Sprintf("%t/%s", framed, close.name), func(t *testing.T) {
+				pm := NewPanelManager()
+				pm.SetFramed(framed)
+				for i := range 30 {
+					pm.AddPanel(&fakePanel{title: fmt.Sprint(i)})
+				}
+				pm.SetBounds(3, 2, 70, 12)
+				arrow := pm.Bounds().Right() - 3
+				pm.HandleMouse(tuikittest.Press(arrow, 2))
+				pm.HandleMouse(tuikittest.Release(arrow, 2))
+				x, w, _ := pm.comboGeom()
+				pm.HandleMouse(tuikittest.Press(x+w-1, pm.contentY()+3))
+				if !pm.comboSbDragging {
+					t.Fatal("fixture did not start a combo scrollbar drag")
+				}
+				p := pm.ActivePanel().(*fakePanel)
+				p.mouse = nil
+				close.run(pm)
+				if pm.comboOpen || pm.comboSbDragging {
+					t.Fatal("combo or its scrollbar drag survived closing")
+				}
+				pm.SetBounds(3, 2, 70, 12)
+				pm.HandleMouse(tuikittest.Press(10, 7))
+				pm.HandleMouse(tuikittest.Press(100, 30))
+				if len(p.mouse) != 0 {
+					t.Fatalf("closed scrollbar's held press reached the child: %v", p.mouse)
+				}
+				pm.HandleMouse(tuikittest.Release(100, 30))
+				if !slices.Equal(p.mouse, []tcell.ButtonMask{tcell.ButtonNone}) {
+					t.Fatal("child did not receive the release")
+				}
+				pm.HandleMouse(tuikittest.Press(10, 7))
+				if !slices.Equal(p.mouse, []tcell.ButtonMask{tcell.ButtonNone, tcell.Button1}) {
+					t.Fatal("next fresh child press did not recover after release")
+				}
+			})
+		}
+	}
+}
+
+func TestPanelManagerFramedTabsAndComboUseDrawnInnerGeometry(t *testing.T) {
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	for i := range 30 {
+		title := fmt.Sprintf("Tab %02d 界", i)
+		if i == 28 {
+			title = "Long query 界 with more than twenty columns"
+		}
+		pm.AddPanel(&framePanel{fakePanel: fakePanel{title: title, closable: i != 0}, dirty: i == 29})
+	}
+	pm.SetBounds(3, 2, 70, 10)
+	s := tuikittest.NewScreen(80, 16)
+	pm.SetActiveIndex(28)
+	pm.Draw(s)
+	first, tabs := pm.tabStrip()
+	long := tabs[28-first][0]
+	if s.Text(long.X, 2, long.W) != " "+core.Truncate(pm.panels[28].Title(), 20)+" " {
+		t.Fatal("long Unicode title did not fit its complete drawn segment")
+	}
+	pm.SetActiveIndex(29)
+	pm.Draw(s)
+	first, tabs = pm.tabStrip()
+	visible := 29 - first
+	if visible < 0 || visible >= len(tabs) {
+		t.Fatal("last active tab was not scrolled into view")
+	}
+	label := tabs[visible][0]
+	if s.Text(label.X, 2, label.W) != " Tab 29 界* " {
+		t.Fatal("dirty Unicode caption was clipped or double-inset")
+	}
+	closed := -1
+	pm.OnCloseTab = func(i int) { closed = i }
+	close := tabs[visible][1]
+	pm.HandleMouse(tuikittest.Press(close.X, 2))
+	if closed != 29 {
+		t.Fatalf("drawn close glyph closed %d, want 29", closed)
+	}
+	pm.HandleMouse(tuikittest.Release(close.X, 2))
+	pm.SetActiveIndex(0)
+	pm.Draw(s)
+	if s.Text(4, 2, core.DisplayWidth(" Tab 00 界 ")) != " Tab 00 界 " {
+		t.Fatal("first nonclosable label is not at the single inset")
+	}
+	_, tabs = pm.tabStrip()
+	if tabs[0][1].W != 0 {
+		t.Fatal("nonclosable tab acquired a close target")
+	}
+	pm.SetActiveIndex(29)
+	arrowX := pm.Bounds().Right() - 3
+	pm.HandleMouse(tuikittest.Press(arrowX, 2))
+	pm.HandleMouse(tuikittest.Release(arrowX, 2))
+	pm.Draw(s)
+	listX, listW, listH := pm.comboGeom()
+	if listX < 4 || listX+listW > pm.Bounds().Right()-1 || listH != 8 {
+		t.Fatalf("combo escaped inset: %d,%d,%d", listX, listW, listH)
+	}
+	if s.Text(listX+1, 3+listH-1, core.DisplayWidth("Tab 29 界")) != "Tab 29 界" {
+		t.Fatal("combo did not keep the active last row visible above the bottom border")
+	}
+	assertPanelFrame(t, s, pm.Bounds(), theme.StyleBorder())
+	pm.HandleMouse(tuikittest.Mouse(listX+1, 4, tcell.WheelUp))
+	pm.Draw(s)
+	want := pm.comboScroll + 1
+	if s.Text(listX+1, 4, 6) != fmt.Sprintf("Tab %02d", want) {
+		t.Fatal("fixture did not draw the combo row being clicked")
+	}
+	pm.HandleMouse(tuikittest.Press(listX+1, 4))
+	pm.HandleMouse(tuikittest.Release(listX+1, 4))
+	if pm.comboOpen || pm.ActiveIndex() != want {
+		t.Fatal("combo hit-test disagreed with the rendered row")
+	}
+	pm.HandleMouse(tuikittest.Press(arrowX, 2))
+	pm.HandleMouse(tuikittest.Release(arrowX, 2))
+	pm.HandleMouse(tuikittest.Press(listX+listW-1, 6))
+	pm.HandleMouse(tuikittest.Press(100, 30))
+	if !pm.comboOpen || pm.ActiveIndex() != want || pm.comboScroll != pm.comboScrollMax(listH) {
+		t.Fatal("combo scrollbar lost its drag across the frame")
+	}
+	pm.HandleMouse(tuikittest.Release(100, 30))
+	pm.SetBounds(3, 2, 70, 5)
+	if pm.comboScroll > pm.active || pm.active >= pm.comboScroll+3 {
+		t.Fatal("resize left the active combo row hidden")
+	}
+	pm.SetBounds(3, 2, 5, 5)
+	if pm.comboOpen || pm.comboSbDragging {
+		t.Fatal("resize retained a combo without drawable chrome")
+	}
+	pm.SetBounds(3, 2, 70, 5)
+	pm.setComboOpen(true)
+	pm.SetBounds(3, 2, 70, 2)
+	if pm.comboOpen {
+		t.Fatal("zero-height content retained an invisible combo")
+	}
+	pm.SetFramed(false)
+	pm.setComboOpen(true)
+	if !pm.comboOpen {
+		t.Fatal("fixture did not open a list with legacy one-row content")
+	}
+	pm.SetFramed(true)
+	if pm.comboOpen {
+		t.Fatal("enabling the frame retained a now-invisible combo")
+	}
+}
+
+func TestPanelManagerFramedChildPopupCanCrossFrameAndDismissThere(t *testing.T) {
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	p := &framePanel{fakePanel: fakePanel{title: "A"}, popup: true}
+	pm.AddPanel(p)
+	pm.SetBounds(3, 2, 50, 12)
+	s := tuikittest.NewScreen(60, 18)
+	pm.Draw(s)
+	if s.Text(3, 4, 5) != "popup" {
+		t.Fatal("frame clipped or overpainted a legitimate child popup")
+	}
+	pm.HandleMouse(tuikittest.Mouse(52, 2, tcell.Button2))
+	if p.popup || !slices.Equal(p.mouse, []tcell.ButtonMask{tcell.Button2}) {
+		t.Fatal("frame swallowed a child overlay's dismiss press")
+	}
+	pm.HandleMouse(tuikittest.Release(52, 2))
+	p.mouse = nil
+	for _, point := range [][2]int{{3, 5}, {52, 5}, {20, 13}, {10, 1}, {10, 14}} {
+		pm.HandleMouse(tuikittest.Mouse(point[0], point[1], tcell.WheelDown))
+	}
+	if len(p.mouse) != 0 {
+		t.Fatal("non-content positions reached the child without an owned gesture/overlay")
+	}
+	p.popup = true
+	pm.setComboOpen(true)
+	pm.Draw(s)
+	x, _, _ := pm.comboGeom()
+	if s.Text(x+1, 3, 1) != "A" {
+		t.Fatal("child was drawn above the PanelManager combo")
+	}
+}
+
+type framePanel struct {
+	fakePanel
+	rect  core.Rect
+	dirty bool
+	popup bool
+	draws int
+}
+
+func (p *framePanel) SetBounds(x, y, w, h int) { p.rect = core.Rect{X: x, Y: y, W: w, H: h} }
+func (p *framePanel) Dirty() bool              { return p.dirty }
+func (p *framePanel) OverlayActive() bool      { return p.popup }
+func (p *framePanel) Draw(s tcell.Screen) {
+	p.draws++
+	core.FillRect(s, p.rect, '.', theme.StylePanel())
+	if p.popup {
+		core.DrawText(s, p.rect.X-1, p.rect.Y+1, theme.StyleDialog(), "popup")
+	}
+}
+func (p *framePanel) HandleMouse(ev *tcell.EventMouse) bool {
+	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
+		p.popup = false
+	}
+	return p.fakePanel.HandleMouse(ev)
+}
+
+func assertPanelFrame(t *testing.T, s *tuikittest.Screen, r core.Rect, style tcell.Style) {
+	t.Helper()
+	for _, point := range []struct {
+		x, y int
+		want rune
+	}{
+		{r.X, r.Y, '┌'}, {r.Right() - 1, r.Y, '┐'},
+		{r.X, r.Bottom() - 1, '└'}, {r.Right() - 1, r.Bottom() - 1, '┘'},
+	} {
+		if s.RuneAt(point.x, point.y) != point.want || s.StyleAt(point.x, point.y) != style {
+			t.Fatalf("frame corner (%d,%d) = %q %v, want %q %v",
+				point.x, point.y, s.RuneAt(point.x, point.y), s.StyleAt(point.x, point.y), point.want, style)
+		}
+	}
+	for y := r.Y + 1; y < r.Bottom()-1; y++ {
+		for _, x := range []int{r.X, r.Right() - 1} {
+			if s.RuneAt(x, y) != '│' || s.StyleAt(x, y) != style {
+				t.Fatalf("frame side overwritten at %d,%d", x, y)
+			}
+		}
+	}
+	for x := r.X + 1; x < r.Right()-1; x++ {
+		if s.RuneAt(x, r.Bottom()-1) != '─' || s.StyleAt(x, r.Bottom()-1) != style {
+			t.Fatalf("frame bottom overwritten at %d", x)
+		}
+	}
+}
+
+func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	pm := NewPanelManager()
+	a := &framePanel{fakePanel: fakePanel{title: "A"}}
+	b := &framePanel{fakePanel: fakePanel{title: "B"}}
+	pm.AddPanel(a)
+	pm.AddPanel(b)
+	pm.SetBounds(2, 2, 36, 10)
+	if want := (core.Rect{X: 2, Y: 3, W: 36, H: 9}); a.rect != want {
+		t.Fatalf("default child bounds = %v, want legacy %v", a.rect, want)
+	}
+	pm.SetFramed(true)
+	want := core.Rect{X: 3, Y: 3, W: 34, H: 8}
+	if a.rect != want {
+		t.Fatalf("framed child bounds = %v, want %v", a.rect, want)
+	}
+	s := tuikittest.NewScreen(44, 18)
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, focused := range []bool{false, true} {
+			pm.Focus(focused)
+			pm.Draw(s)
+			style := theme.StyleBorder()
+			if focused {
+				style = theme.StyleActiveBorder()
+			}
+			assertPanelFrame(t, s, pm.Bounds(), style)
+			if s.RuneAt(want.X, want.Y) != '.' || pm.ActiveIndex() != 0 {
+				t.Fatal("frame changed the selected tab or overwrote the child")
+			}
+			if s.RuneAt(20, 2) != '─' || s.StyleAt(20, 2) != style {
+				t.Fatal("unused caption row is not a continuous border")
+			}
+		}
+	}
+	pm.SetActiveIndex(1)
+	if b.rect != want {
+		t.Fatal("tab switch did not use the same inset")
+	}
+	pm.SetBounds(4, 3, 30, 8)
+	if b.rect != (core.Rect{X: 5, Y: 4, W: 28, H: 6}) {
+		t.Fatal("resize did not update the shared inset")
+	}
+	pm.SetFramed(false)
+	if b.rect != (core.Rect{X: 4, Y: 4, W: 30, H: 7}) {
+		t.Fatal("disabling the frame did not restore legacy geometry")
+	}
+	pm.SetFramed(true)
+	pm.RemovePanel(1)
+	pm.RemovePanel(0)
+	pm.EmptyText = ""
+	pm.Draw(s)
+	assertPanelFrame(t, s, pm.Bounds(), theme.StyleActiveBorder())
+	if s.RuneAt(5, 4) != ' ' || s.RuneAt(10, 3) != '─' {
+		t.Fatal("removing the last panel left old content or broke the frame")
+	}
+}
+
+func TestPanelManagerFramedTinySizesNeverPaintOrRouteOutside(t *testing.T) {
+	for w := -1; w <= 7; w++ {
+		for h := -1; h <= 5; h++ {
+			t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
+				pm := NewPanelManager()
+				pm.SetFramed(true)
+				p := &framePanel{fakePanel: fakePanel{title: "long dirty title", closable: true}, dirty: true}
+				pm.AddPanel(p)
+				pm.SetBounds(3, 2, w, h)
+				want := core.Rect{X: 4, Y: 3, W: max(0, w-2), H: max(0, h-2)}
+				if p.rect != want {
+					t.Fatalf("tiny child = %v, want %v", p.rect, want)
+				}
+				s := tuikittest.NewScreen(16, 10)
+				core.FillRect(s, core.Rect{W: 16, H: 10}, '!', theme.StylePanel())
+				pm.Draw(s)
+				for y := range 10 {
+					for x := range 16 {
+						if !pm.Bounds().Contains(x, y) && s.RuneAt(x, y) != '!' {
+							t.Fatalf("painted outside %v at %d,%d", pm.Bounds(), x, y)
+						}
+					}
+				}
+				if w >= 2 && h >= 2 {
+					assertPanelFrame(t, s, pm.Bounds(), theme.StyleBorder())
+				} else if w > 0 && h > 0 {
+					for y := 2; y < 2+h; y++ {
+						for x := 3; x < 3+w; x++ {
+							glyph := '│'
+							if h == 1 {
+								glyph = '─'
+							}
+							if s.RuneAt(x, y) != glyph {
+								t.Fatal("tiny frame disappeared instead of drawing an in-bounds degenerate border")
+							}
+						}
+					}
+				}
+				if (want.W == 0 || want.H == 0) && p.draws != 0 {
+					t.Fatal("empty child was still drawn")
+				}
+				pm.setComboOpen(true)
+				if pm.comboOpen != (w >= 6 && h >= 3) {
+					t.Fatal("tiny combo visibility differs from drawable chrome/content")
+				}
+				pm.setComboOpen(false)
+				pm.HandleMouse(tuikittest.Press(3, 2))
+				for _, button := range p.mouse {
+					if button == tcell.Button1 {
+						t.Fatal("tiny border press reached the child")
+					}
+				}
+			})
+		}
+	}
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	pm.SetBounds(3, 2, 8, 4)
+	pm.EmptyText = "this caption cannot overwrite corners"
+	s := tuikittest.NewScreen(16, 10)
+	pm.Draw(s)
+	assertPanelFrame(t, s, pm.Bounds(), theme.StyleBorder())
+}
+
+func TestPanelManagerFramedBorderOwnsPressAndChildKeepsOutsideDrag(t *testing.T) {
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	a := &framePanel{fakePanel: fakePanel{title: "A"}}
+	b := &framePanel{fakePanel: fakePanel{title: "B"}}
+	pm.AddPanel(a)
+	pm.AddPanel(b)
+	pm.SetBounds(3, 2, 50, 12)
+	for _, point := range [][2]int{{3, 2}, {52, 2}, {3, 5}, {52, 5}, {20, 13}} {
+		a.mouse, b.mouse = nil, nil
+		if !pm.HandleMouse(tuikittest.Press(point[0], point[1])) {
+			t.Fatal("border press was not claimed")
+		}
+		pm.HandleMouse(tuikittest.Press(10, 6))
+		if !pm.HandleMouse(tuikittest.Press(90, 30)) {
+			t.Fatal("border hold outside was not consumed")
+		}
+		if len(a.mouse) != 0 || len(b.mouse) != 0 || pm.comboOpen || pm.ActiveIndex() != 0 {
+			t.Fatal("border gesture leaked into a child or tab control")
+		}
+		pm.HandleMouse(tuikittest.Release(90, 30))
+	}
+	a.mouse = nil
+	pm.HandleMouse(tuikittest.Press(10, 6))
+	pm.HandleMouse(tuikittest.Press(3, 5))
+	pm.HandleMouse(tuikittest.Press(90, 30))
+	pm.HandleMouse(tuikittest.Release(90, 30))
+	if !slices.Equal(a.mouse, []tcell.ButtonMask{tcell.Button1, tcell.Button1, tcell.Button1, tcell.ButtonNone}) {
+		t.Fatalf("child did not keep its outside drag: %v", a.mouse)
+	}
+	a.mouse, b.mouse = nil, nil
+	pm.HandleMouse(tuikittest.Press(3, 5))
+	pm.SetBounds(4, 3, 48, 10)
+	pm.SetActiveIndex(1)
+	pm.HandleMouse(tuikittest.Press(10, 6))
+	pm.HandleMouse(tuikittest.Release(90, 30))
+	if !slices.Equal(a.mouse, []tcell.ButtonMask{tcell.ButtonNone}) ||
+		!slices.Equal(b.mouse, []tcell.ButtonMask{tcell.ButtonNone}) {
+		t.Fatal("resize/tab switch lost the frame press latch or its releases")
+	}
+	pm.HandleMouse(tuikittest.Press(10, 6))
+	if b.mouse[len(b.mouse)-1] != tcell.Button1 {
+		t.Fatal("fresh child press did not recover after release")
+	}
+	pm = NewPanelManager()
+	pm.SetFramed(true)
+	op := &openerPanel{fakePanel: fakePanel{title: "Opener"}, pm: pm}
+	pm.AddPanel(op)
+	pm.SetBounds(3, 2, 50, 12)
+	pm.HandleMouse(tuikittest.Press(10, 6))
+	if op.opened == nil {
+		t.Fatal("child press did not switch panels")
+	}
+	pm.SetBounds(5, 3, 48, 10)
+	pm.HandleMouse(tuikittest.Press(5, 4))
+	pm.HandleMouse(tuikittest.Press(90, 30))
+	if len(op.opened.mouse) != 0 {
+		t.Fatal("stranded child's drag reached its replacement across the frame")
+	}
+	pm.HandleMouse(tuikittest.Release(90, 30))
+	if !slices.Equal(op.mouse, []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone}) ||
+		!slices.Equal(op.opened.mouse, []tcell.ButtonMask{tcell.ButtonNone}) {
+		t.Fatal("stranded framed child or its replacement lost the release")
+	}
+}
 
 // fakePanel is a minimal Panel (+ optionally Closable) for PanelManager
 // tests that don't need real rendering or input handling.
