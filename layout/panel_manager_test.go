@@ -867,3 +867,36 @@ func TestPanelManagerStripFollowsRemoveAndResize(t *testing.T) {
 		t.Fatalf("after widening: strip [%d,%d) of %d", first, first+len(segs), pm.Count())
 	}
 }
+
+// Tab titles are drawn whole while every tab fits; when they stop fitting the
+// longest are shortened, no further than they must be, before any tab scrolls
+// out of sight; and only below tabTitleMin does the strip scroll.
+func TestPanelManagerShortensLongTitlesBeforeHidingTabs(t *testing.T) {
+	const long = "Object Explorer Details" // 23 columns
+	pm := NewPanelManager()
+	pm.SetFramed(true)
+	pm.AddPanel(&fakePanel{title: long})
+	for i := range 3 {
+		pm.AddPanel(&fakePanel{title: fmt.Sprintf("Query %d", i+1), closable: true})
+	}
+	pm.SetActiveIndex(3)
+	labels := func(w int) (hidden int, first string) {
+		pm.SetBounds(0, 0, w, 6)
+		s := tuikittest.NewScreen(w, 6)
+		pm.Draw(s)
+		_, segs := pm.tabStrip()
+		return len(pm.panels) - len(segs), tabLabelText(pm.panels[0], pm.tabLimit)
+	}
+	full := 0 // the narrowest width that shows every title whole
+	for w := 40; full == 0; w++ {
+		if missing, got := labels(w); missing == 0 && got == long {
+			full = w
+		}
+	}
+	if missing, got := labels(full - 2); missing != 0 || got == long || core.DisplayWidth(got) <= tabTitleMin {
+		t.Fatalf("two columns short: %d hidden, first title %q, want it cut but past %d", missing, got, tabTitleMin)
+	}
+	if missing, got := labels(full - 10); missing == 0 || got != core.Truncate(long, tabTitleMin) {
+		t.Fatalf("far too narrow: %d hidden, first title %q", missing, got)
+	}
+}

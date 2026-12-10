@@ -76,6 +76,7 @@ type TreeView struct {
 	scroll                int
 	active                bool
 	hideInactiveSelection bool
+	insetScrollbar        bool // see SetInsetScrollbar
 
 	// scrollX is the horizontal scroll offset, in display columns, applied to every
 	// row's rendered content. contentW is the widest row across tv.nodes,
@@ -165,8 +166,37 @@ func (tv *TreeView) SetRootContentLeftPadding(padding int) {
 	tv.clampScrollX()
 }
 
-func (tv *TreeView) textRect(depth int) core.Rect {
+// SetInsetScrollbar draws the vertical scrollbar on the last column inside
+// the right border rather than over the border itself, which the rows then
+// give up while the bar shows. For a view whose right border is not its own to
+// draw on: one a joined layout.Splitter bar shares, where the bar's drag would
+// take every press meant for the scrollbar.
+func (tv *TreeView) SetInsetScrollbar(v bool) {
+	tv.insetScrollbar = v
+	tv.clampScrollX()
+}
+
+// rowsRect is the area the rows draw in and hit-test against: the rect inside
+// the border, less the column an inset scrollbar takes while it shows.
+func (tv *TreeView) rowsRect() core.Rect {
 	r := tv.rect.Inner(1)
+	if tv.insetScrollbar && r.W > 1 && r.H > 0 && len(tv.nodes) > r.H {
+		r.W--
+	}
+	return r
+}
+
+// vbarX is the column the vertical scrollbar is drawn on: the right border,
+// or the column inside it (SetInsetScrollbar).
+func (tv *TreeView) vbarX() int {
+	if r := tv.rowsRect(); r.W < tv.rect.Inner(1).W {
+		return r.Right()
+	}
+	return tv.rect.Right() - 1
+}
+
+func (tv *TreeView) textRect(depth int) core.Rect {
+	r := tv.rowsRect()
 	r.W, r.H = max(0, r.W), max(0, r.H)
 	padding := tv.contentLeftPadding
 	if depth == 0 && tv.rootContentLeftPadding != nil {
@@ -537,7 +567,7 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		} else if node.Dim {
 			style = style.Foreground(theme.StyleDisabled().GetForeground())
 		}
-		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}, ' ', style)
+		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: tv.rowsRect().W, H: 1}, ' ', style)
 
 		// The whole row (indent, expander, icon, label) is built as one logical line
 		// and drawn through DrawTextOffset, so tv.scrollX shifts it uniformly and wide
@@ -569,8 +599,12 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 	if len(tv.nodes) > inner.H {
 		sbStyle := theme.StyleBorder()
 		sbThumb := theme.StyleScrollThumb()
-		core.DrawScrollbar(s, tv.rect.Right()-1, inner.Y, inner.H,
-			len(tv.nodes), inner.H, tv.scroll, sbStyle, sbThumb)
+		track := '│'
+		if tv.vbarX() != tv.rect.Right()-1 {
+			track = '░' // inset: a │ beside the border would double it
+		}
+		core.DrawScrollbarTrack(s, tv.vbarX(), inner.Y, inner.H,
+			len(tv.nodes), inner.H, tv.scroll, track, sbStyle, sbThumb)
 	}
 	if maxScroll := tv.maxScrollX(); maxScroll > 0 {
 		text := tv.textRect(1)

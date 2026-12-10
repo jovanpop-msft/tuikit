@@ -541,3 +541,56 @@ func TestDataGridDrawsLineBreaksInACellAsSpaces(t *testing.T) {
 		t.Errorf("grid drew:\n%s\nwant the cell as %q", s.Snapshot(), "line1 line2 end")
 	}
 }
+
+// SetFrameEdges drops the bars a frame's border replaces: the leading one on
+// a framed left, and on a framed right the closing bar the last column's
+// width puts on the grid's edge — in the header, its junction, data and group
+// rows alike — and shades the scrollbar track. A bar short of the edge, and
+// every one between columns, still draws.
+func TestDataGridFrameEdgesDropOnlyTheBarsOnTheFrame(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Default)
+	rows := [][]string{{"group", "", ""}, {"a", "1", "2"}}
+	for range 20 {
+		rows = append(rows, []string{"r", "1", "2"})
+	}
+	g := NewDataGrid()
+	g.SetBounds(0, 0, 30, 8)
+	g.SetLeadingSeparator(true)
+	g.SetFillLastColumn(true)
+	g.SetSource([]string{"Name", "Count", "Total"}, kindSource{
+		rows:  rows,
+		kinds: append([]RowKind{RowGroup}, make([]RowKind, 21)...),
+	})
+	g.SetFrameEdges(true, true)
+	s := tuikittest.NewScreen(30, 8)
+	g.Draw(s)
+	inner := g.ColumnWidth(0) - 1 // Name's closing bar
+	for _, y := range []int{0, 2, 3} {
+		if got, _, _ := s.Get(0, y); got != " " {
+			t.Errorf("row %d: leading bar %q drawn against a framed left", y, got)
+		}
+		if got, _, _ := s.Get(inner, y); y != 2 && got != "|" { // row 2's label spills
+			t.Errorf("row %d: bar between columns = %q, want |", y, got)
+		}
+	}
+	if got, _, _ := s.Get(0, 1); got != "─" {
+		t.Errorf("header line's left end = %q, want a plain ─ for the frame to join", got)
+	}
+	if got, _, _ := s.Get(29, 1); got != "─" {
+		t.Errorf("header line's right end = %q, want a plain ─", got)
+	}
+	if got, _, _ := s.Get(29, 0); got != " " {
+		t.Errorf("header's closing bar %q drawn against a framed right", got)
+	}
+	if got, _, _ := s.Get(29, 6); got != "░" && got != "█" {
+		t.Errorf("scrollbar track against a framed right = %q, want shaded", got)
+	}
+
+	g.SetFrameEdges(true, false)
+	g.Draw(s)
+	if got, _, _ := s.Get(29, 0); got != "|" {
+		t.Errorf("unframed right lost its closing bar: %q", got)
+	}
+}

@@ -508,6 +508,9 @@ tuikit/
 │               Framed children lose two columns and one additional row.
 │               Focus/Focused control the frame, not panel activation;
 │               hosts synchronize their own workspace focus separately.
+│               splitter_join.go: Splitter.SetJoinedFrames, where two
+│               framed panes share the bar as one border and Draw (called
+│               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼.
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a

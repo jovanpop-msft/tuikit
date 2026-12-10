@@ -43,6 +43,7 @@ type Splitter struct {
 	label    string // optional label drawn on the splitter bar
 	active   bool   // see Focus
 	collapse SplitterCollapse
+	joined   bool // see SetJoinedFrames
 
 	// press is held from the first Button1 of a gesture until its release,
 	// wherever the press landed: HandleMouse calls Fresh on every event, not only
@@ -127,6 +128,23 @@ func (sp *Splitter) SetCollapsed(c SplitterCollapse) {
 	}
 }
 
+// SetJoinedFrames makes the bar the one border two framed panes share, instead
+// of a line of its own between their two borders: FirstRect and SecondRect
+// each take the bar's cell as well, so each pane's frame draws its edge on it,
+// and Draw, called after both panes, joins the frames there — ┬ and ┴ (├ and ┤
+// for a horizontal bar) at the ends, and a tee or cross wherever a line drawn
+// inside either pane meets the bar. The bar saves the two columns (or rows)
+// the separate borders cost. A label is not drawn in this mode. Dragging and
+// Ctrl+Arrow work as before; a host routing the mouse must still offer every
+// event to HandleMouse before either pane, since the bar's cell is in both.
+func (sp *Splitter) SetJoinedFrames(v bool) { sp.joined = v }
+
+// JoinedFrames reports whether SetJoinedFrames is on.
+func (sp *Splitter) JoinedFrames() bool { return sp.joined }
+
+// Dragging reports whether a mouse drag of the bar is in progress.
+func (sp *Splitter) Dragging() bool { return sp.dragging }
+
 // Collapsed returns the pane SetCollapsed hid, or CollapseNone.
 func (sp *Splitter) Collapsed() SplitterCollapse { return sp.collapse }
 
@@ -180,7 +198,8 @@ func (sp *Splitter) setPos(target int) {
 }
 
 // FirstRect returns the rect for the first (top or left) pane: the whole rect
-// when the second is collapsed, an empty one at the start when it is.
+// when the second is collapsed, an empty one at the start when it is. With
+// SetJoinedFrames it ends on the bar rather than before it.
 func (sp *Splitter) FirstRect() core.Rect {
 	switch sp.collapse {
 	case CollapseFirst:
@@ -191,15 +210,19 @@ func (sp *Splitter) FirstRect() core.Rect {
 	case CollapseSecond:
 		return sp.rect
 	}
-	pos := sp.SplitPos()
-	if sp.dir == SplitterHorizontal {
-		return core.Rect{X: sp.rect.X, Y: sp.rect.Y, W: sp.rect.W, H: pos - sp.rect.Y}
+	end := sp.SplitPos() // one past the pane: the bar, or past it when joined
+	if sp.joined {
+		end++
 	}
-	return core.Rect{X: sp.rect.X, Y: sp.rect.Y, W: pos - sp.rect.X, H: sp.rect.H}
+	if sp.dir == SplitterHorizontal {
+		return core.Rect{X: sp.rect.X, Y: sp.rect.Y, W: sp.rect.W, H: end - sp.rect.Y}
+	}
+	return core.Rect{X: sp.rect.X, Y: sp.rect.Y, W: end - sp.rect.X, H: sp.rect.H}
 }
 
 // SecondRect returns the rect for the second (bottom or right) pane: the
 // whole rect when the first is collapsed, an empty one at the end when it is.
+// With SetJoinedFrames it starts on the bar rather than after it.
 func (sp *Splitter) SecondRect() core.Rect {
 	switch sp.collapse {
 	case CollapseFirst:
@@ -210,18 +233,25 @@ func (sp *Splitter) SecondRect() core.Rect {
 		}
 		return core.Rect{X: sp.rect.Right(), Y: sp.rect.Y, H: sp.rect.H}
 	}
-	pos := sp.SplitPos()
-	if sp.dir == SplitterHorizontal {
-		afterBar := pos + 1
-		return core.Rect{X: sp.rect.X, Y: afterBar, W: sp.rect.W, H: sp.rect.Y + sp.rect.H - afterBar}
+	start := sp.SplitPos() + 1 // the pane's first cell: past the bar, or on it when joined
+	if sp.joined {
+		start--
 	}
-	afterBar := pos + 1
-	return core.Rect{X: afterBar, Y: sp.rect.Y, W: sp.rect.X + sp.rect.W - afterBar, H: sp.rect.H}
+	if sp.dir == SplitterHorizontal {
+		return core.Rect{X: sp.rect.X, Y: start, W: sp.rect.W, H: sp.rect.Y + sp.rect.H - start}
+	}
+	return core.Rect{X: start, Y: sp.rect.Y, W: sp.rect.X + sp.rect.W - start, H: sp.rect.H}
 }
 
-// Draw renders the divider line, or nothing while collapsed or empty.
+// Draw renders the divider line, or nothing while collapsed or empty. With
+// SetJoinedFrames it joins the two panes' frames on the bar instead (see
+// drawJoined), so it must then be called after both panes have drawn.
 func (sp *Splitter) Draw(s tcell.Screen) {
 	if sp.collapse != CollapseNone || sp.rect.W <= 0 || sp.rect.H <= 0 {
+		return
+	}
+	if sp.joined {
+		sp.drawJoined(s)
 		return
 	}
 	p := theme.Active()

@@ -361,8 +361,15 @@ func DrawBoxTitle(s tcell.Screen, r Rect, title string, borderStyle, titleStyle 
 // total item count; visible how many fit on screen; offset the first visible
 // item index.
 func DrawScrollbar(s tcell.Screen, x, y, h, total, visible, offset int, style, thumbStyle tcell.Style) {
+	DrawScrollbarTrack(s, x, y, h, total, visible, offset, '│', style, thumbStyle)
+}
+
+// DrawScrollbarTrack is DrawScrollbar with the track drawn in track rather
+// than │: a scrollbar not drawn over a border, where a │ track beside the
+// border would read as a second line.
+func DrawScrollbarTrack(s tcell.Screen, x, y, h, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
 	for i := range h {
-		PutRune(s, x, y+i, '│', style)
+		PutRune(s, x, y+i, track, style)
 	}
 	if total <= visible || total == 0 {
 		return
