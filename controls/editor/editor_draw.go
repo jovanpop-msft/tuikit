@@ -17,6 +17,9 @@ const gutterW = 5 // " NNN "
 
 // Draw renders the editor.
 func (e *Editor) Draw(s tcell.Screen) {
+	if e.rect.W <= 0 || e.rect.H <= 0 {
+		return
+	}
 	p := theme.Active()
 	bgStyle := theme.On(p.EditorBg, p.Text)
 	gutterStyle := theme.On(p.EditorBg, p.EditorLineNum)
@@ -30,6 +33,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 		e.drawWrapped(s, contentX, contentW, gw, gutterStyle)
 		return
 	}
+	contentW = e.textWidth(e.doc.Len())
 
 	selStyle := theme.StyleSelected()
 	matchStyle := theme.StyleSearchMatch()
@@ -45,8 +49,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 			core.FillRect(s, core.Rect{X: e.rect.X, Y: y, W: gw, H: 1}, ' ', gutterStyle)
 			if lineIdx < e.doc.Len() {
 				num := strconv.Itoa(lineIdx + 1)
-				gx := e.rect.X + gw - 1 - len(num)
-				core.DrawText(s, gx, y, gutterStyle, num)
+				core.DrawTextRight(s, e.rect.X, y, gw-1, gutterStyle, num)
 			}
 		}
 
@@ -275,15 +278,52 @@ func (e *Editor) runStyles(runs []ColorRun, n int, def tcell.Style) []tcell.Styl
 	return styles
 }
 
+func (e *Editor) scrollbarLayout(totalRows int) (textW, textH int, vertical, horizontal bool) {
+	textW, textH = max(0, e.rect.W-e.gutterWidth()), max(0, e.rect.H)
+	if !e.wrapMode && textW > 1 && textH > 1 {
+		horizontal = e.doc.maxDisplayWidth() > textW
+		if horizontal {
+			textH--
+		}
+	}
+	vertical = textW > 2 && textH > 1 && totalRows > textH
+	if vertical && !e.wrapMode && !horizontal && e.doc.maxDisplayWidth() > textW-1 {
+		// With only two rows, adding the horizontal track would make the
+		// vertical one unusable. Keep the full text width and wheel navigation.
+		if textH == 2 {
+			vertical = false
+		} else {
+			horizontal = true
+			textH--
+		}
+	}
+	if vertical {
+		textW--
+	}
+	return
+}
+
+func (e *Editor) vScrollbarVisible(total int) bool {
+	_, _, visible, _ := e.scrollbarLayout(total)
+	return visible
+}
+
+// textWidth keeps wide graphemes off the scrollbar: native renderers skip a
+// bar painted over a glyph's trailing cell. Wrapped segments reserve it already.
+func (e *Editor) textWidth(total int) int {
+	w, _, _, _ := e.scrollbarLayout(total)
+	return w
+}
+
 // drawScrollbar renders a DataGrid-style vertical scrollbar over the editor's
 // rightmost screen column when the content (total lines in plain mode, visual rows
-// in wrap mode) doesn't fit. There is no reserved border column, so this
-// overdraws whatever was there; called only when there is something to scroll.
+// in wrap mode) doesn't fit. Text drawing leaves its column unoccupied, and
+// a usable track must leave room for a wide grapheme.
 func (e *Editor) drawScrollbar(s tcell.Screen, p *theme.Palette, total int) {
-	h := e.contentH()
-	if total <= h || h <= 0 {
+	if !e.vScrollbarVisible(total) {
 		return
 	}
+	h := e.contentH()
 	sbStyle := theme.On(p.EditorBg, p.Border)
 	sbThumb := theme.StyleScrollThumb()
 	track := '│'
@@ -305,13 +345,12 @@ func (e *Editor) hScrollbar() (x, y, w, total, offset int, ok bool) {
 		// the content area.
 		return 0, 0, 0, 0, 0, false
 	}
-	gw := e.gutterWidth()
-	w = e.rect.W - gw
+	w, _, _, ok = e.scrollbarLayout(e.doc.Len())
 	total = e.doc.maxDisplayWidth()
-	if w <= 0 || total <= w {
+	if !ok {
 		return 0, 0, 0, 0, 0, false
 	}
-	return e.rect.X + gw, e.rect.Y + e.rect.H - 1, w, total, e.scrollCol, true
+	return e.rect.X + e.gutterWidth(), e.rect.Y + e.rect.H - 1, w, total, e.scrollCol, true
 }
 
 // hScrollbarVisible reports whether the bottom row is currently a scrollbar
@@ -411,8 +450,7 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 		// Only the first visual row of a logical line gets a gutter number.
 		if gw > 0 && (vi == 0 || vls[vi-1].row != vl.row) {
 			num := strconv.Itoa(vl.row + 1)
-			gx := e.rect.X + gw - 1 - len(num)
-			core.DrawText(s, gx, y, gutterStyle, num)
+			core.DrawTextRight(s, e.rect.X, y, gw-1, gutterStyle, num)
 		}
 
 		line := e.doc.Line(vl.row)

@@ -230,7 +230,7 @@ func (g *DataGrid) growLastColumnToFill() {
 }
 
 // gutterWidth returns the row-number column's on-screen width — the highest row
-// number plus a padding column each side — or 0 unless SetRowNumbers is on.
+// number plus padding, capped by the grid — or 0 unless SetRowNumbers is on.
 func (g *DataGrid) gutterWidth() int {
 	if !g.showRowNumbers {
 		return 0
@@ -240,7 +240,7 @@ func (g *DataGrid) gutterWidth() int {
 	for n := g.rows.Len(); n >= 10; n /= 10 {
 		digits++
 	}
-	return digits + 2
+	return min(max(0, g.rect.W), digits+2)
 }
 
 // ColumnAlign is where a column's data cells sit within it.

@@ -383,9 +383,10 @@ func (g *DataGrid) dataRows() int { return max(0, g.rect.H-3) }
 // showsVScrollbar reports whether Draw paints the vertical scrollbar, which
 // overdraws the rightmost column: hScrollbar must agree, or a scroll that fits
 // the last column into the full width still hides its right edge.
+// A one-cell track cannot represent an absolute scroll position.
 func (g *DataGrid) showsVScrollbar() bool {
 	dataH := g.dataRows()
-	return dataH > 0 && g.rows.Len() > dataH
+	return g.rect.W > 0 && dataH > 1 && g.rows.Len() > dataH
 }
 
 // SetData populates the grid from a fully materialized slice of rows — a thin

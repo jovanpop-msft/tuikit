@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // TestDataGridHorizontalScrollFollowsCellCursor confirms moving the cell
@@ -130,6 +131,34 @@ func TestDataGridRowNumbersGutter(t *testing.T) {
 	}
 	if col, ok := g.colAt(g.rect.X + gw); !ok || col != 0 {
 		t.Errorf("colAt just past the gutter = (%d,%v), want (0,true)", col, ok)
+	}
+}
+
+func TestDataGridNarrowGutterStaysInsideBounds(t *testing.T) {
+	for _, count := range []int{40, 10001} {
+		rows := make([][]string, count)
+		for i := range rows {
+			rows[i] = []string{"value"}
+		}
+		g := newTestDataGrid()
+		g.SetData([]string{"Value"}, rows)
+		g.SetRowNumbers(true)
+		for _, width := range []int{0, 1, 2, 3, 4, 6, 8} {
+			g.SetBounds(10, 2, width, 8)
+			s := tuikittest.NewScreen(30, 12)
+			s.Fill('~', tcell.StyleDefault)
+			g.Draw(s)
+			for y := range 12 {
+				for x := range 30 {
+					if !g.rect.Contains(x, y) && s.RuneAt(x, y) != '~' {
+						t.Fatalf("rows=%d width=%d painted outside grid at (%d,%d)", count, width, x, y)
+					}
+				}
+			}
+			if g.inGutter(g.rect.X-1) || g.inGutter(g.rect.Right()) {
+				t.Fatal("gutter hit-testing extends outside the grid")
+			}
+		}
 	}
 }
 

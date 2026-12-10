@@ -1509,6 +1509,36 @@ func TestEditorGutterWidensPastLine9999(t *testing.T) {
 	}
 }
 
+func TestEditorNarrowGutterStaysInsideBounds(t *testing.T) {
+	for _, wrap := range []bool{false, true} {
+		for _, lines := range []int{1, 10001} {
+			e := NewEditor(nil)
+			e.SetText(strings.Repeat("x\n", lines-1) + "last")
+			e.SetWrapMode(wrap)
+			for _, width := range []int{0, 1, 2, 4, 5, 6, 7, 8} {
+				e.SetBounds(10, 2, width, 3)
+				if lines > 1 {
+					e.scrollRow = 9999
+				}
+				s := tuikittest.NewScreen(30, 8)
+				s.Fill('~', tcell.StyleDefault)
+				e.Draw(s)
+				for y := range 8 {
+					for x := range 30 {
+						if !e.rect.Contains(x, y) && s.RuneAt(x, y) != '~' {
+							t.Fatalf("wrap=%v lines=%d width=%d painted outside editor at (%d,%d)",
+								wrap, lines, width, x, y)
+						}
+					}
+				}
+				if e.gutterWidth() > width {
+					t.Fatal("drawing and text hit-testing reserve more gutter than fits")
+				}
+			}
+		}
+	}
+}
+
 // A composed key inserts every rune it carries (T66): a ZWJ family emoji is
 // five runes in one KeyRune event, and the editor kept only the first.
 func TestEditorInsertsAComposedKeyWhole(t *testing.T) {

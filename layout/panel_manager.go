@@ -236,15 +236,14 @@ func (pm *PanelManager) Prev() {
 
 // SetBounds updates the layout geometry.
 func (pm *PanelManager) SetBounds(x, y, w, h int) {
-	if pm.framed {
-		w, h = max(0, w), max(0, h)
-	}
+	_, _, oldListH := pm.comboGeom()
 	pm.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	if _, listW, listH := pm.comboGeom(); listW <= 0 || listH <= 0 || pm.framed && pm.arrowRect().W == 0 {
+	_, listW, listH := pm.comboGeom()
+	if listW <= 0 || listH <= 0 || pm.framed && pm.arrowRect().W == 0 {
 		pm.setComboOpen(false)
 	}
 	pm.relayout()
-	if pm.framed {
+	if pm.framed && listH != oldListH {
 		pm.scrollComboToActive()
 	}
 }
@@ -255,11 +254,17 @@ func (pm *PanelManager) SetFramed(v bool) {
 	if pm.framed != v {
 		pm.framed = v
 		pm.SetBounds(pm.rect.X, pm.rect.Y, pm.rect.W, pm.rect.H)
+		pm.scrollComboToActive()
 	}
 }
 
-// Focus sets the optional frame's focus, independently of the selected tab.
-func (pm *PanelManager) Focus(v bool) { pm.focused = v }
+// Focus sets the frame's focus and dismisses its combo on blur, without changing tabs.
+func (pm *PanelManager) Focus(v bool) {
+	pm.focused = v
+	if !v {
+		pm.setComboOpen(false)
+	}
+}
 
 func (pm *PanelManager) Focused() bool { return pm.focused }
 
@@ -330,6 +335,10 @@ func (pm *PanelManager) comboGeom() (x, w, h int) {
 	x = max(r.X, r.Right()-30)
 	w = min(28, r.W)
 	return x, w, max(0, min(len(pm.panels), r.H))
+}
+
+func (pm *PanelManager) comboScrollbarVisible(h int) bool {
+	return len(pm.panels) > h && (!pm.framed || h > 1)
 }
 
 // comboScrollMax is the largest comboScroll that still fills the list.
@@ -485,6 +494,7 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 	barStyle := theme.StyleMenuBar()
 	if pm.framed {
 		if pm.rect.W <= 0 || pm.rect.H <= 0 {
+			pm.drawActivePanel(s)
 			return
 		}
 		core.FillRect(s, pm.rect, ' ', theme.StylePanel())
@@ -495,9 +505,11 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 		switch {
 		case pm.rect.H == 1:
 			core.DrawHLine(s, pm.rect.X, pm.rect.Y, pm.rect.W, border)
+			pm.drawActivePanel(s)
 			return
 		case pm.rect.W == 1:
 			core.DrawVLine(s, pm.rect.X, pm.rect.Y, pm.rect.H, border)
+			pm.drawActivePanel(s)
 			return
 		default:
 			core.DrawBox(s, pm.rect, border)
@@ -539,18 +551,7 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 		}
 	}
 
-	if panel := pm.ActivePanel(); panel != nil {
-		// A live popup still draws outside an empty content rect after resize.
-		if r := pm.contentRect(); !pm.framed || r.W > 0 && r.H > 0 || panelOverlayActive(panel) {
-			panel.Draw(s)
-		}
-		// A separator the panel draws across its whole width meets the frame
-		// as a tee rather than stopping short of a plain edge.
-		if pm.framed && pm.rect.W >= 3 && pm.rect.H >= 3 {
-			teeFrameEdge(s, pm.rect.X, pm.rect.Y, pm.rect.H, 1)
-			teeFrameEdge(s, pm.rect.Right()-1, pm.rect.Y, pm.rect.H, -1)
-		}
-	}
+	pm.drawActivePanel(s)
 
 	// Drop-down list — drawn after the active panel, whose content occupies the
 	// same rows.
@@ -561,8 +562,14 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 		listStyle := theme.StyleMenuBar()
 		// The scrollbar takes the list's last column, so labels get one less.
 		barW := 0
-		if len(pm.panels) > listH {
+		if pm.comboScrollbarVisible(listH) {
 			barW = 1
+		}
+		labelX, labelW := listX+1, listW-3-barW
+		if pm.framed {
+			// Keep a wide prefix plus ellipsis without shrinking on widen.
+			labelW = min(listW-barW, max(3, labelW))
+			labelX = listX + min(1, listW-barW-labelW)
 		}
 		for row := range listH {
 			i := row + pm.comboScroll
@@ -572,12 +579,27 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 				st = theme.StyleMenuSelected()
 			}
 			core.FillRect(s, core.Rect{X: listX, Y: y, W: listW, H: 1}, ' ', st)
-			core.DrawTextClipped(s, listX+1, y, listW-2-barW, st,
-				core.Truncate(pm.panels[i].Title(), listW-3-barW))
+			core.DrawTextClipped(s, labelX, y, labelW, st,
+				core.Truncate(pm.panels[i].Title(), labelW))
 		}
 		if barW > 0 {
 			core.DrawScrollbar(s, listX+listW-1, pm.contentY(), listH,
 				len(pm.panels), listH, pm.comboScroll, listStyle, theme.StyleMenuSelected())
+		}
+	}
+}
+
+func (pm *PanelManager) drawActivePanel(s tcell.Screen) {
+	if panel := pm.ActivePanel(); panel != nil {
+		// A live popup still draws outside an empty content rect after resize.
+		if r := pm.contentRect(); !pm.framed || r.W > 0 && r.H > 0 || panelOverlayActive(panel) {
+			panel.Draw(s)
+		}
+		// A separator the panel draws across its whole width meets the frame
+		// as a tee rather than stopping short of a plain edge.
+		if pm.framed && pm.rect.W >= 3 && pm.rect.H >= 3 {
+			teeFrameEdge(s, pm.rect.X, pm.rect.Y, pm.rect.H, 1)
+			teeFrameEdge(s, pm.rect.Right()-1, pm.rect.Y, pm.rect.H, -1)
 		}
 	}
 }
@@ -655,7 +677,7 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	if foreign {
 		return pm.mouseForeign(ev)
 	}
-	if pm.framed && pm.press.Held() && ev.Buttons() == tcell.Button1 {
+	if pm.press.Held() && ev.Buttons() == tcell.Button1 {
 		return true
 	}
 
@@ -663,7 +685,15 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	// a press outside it dismisses it and falls through (core.MouseHandler),
 	// which a host routing by position would otherwise never deliver.
 	if p := pm.ActivePanel(); p != nil && panelOverlayActive(p) {
-		return p.HandleMouse(ev)
+		if p.HandleMouse(ev) {
+			return true
+		}
+		mx, my := ev.Position()
+		if !pm.framed || ev.Buttons() != tcell.Button1 || !pm.rect.Contains(mx, my) ||
+			pm.contentRect().Contains(mx, my) || panelOverlayActive(p) {
+			return false
+		}
+		// A dismissed popup must not strand a fresh press aimed at the frame.
 	}
 
 	mx, my := ev.Position()
@@ -716,6 +746,9 @@ func (pm *PanelManager) mouseComboScrollbar(ev *tcell.EventMouse, fresh bool) bo
 		return false
 	}
 	listX, listW, listH := pm.comboGeom()
+	if !pm.comboScrollbarVisible(listH) {
+		return false
+	}
 	handled := core.HandleScrollbarDrag(ev, listX+listW-1, pm.contentY(), listH,
 		len(pm.panels), fresh, &pm.comboSbDragging, &pm.comboScroll)
 	if handled {
