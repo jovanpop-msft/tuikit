@@ -195,3 +195,32 @@ func TestPrependLinesMovesSearchScope(t *testing.T) {
 		t.Fatalf("ReplaceAll = %d after the trim cut into the scope, want 0 (text %q)", got, e.Text())
 	}
 }
+
+// SelectionStartCol maps each row of SelectedText back to its document
+// column: a stream selection starts mid-row only on its first row, a block on
+// every row (per row's own runes, so a wide glyph shifts it).
+func TestSelectionStartCol(t *testing.T) {
+	e := newTestEditor("SELECT 1; SELECT x\nFROM t;\nz")
+	e.SelectRange(1, 7, 0, 10) // backwards: anchor below the cursor
+	for row, want := range map[int]struct {
+		col int
+		ok  bool
+	}{0: {10, true}, 1: {0, true}, 2: {0, false}} {
+		if col, ok := e.SelectionStartCol(row); col != want.col || ok != want.ok {
+			t.Errorf("stream row %d: %d, %v; want %d, %v", row, col, ok, want.col, want.ok)
+		}
+	}
+	e.ClearSelection()
+	if _, ok := e.SelectionStartCol(0); ok {
+		t.Error("no selection: ok")
+	}
+
+	e = newTestEditor("abcdef\n世cdef")
+	blockSelect(e, 0, 2, 1, 4) // display columns [2,4)
+	if col, _ := e.SelectionStartCol(0); col != 2 {
+		t.Errorf("block row 0: %d, want 2", col)
+	}
+	if col, _ := e.SelectionStartCol(1); col != 1 {
+		t.Errorf("block row 1 (wide glyph): %d, want 1", col)
+	}
+}

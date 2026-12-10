@@ -32,6 +32,17 @@ func (e *Editor) SelectionTopRow() int {
 	return min(e.selAnchorRow, e.cursorRow)
 }
 
+// SelectionStartCol returns the rune column of row where SelectedText's part of
+// that row begins: the start column on a stream selection's first row and 0 on
+// its later rows; a block selection's left edge mapped onto row's own runes. ok
+// is false when row holds no part of the selection. With SelectionTopRow it lets
+// a host running the selection map a position in the text back to the document
+// (a server error's character offset onto the editor's line and column).
+func (e *Editor) SelectionStartCol(row int) (col int, ok bool) {
+	start, _, ok := e.selectionRangeForLine(row)
+	return start, ok
+}
+
 // ClearSelection drops any active selection without affecting the cursor.
 func (e *Editor) ClearSelection() { e.selecting = false }
 
