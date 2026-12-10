@@ -80,8 +80,12 @@ type TreeView struct {
 	// scrollX is the horizontal scroll offset, in display columns, applied to every
 	// row's rendered content. contentW is the widest row across tv.nodes,
 	// recomputed by SetNodes.
-	scrollX  int
-	contentW int
+	scrollX                int
+	contentW               int
+	rootContentW           int
+	branchContentW         int
+	contentLeftPadding     int
+	rootContentLeftPadding *int
 
 	// title is drawn in the top border; empty draws a plain box.
 	title string
@@ -145,6 +149,42 @@ func NewTreeView() *TreeView {
 
 // SetTitle sets the text drawn in the tree's top border.
 func (tv *TreeView) SetTitle(title string) { tv.title = title }
+
+// SetContentLeftPadding sets the fixed gap between the left border and tree text.
+// The default is zero; negative values are treated as zero. Narrow views keep
+// at least one text column, restoring the requested gap when widened again.
+func (tv *TreeView) SetContentLeftPadding(padding int) {
+	tv.contentLeftPadding = max(0, padding)
+	tv.clampScrollX()
+}
+
+// SetRootContentLeftPadding overrides the content padding for depth-zero rows.
+// Without an override, roots use SetContentLeftPadding like every other row.
+func (tv *TreeView) SetRootContentLeftPadding(padding int) {
+	tv.rootContentLeftPadding = new(max(0, padding))
+	tv.clampScrollX()
+}
+
+func (tv *TreeView) textRect(depth int) core.Rect {
+	r := tv.rect.Inner(1)
+	r.W, r.H = max(0, r.W), max(0, r.H)
+	padding := tv.contentLeftPadding
+	if depth == 0 && tv.rootContentLeftPadding != nil {
+		padding = *tv.rootContentLeftPadding
+	}
+	padding = min(padding, max(0, r.W-1))
+	r.X += padding
+	r.W -= padding
+	return r
+}
+
+func (tv *TreeView) maxScrollX() int {
+	return max(0, tv.rootContentW-tv.textRect(0).W, tv.branchContentW-tv.textRect(1).W)
+}
+
+func (tv *TreeView) clampScrollX() {
+	tv.scrollX = core.Clamp(tv.scrollX, 0, tv.maxScrollX())
+}
 
 type treeBranchGuide struct {
 	parent      int
@@ -344,9 +384,7 @@ func (tv *TreeView) SetBounds(x, y, w, h int) {
 		tv.scroll = core.Clamp(tv.scroll, 0, max(0, len(tv.nodes)-inner.H))
 		tv.ensureVisible(inner.H)
 	}
-	if inner.W > 0 {
-		tv.scrollX = core.Clamp(tv.scrollX, 0, max(0, tv.contentW-inner.W))
-	}
+	tv.clampScrollX()
 }
 
 // Bounds returns the rect SetBounds last gave the tree, border included.
@@ -397,13 +435,17 @@ func (tv *TreeView) SetNodes(nodes []TreeNode) {
 }
 
 func (tv *TreeView) measureContent() {
-	tv.contentW = 0
+	tv.rootContentW, tv.branchContentW = 0, 0
 	for _, n := range tv.nodes {
-		if w := tv.lineWidth(n); w > tv.contentW {
-			tv.contentW = w
+		w := tv.lineWidth(n)
+		if n.Depth == 0 {
+			tv.rootContentW = max(tv.rootContentW, w)
+		} else {
+			tv.branchContentW = max(tv.branchContentW, w)
 		}
 	}
-	tv.scrollX = core.Clamp(tv.scrollX, 0, max(0, tv.contentW-tv.rect.Inner(1).W))
+	tv.contentW = max(tv.rootContentW, tv.branchContentW)
+	tv.clampScrollX()
 }
 
 // indexOf returns the index of the node with the given ID in tv.nodes, or -1.
@@ -444,6 +486,9 @@ func (tv *TreeView) SelectedNode() *TreeNode {
 
 // Draw renders the tree view.
 func (tv *TreeView) Draw(s tcell.Screen) {
+	if tv.rect.W <= 0 || tv.rect.H <= 0 {
+		return
+	}
 	p := theme.Active()
 	borderStyle := theme.StyleBorder()
 	if tv.active {
@@ -469,6 +514,9 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 	}
 
 	inner := tv.rect.Inner(1)
+	if inner.W <= 0 || inner.H <= 0 {
+		return
+	}
 
 	for row := range inner.H {
 		idx := tv.scroll + row
@@ -514,7 +562,8 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 			line.WriteByte(' ')
 		}
 		line.WriteString(node.Label)
-		core.DrawTextOffset(s, inner.X, y, tv.scrollX, inner.W, style, line.String())
+		text := tv.textRect(node.Depth)
+		core.DrawTextOffset(s, text.X, y, tv.scrollX, text.W, style, line.String())
 	}
 
 	if len(tv.nodes) > inner.H {
@@ -523,11 +572,12 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		core.DrawScrollbar(s, tv.rect.Right()-1, inner.Y, inner.H,
 			len(tv.nodes), inner.H, tv.scroll, sbStyle, sbThumb)
 	}
-	if tv.contentW > inner.W {
+	if maxScroll := tv.maxScrollX(); maxScroll > 0 {
+		text := tv.textRect(1)
 		sbStyle := theme.StyleBorder()
 		sbThumb := theme.StyleScrollThumb()
-		core.DrawScrollbarH(s, inner.X, tv.rect.Bottom()-1, inner.W,
-			tv.contentW, inner.W, tv.scrollX, sbStyle, sbThumb)
+		core.DrawScrollbarH(s, text.X, tv.rect.Bottom()-1, text.W,
+			text.W+maxScroll, text.W, tv.scrollX, sbStyle, sbThumb)
 	}
 }
 
@@ -728,14 +778,18 @@ func (tv *TreeView) SelectionAnchor() (x, y int, ok bool) {
 	if n == nil {
 		return 0, 0, false
 	}
-	inner := tv.rect.Inner(1)
+	text := tv.textRect(n.Depth)
+	padded := tv.contentLeftPadding > 0 || tv.rootContentLeftPadding != nil
+	if padded && (text.W == 0 || text.H == 0) {
+		return 0, 0, false
+	}
 	// The prefix starts at a virtual column, translated back
 	// through tv.scrollX like the expander hit-test and clamped, so a node scrolled
 	// left of the panel still pops its menu on screen.
 	start, _ := tv.prefixGeometry(*n)
 	offset := max(0, start-tv.scrollX)
-	if tv.connectedBranches {
-		offset = min(offset, max(0, inner.W-1))
+	if tv.connectedBranches || padded {
+		offset = min(offset, max(0, text.W-1))
 	}
-	return inner.X + offset, inner.Y + (tv.sel - tv.scroll), true
+	return text.X + offset, text.Y + (tv.sel - tv.scroll), true
 }

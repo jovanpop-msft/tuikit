@@ -10,7 +10,7 @@ import (
 type treeZone int
 
 const (
-	// treeActed is a press on a node or the title button, acted on by the press:
+	// treeActed is a press on a node, title button, or inert chrome:
 	// the rest of the gesture is swallowed (or, for a node, is the host's drag
 	// toward a drop target, which the host routes itself).
 	treeActed treeZone = iota
@@ -45,7 +45,11 @@ func (tv *TreeView) HandleMouse(ev *tcell.EventMouse) bool {
 	if tv.handleWheel(ev) {
 		return true
 	}
-	return tv.handleRowMouse(ev)
+	handled := tv.handleRowMouse(ev)
+	if !handled && ev.Buttons() == tcell.Button1 {
+		tv.gesture.Arm(ev, treeActed)
+	}
+	return handled
 }
 
 // pressScrollbar starts a thumb drag for a Button1 press on either scrollbar,
@@ -56,12 +60,16 @@ func (tv *TreeView) HandleMouse(ev *tcell.EventMouse) bool {
 func (tv *TreeView) pressScrollbar(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	inner := tv.rect.Inner(1)
+	if inner.W <= 0 || inner.H <= 0 {
+		return false
+	}
 	if core.OnScrollbar(mx, my, tv.rect.Right()-1, inner.Y, inner.H, len(tv.nodes)) {
 		tv.dragVScrollbar(my)
 		tv.gesture.Arm(ev, treeVBar)
 		return true
 	}
-	if core.OnScrollbarH(mx, my, inner.X, tv.rect.Bottom()-1, inner.W, tv.contentW) {
+	text := tv.textRect(1)
+	if core.OnScrollbarH(mx, my, text.X, tv.rect.Bottom()-1, text.W, text.W+tv.maxScrollX()) {
 		tv.dragHScrollbar(mx)
 		tv.gesture.Arm(ev, treeHBar)
 		return true
@@ -169,9 +177,11 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		// label). mx is a screen column while the expander's position is virtual
 		// (see prefixGeometry), so it must be translated through tv.scrollX
 		// or this matches only at scrollX==0.
-		vcol := mx - inner.X + tv.scrollX
+		text := tv.textRect(node.Depth)
+		onContent := text.Contains(mx, my)
+		vcol := mx - text.X + tv.scrollX
 		prefixStart, prefixWidth := tv.prefixGeometry(*node)
-		onExpander := node.HasKids && vcol >= prefixStart && vcol < prefixStart+prefixWidth
+		onExpander := onContent && node.HasKids && vcol >= prefixStart && vcol < prefixStart+prefixWidth
 		if tv.sel != idx {
 			tv.sel = idx
 			tv.fireSelect()
@@ -182,7 +192,7 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		}
 		// A double-click on the node's text (icon and label) is Enter: the default
 		// action, else expand/collapse. Blank row space past the label only selects.
-		if doubleClick && node.onText(vcol, prefixStart+prefixWidth) {
+		if doubleClick && onContent && node.onText(vcol, prefixStart+prefixWidth) {
 			if !tv.activateSelected() {
 				tv.toggleExpand()
 			}
@@ -226,8 +236,8 @@ func (tv *TreeView) dragVScrollbar(my int) {
 
 // dragHScrollbar points the view at the track position of screen column mx.
 func (tv *TreeView) dragHScrollbar(mx int) {
-	if inner := tv.rect.Inner(1); inner.W > 0 && tv.contentW > inner.W {
-		tv.scrollX = core.ScrollOffsetForDrag(mx-inner.X, inner.W, tv.contentW, inner.W)
+	if text, maxScroll := tv.textRect(1), tv.maxScrollX(); text.W > 0 && maxScroll > 0 {
+		tv.scrollX = core.ScrollOffsetForDrag(mx-text.X, text.W, text.W+maxScroll, text.W)
 	}
 }
 
@@ -262,12 +272,11 @@ func (tv *TreeView) NodeIDAt(mx, my int) (int, bool) {
 }
 
 // scrollLeft/scrollRight nudge the horizontal scroll offset by 4 columns,
-// clamped to [0, contentW-inner.W] so the thumb never runs past either end.
+// clamped to the text viewport so the thumb never runs past either end.
 func (tv *TreeView) scrollLeft() {
 	tv.scrollX = max(0, tv.scrollX-core.WheelCells)
 }
 
 func (tv *TreeView) scrollRight() {
-	maxScroll := max(0, tv.contentW-tv.rect.Inner(1).W)
-	tv.scrollX = min(maxScroll, tv.scrollX+core.WheelCells)
+	tv.scrollX = min(tv.maxScrollX(), tv.scrollX+core.WheelCells)
 }

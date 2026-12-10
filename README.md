@@ -205,6 +205,10 @@ replaced subtree and putting the selection back after every rebuild. All
 walking, scrolling and expand/collapse lives once in `controls.TreeView`. The host owns
 the event loop and the one UI goroutine (`ARCHITECTURE.md` § Threading).
 
+`TreeView.SetContentLeftPadding` opts into a fixed inner gap, independent of
+horizontal scrolling and branch style. The library default is zero.
+`SetRootContentLeftPadding` optionally overrides the gap for depth-zero rows.
+
 ## Adding a new control
 
 1. Pick the package: leaf input → `widgets`; layout primitive → `layout`;
