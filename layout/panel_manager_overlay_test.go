@@ -4,7 +4,35 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestFramedEmptyContentKeepsChildOverlayVisible(t *testing.T) {
+	for _, bounds := range []core.Rect{
+		{X: 3, Y: 2, W: 40, H: 2},
+		{X: 3, Y: 2, W: 2, H: 12},
+	} {
+		pm := NewPanelManager()
+		pm.SetFramed(true)
+		p := &framePanel{fakePanel: fakePanel{title: "A"}, popup: true}
+		pm.AddPanel(p)
+		pm.SetBounds(bounds.X, bounds.Y, bounds.W, bounds.H)
+		s := tuikittest.NewScreen(50, 20)
+		pm.Draw(s)
+		if !pm.OverlayActive() || s.Text(p.rect.X-1, p.rect.Y+1, 5) != "popup" {
+			t.Fatalf("empty content %v hid an active child overlay", p.rect)
+		}
+		pm.HandleMouse(tuikittest.Mouse(0, 0, tcell.Button2))
+		if pm.OverlayActive() {
+			t.Fatal("visible child overlay did not receive its outside dismiss press")
+		}
+		pm.Draw(tuikittest.NewScreen(50, 20))
+		if p.draws != 1 {
+			t.Fatal("empty child kept drawing after its overlay was dismissed")
+		}
+	}
+}
 
 // overlayPanel is a fakePanel with an overlay that any press dismisses and
 // falls through (core.MouseHandler), as a DataGrid's cell menu does.

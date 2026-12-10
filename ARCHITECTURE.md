@@ -503,6 +503,11 @@ tuikit/
 │               panel_manager.go, splitter.go, title_bar.go (DrawTitleBar:
 │               a panel's one-row title, active/inactive, optional
 │               right-aligned cell)
+│               PanelManager.SetFramed opts into one continuous border sharing
+│               the tab row; default false preserves the unframed layout.
+│               Framed children lose two columns and one additional row.
+│               Focus/Focused control the frame, not panel activation;
+│               hosts synchronize their own workspace focus separately.
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a
