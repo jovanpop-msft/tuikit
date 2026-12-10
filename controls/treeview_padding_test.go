@@ -12,6 +12,28 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestTreeViewPaddingGapOwnsHeldPress(t *testing.T) {
+	tv := NewTreeView()
+	tv.SetBounds(0, 0, 14, 6)
+	tv.SetContentLeftPadding(1)
+	tv.SetRootContentLeftPadding(0)
+	tv.SetNodes([]TreeNode{
+		{ID: 1, Label: strings.Repeat("root", 20), HasKids: true, Expanded: true},
+		{ID: 2, Label: "child", Depth: 1, HasKids: true},
+	})
+	tv.HandleMouse(tcell.NewEventMouse(1, 5, tcell.Button1, 0))
+	tv.HandleMouse(tcell.NewEventMouse(4, 2, tcell.Button1, 0))
+	if tv.nodes[1].Expanded || tv.SelectedNode().ID != 1 || tv.scrollX != 0 {
+		t.Fatal("held padding-gap press activated tree content")
+	}
+	tv.HandleMouse(tuikittest.Release(-1, -1))
+	tv.HandleMouse(tcell.NewEventMouse(4, 2, tcell.Button1, 0))
+	tv.HandleMouse(tuikittest.Release(4, 2))
+	if !tv.nodes[1].Expanded || tv.SelectedNode().ID != 2 {
+		t.Fatal("fresh expander press failed after gap release")
+	}
+}
+
 func TestTreeViewContentLeftPaddingDraw(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
@@ -177,8 +199,8 @@ func TestTreeViewContentLeftPaddingScrollAndResize(t *testing.T) {
 				t.Fatalf("padding moved with scroll or the Unicode tail is unreachable\n%s", s.Snapshot())
 			}
 			tv.HandleMouse(tuikittest.Press(4, 7))
-			if _, held := tv.gesture.Owner(); held {
-				t.Fatal("bottom padding became a scrollbar press")
+			if owner, held := tv.gesture.Owner(); !held || owner != treeActed || tv.scrollX != contentW-8 {
+				t.Fatal("bottom padding did not claim an inert press")
 			}
 			tv.HandleMouse(tuikittest.Release(4, 7))
 			tv.HandleMouse(tuikittest.Press(6, 7))

@@ -10,7 +10,7 @@ import (
 type treeZone int
 
 const (
-	// treeActed is a press on a node or the title button, acted on by the press:
+	// treeActed is a press on a node, title button, or inert chrome:
 	// the rest of the gesture is swallowed (or, for a node, is the host's drag
 	// toward a drop target, which the host routes itself).
 	treeActed treeZone = iota
@@ -45,7 +45,11 @@ func (tv *TreeView) HandleMouse(ev *tcell.EventMouse) bool {
 	if tv.handleWheel(ev) {
 		return true
 	}
-	return tv.handleRowMouse(ev)
+	handled := tv.handleRowMouse(ev)
+	if !handled && ev.Buttons() == tcell.Button1 {
+		tv.gesture.Arm(ev, treeActed)
+	}
+	return handled
 }
 
 // pressScrollbar starts a thumb drag for a Button1 press on either scrollbar,
