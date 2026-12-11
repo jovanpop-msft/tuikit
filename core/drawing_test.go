@@ -342,3 +342,30 @@ func TestDrawTextLineDoesNotAllocate(t *testing.T) {
 type quietScreen struct{ tcell.Screen }
 
 func (quietScreen) Put(int, int, string, tcell.Style) (string, int) { return "", 1 }
+
+// OffsetTextDrawnAt must agree with DrawTextOffset cell for cell, the blank
+// cells of a wide grapheme straddling either edge included.
+func TestOffsetTextDrawnAtMatchesDrawTextOffset(t *testing.T) {
+	const text = "a界b😀c"
+	for startCol := -2; startCol <= 6; startCol++ {
+		for maxW := 0; maxW <= 8; maxW++ {
+			s := dotted(20, 1)
+			x := 4
+			DrawTextOffset(s, x, 0, startCol, maxW, tcell.StyleDefault, text)
+			col := 0
+			for _, r := range text {
+				w := RuneWidth(r)
+				sx := x + col - startCol
+				drawn := sx >= 0 && sx < 20 && s.RuneAt(sx, 0) == r
+				for v := col; v < col+w; v++ {
+					got := OffsetTextDrawnAt(text, startCol, maxW, v)
+					want := drawn && v >= startCol && v < startCol+maxW
+					if got != want {
+						t.Fatalf("startCol %d maxW %d vcol %d: got %v, want %v", startCol, maxW, v, got, want)
+					}
+				}
+				col += w
+			}
+		}
+	}
+}
