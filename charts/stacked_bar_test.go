@@ -3,6 +3,7 @@ package charts
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -57,6 +58,17 @@ func TestStackedBarDrawsLegendAndTotal(t *testing.T) {
 	}
 	if !strings.Contains(c.Row(1), "Buffer") {
 		t.Errorf("row 1 = %q, want the legend", c.Row(1))
+	}
+}
+
+func TestStackedBarFormatsTotalWithCallerFormat(t *testing.T) {
+	c := core.NewBuffer(30, 2)
+	StackedBar{Series: memoryFixture(), ShowTotal: true, Format: func(v float64) string {
+		return strconv.FormatFloat(v, 'f', 0, 64) + " MB"
+	}}.Draw(c, c.Rect())
+
+	if row := c.Row(0); !strings.HasSuffix(strings.TrimRight(row, " "), "100 MB") {
+		t.Errorf("row 0 = %q, want the caller-formatted total at its end", row)
 	}
 }
 
