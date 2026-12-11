@@ -577,7 +577,8 @@ tuikit/
 │               treemodel.go (TreeModel: a lazily loaded tree projected
 │               into a TreeView; host nodes embed TreeItem), listbox.go;
 │               DataGrid: datagrid.go (state/source/widths), _draw, _input,
-│               _overlay (right-click menu, "Show Value"), _parent (optional
+│               _overlay (right-click menu, "Show Value"),
+│               _tooltip (opt-in passive clipped-cell previews), _parent (optional
 │               parent row in the separator slot), _sort (a host's
 │               column sort: PermutedSource, SetSourceReordered, SortMenuItems),
 │               _textcell (a pre-rendered text cell read for sorting and
@@ -697,6 +698,14 @@ join only a bounded preview of decorated cells, retaining grapheme boundaries
 at the prefix/text junction without copying undisplayed large-cell tails.
 The joining helper is `core.PrefixTextLine`; indivisible Unicode clusters may
 require a longer preview.
+
+`CellTooltipSource` supplies semantic hover text after the host opts into
+`SetCellTooltips(true)`, including for cells that fit. Empty hints fall back
+to clipped-cell previews; `PermutedSource` forwards hints with their rows.
+Hints are recomputed while drawing so asynchronous enrichment can update them
+without another mouse move. `ShowText(title, text)` opens the existing
+read-only ValueViewer for host-provided text, with the same input/clipboard
+routing as Show Value and without changing cell data.
 
 `CellForegroundSource` optionally overrides ordinary unselected cell foregrounds.
 `tcell.ColorDefault` preserves the row's color. Emphasis is applied afterward;

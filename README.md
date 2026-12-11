@@ -135,6 +135,16 @@ overlays; its ordinary `Draw` still renders both phases for standalone callers.
 
 **Row data behind an interface.** `controls.DataGrid` takes a `RowSource` (`Len()`, `Row(i)`); `SetData` wraps it with a `SliceRowSource`. Optional source interfaces mark group/marked rows, SQL NULL cells, display prefixes and host-side sorting; the grid never sorts or reads NULL from text. See `ARCHITECTURE.md` § DataGrid sources.
 
+`DataGrid.SetCellTooltips(true)` opts into hover previews for clipped data cells,
+limited to 400 characters and six wrapped lines. Hints draw through `DrawOverlay`
+without taking focus or input; full values remain available through Show Value.
+
+An optional `CellTooltipSource` supplies explanatory hints even when a value
+fits; an empty hint retains the clipped-text fallback. `DataGrid.ShowText`
+opens the same read-only, copyable viewer for host-supplied text without
+changing the selected cell or its data.
+`CanShowCellTooltip` can suppress hints for individual cells without disabling
+the grid's other hints.
 
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling

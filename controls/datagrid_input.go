@@ -37,6 +37,7 @@ const extendSelectionMods = tcell.ModShift | tcell.ModAlt
 // one answer false, so a host (propsheet.Form, a panel's focus cycling) can use
 // the key itself. An open context menu or "Show Value" popup takes every key.
 func (g *DataGrid) HandleKey(ev *tcell.EventKey) bool {
+	g.ClearCellTooltip()
 	g.parentClicks.Reset()
 	if g.ctxMenu.OverlayActive() {
 		g.ctxMenu.HandleKey(ev)
@@ -209,6 +210,7 @@ const (
 
 // HandleMouse handles mouse events.
 func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
+	g.trackCellTooltip(ev)
 	g.parentMousePress.Release(ev)
 	primary := ev
 	if ev.Buttons()&tcell.Button1 != 0 && ev.Buttons() != tcell.Button1 {

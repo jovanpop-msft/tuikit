@@ -126,6 +126,14 @@ func (g *DataGrid) ShowValue() {
 	g.openViewer()
 }
 
+// ShowText opens the read-only value viewer for host-supplied text, using the
+// same overlay routing and clipboard support as ShowValue.
+func (g *DataGrid) ShowText(title, text string) {
+	g.gesture.Release()
+	g.ClearCellTooltip()
+	g.viewer.Show(title, text)
+}
+
 // openViewer shows the selected cell's text in the grid's ValueViewer, titled
 // with its column name. A host claiming the value via OnShowValue displays it
 // instead and the popup doesn't open.
@@ -154,6 +162,7 @@ func (g *DataGrid) openViewer() {
 // DrawOverlay renders the "Show Value" popup and the right-click context menu,
 // if open. Call after every other widget in the frame has drawn; see Draw.
 func (g *DataGrid) DrawOverlay(s tcell.Screen) {
+	g.drawCellTooltip(s)
 	g.viewer.DrawOverlay(s)
 	g.ctxMenu.DrawOverlay(s)
 }
