@@ -30,6 +30,10 @@ type StackedBar struct {
 
 	// ShowTotal writes the formatted total after the bar.
 	ShowTotal bool
+
+	// Format renders the total ShowTotal writes, so a caller can put a unit
+	// on it. nil formats with FormatValue.
+	Format func(float64) string
 }
 
 // Draw renders the bar into r and returns the rect the bar itself covers
@@ -63,9 +67,14 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 		legendRows = max(r.H-barRows, 0)
 	}
 
+	format := b.Format
+	if format == nil {
+		format = FormatValue
+	}
+	totalText := format(total)
 	valueW := 0
 	if b.ShowTotal {
-		valueW = core.DisplayWidth(FormatValue(total)) + 1
+		valueW = core.DisplayWidth(totalText) + 1
 	}
 	barW := r.W - valueW
 	if barW <= 0 {
@@ -99,7 +108,7 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 		core.FillRect(s, core.Rect{X: r.X, Y: y, W: barW, H: 1}, ' ', theme.StyleChartPlot())
 		drawHRun(s, r.X, y, cells)
 		if valueW > 0 && row == 0 {
-			core.DrawTextRight(s, r.Right()-valueW, y, valueW, theme.StyleChartAxis(), FormatValue(total))
+			core.DrawTextRight(s, r.Right()-valueW, y, valueW, theme.StyleChartAxis(), totalText)
 		}
 	}
 	if legendRows > 0 {

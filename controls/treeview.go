@@ -37,6 +37,21 @@ func (n *TreeNode) onText(vcol, start int) bool {
 	return vcol >= start && vcol < start+n.textWidth()
 }
 
+// onDrawnText is onText narrowed to the cells actually drawn when the row's
+// line is drawn from virtual column scrollX over w columns: a wide icon or
+// label grapheme straddling either viewport edge is dropped by DrawTextOffset,
+// leaving blank cells a double-click must not activate through.
+func (n *TreeNode) onDrawnText(vcol, start, scrollX, w int) bool {
+	if !n.onText(vcol, start) {
+		return false
+	}
+	text := n.Label
+	if icon := n.iconText(); icon != "" {
+		text = icon + " " + n.Label
+	}
+	return core.OffsetTextDrawnAt(text, scrollX-start, w, vcol-start)
+}
+
 // textWidth is the display width of n's "icon " and label, measured once here
 // for both hit-testing (onText) and the content width (lineWidth): the two used
 // to disagree on a zero-width icon. As drawn, such an icon joins the cell before

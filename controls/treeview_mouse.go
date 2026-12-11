@@ -191,8 +191,9 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 		// A double-click on the node's text (icon and label) is Enter: the default
-		// action, else expand/collapse. Blank row space past the label only selects.
-		if doubleClick && onContent && node.onText(vcol, prefixStart+prefixWidth) {
+		// action, else expand/collapse. Blank row space past the label only selects,
+		// as does the blank cell a wide glyph clipped at a viewport edge leaves.
+		if doubleClick && onContent && node.onDrawnText(vcol, prefixStart+prefixWidth, tv.scrollX, text.W) {
 			if !tv.activateSelected() {
 				tv.toggleExpand()
 			}

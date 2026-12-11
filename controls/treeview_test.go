@@ -845,6 +845,54 @@ func TestTreeViewDoubleClickOnTextToggles(t *testing.T) {
 	}
 }
 
+// A wide icon straddling either viewport edge is dropped from the drawing,
+// leaving a blank cell; a double-click there only selects, in both layouts,
+// while one on the visible label still activates.
+func TestTreeViewDoubleClickSkipsClippedWideGlyphCells(t *testing.T) {
+	cases := []struct {
+		name           string
+		connected      bool
+		w, scrollX     int
+		blankX, labelX int // labelX < 0: label scrolled out
+	}{
+		// Classic: "    🖥️ A long label", icon at virtual columns 4-5.
+		{"classic left edge", false, 12, 5, 1, 3},
+		{"classic right edge", false, 7, 0, 5, -1},
+		// Connected root: no prefix, icon at virtual columns 0-1.
+		{"connected left edge", true, 12, 1, 1, 3},
+		{"connected right edge", true, 3, 0, 1, -1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tv := NewTreeView()
+			tv.SetConnectedBranches(c.connected)
+			tv.SetBounds(0, 0, c.w, 6)
+			tv.SetNodes([]TreeNode{{ID: 1, Label: "A long label", IconText: "🖥\uFE0F"}})
+			tv.scrollX = c.scrollX
+			calls := 0
+			tv.OnActivate = func(TreeNodeID) bool { calls++; return true }
+			s := tuikittest.NewScreen(c.w, 6)
+			tv.Draw(s)
+			if s.RuneAt(c.blankX, 1) != ' ' {
+				t.Fatalf("cell %d is not the clipped blank\n%s", c.blankX, s.Snapshot())
+			}
+			clickRow(tv, c.blankX, 1)
+			clickRow(tv, c.blankX, 1)
+			if calls != 0 {
+				t.Fatalf("double-click on the clipped icon's blank cell activated\n%s", s.Snapshot())
+			}
+			if c.labelX < 0 {
+				return
+			}
+			clickRow(tv, c.labelX, 1)
+			clickRow(tv, c.labelX, 1)
+			if calls != 1 {
+				t.Fatalf("double-click on the visible label fired %d activations, want 1", calls)
+			}
+		})
+	}
+}
+
 // A claimed activation does not also toggle — Enter's rule.
 func TestTreeViewDoubleClickActivationDoesNotToggle(t *testing.T) {
 	tv := newTestTreeViewExpandable()

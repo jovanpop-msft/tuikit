@@ -155,6 +155,31 @@ func DrawTextRight(s tcell.Screen, x, y, w int, style tcell.Style, text string) 
 	}
 }
 
+// OffsetTextDrawnAt reports whether DrawTextOffset, given the same text,
+// startCol and maxW, draws a grapheme over virtual column vcol (startCol not
+// subtracted). A grapheme straddling either edge is dropped, so the cells it
+// would have covered inside the viewport show blank: a hit-test that counts
+// only columns would act on a glyph the user cannot see. startCol may be
+// negative, for text that begins inside a line drawn from an earlier column.
+func OffsetTextDrawnAt(text string, startCol, maxW, vcol int) bool {
+	if maxW <= 0 || vcol < startCol || vcol >= startCol+maxW {
+		return false
+	}
+	col := 0
+	g := displaywidth.StringGraphemes(text)
+	for g.Next() {
+		w := g.Width()
+		if w <= 0 {
+			continue
+		}
+		if vcol < col+w {
+			return vcol >= col && col >= startCol && col+w <= startCol+maxW
+		}
+		col += w
+	}
+	return false
+}
+
 // putGrapheme writes a grapheme cluster at (x,y). Wide graphemes occupy two
 // cells; only the first receives content, the terminal renders the glyph across
 // both.
