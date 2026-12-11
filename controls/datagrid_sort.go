@@ -18,7 +18,7 @@ import (
 // reaches the permuted view too.
 //
 // It passes NullSource, RowKindSource, CellEmphasisSource, CellForegroundSource
-// and CellPrefixSource through, so reordered rows keep their decoration.
+// CellPrefixSource and CellTooltipSource through, so reordered rows keep their decoration.
 type PermutedSource struct {
 	Src  RowSource
 	Perm []int
@@ -62,6 +62,13 @@ func (s PermutedSource) CellForeground(row, col int) tcell.Color {
 func (s PermutedSource) CellPrefix(row, col int) string {
 	if source, ok := s.Src.(CellPrefixSource); ok {
 		return source.CellPrefix(s.Perm[row], col)
+	}
+	return ""
+}
+
+func (s PermutedSource) CellTooltip(row, col int) string {
+	if source, ok := s.Src.(CellTooltipSource); ok {
+		return source.CellTooltip(s.Perm[row], col)
 	}
 	return ""
 }

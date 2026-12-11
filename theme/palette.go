@@ -408,6 +408,7 @@ var MCRetro = func() Palette {
 	p.GridEmphasisText = tcell.NewRGBColor(255, 180, 64)
 	p.EditorCurrentLineBg = vgaColors.RowShade
 	p.GridInactiveSelectionBg = vgaColors.RowShade
+	p.ChartSectionBg = tcell.NewRGBColor(21, 32, 141)
 	return p
 }()
 

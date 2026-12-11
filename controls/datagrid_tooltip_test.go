@@ -1,0 +1,306 @@
+package controls
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/tuikittest"
+)
+
+func TestDataGridCellTooltipShowsFullClippedValueWithoutTakingInput(t *testing.T) {
+	const value = "SELECT very_long_command FROM warehouse_table LAST_TOKEN"
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetMaxCellWidth(12)
+	g.SetCellCursor(true)
+	g.SetData([]string{"sql text"}, [][]string{{"first"}, {value}})
+	s := tuikittest.NewScreen(100, 25)
+	s.Fill('~', tcell.StyleDefault)
+	blank := s.Snapshot()
+	hover := tcell.NewEventMouse(4, 5, tcell.ButtonNone, 0)
+	g.HandleMouse(hover)
+	g.DrawOverlay(s)
+	if s.Snapshot() != blank {
+		t.Fatal("cell tooltips must be opt-in")
+	}
+	g.SetCellTooltips(true)
+	if g.HandleMouse(hover) {
+		t.Fatal("a cell hover claimed input")
+	}
+	g.DrawOverlay(s)
+	if !strings.Contains(s.Snapshot(), "LAST_TOKEN") {
+		t.Fatalf("tooltip lost the clipped value: %s", s.Snapshot())
+	}
+	if g.OverlayActive() || g.Focused() || g.SelectedRow() != 0 {
+		t.Fatal("tooltip changed focus, selection or overlay input routing")
+	}
+	g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+	s.Fill('~', tcell.StyleDefault)
+	g.DrawOverlay(s)
+	if s.Snapshot() != blank {
+		t.Fatal("a value that fits showed a tooltip")
+	}
+}
+
+func TestDataGridCellTooltipCanBeSuppressedForOneColumn(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetMaxCellWidth(12)
+	g.SetData([]string{"resource", "sql text"}, [][]string{{"OBJECT: 27:532353111:0", "SELECT long_command SQL_END"}})
+	g.SetCellTooltips(true)
+	g.CanShowCellTooltip = func(_, col int) bool { return col != 0 }
+	for _, tc := range []struct {
+		x    int
+		want string
+	}{{4, ""}, {4 + g.colWidths[0], "SQL_END"}} {
+		g.HandleMouse(tcell.NewEventMouse(tc.x, 4, tcell.ButtonNone, 0))
+		if got := g.cellTooltipText(); got != "" && tc.want == "" || !strings.Contains(got, tc.want) {
+			t.Fatalf("tooltip at %d = %q, want %q", tc.x, got, tc.want)
+		}
+	}
+	g.CanShowCellTooltip = nil
+	g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+	if g.cellTooltipText() == "" {
+		t.Fatal("nil filter did not preserve the ordinary clipped-cell preview")
+	}
+}
+
+func TestDataGridCellTooltipUsesVisibleGeometryAndDisplayWidth(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, want string
+		width, cap        int
+	}{
+		{"viewport clipped", "SELECT another_command LAST_TOKEN", "LAST_TOKEN", 12, 100},
+		{"wide characters", "日本語日本語終端", "終端", 30, 12},
+		{"multiline", "FIRST_LINE\nSECOND_LINE", "SECOND_LINE", 35, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(60, 12, tc.width, 8)
+			g.SetMaxCellWidth(tc.cap)
+			g.SetData([]string{"text"}, [][]string{{tc.value}})
+			g.SetCellTooltips(true)
+			g.HandleMouse(tcell.NewEventMouse(62, 14, tcell.ButtonNone, 0))
+			s := tuikittest.NewScreen(80, 20)
+			g.DrawOverlay(s)
+			if !strings.Contains(s.Snapshot(), tc.want) {
+				t.Fatalf("tooltip not visible near screen edge: %s", s.Snapshot())
+			}
+		})
+	}
+}
+
+func TestDataGridCellTooltipClearsWithInteractionAndSourceChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		act  func(*DataGrid)
+	}{
+		{"key", func(g *DataGrid) { g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0)) }},
+		{"wheel", func(g *DataGrid) { g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.WheelDown, 0)) }},
+		{"press", func(g *DataGrid) { g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.Button1, 0)) }},
+		{"leave", func(g *DataGrid) { g.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)) }},
+		{"resize", func(g *DataGrid) { g.SetBounds(2, 2, 50, 9) }},
+		{"source", func(g *DataGrid) { g.SetData([]string{"text"}, [][]string{{"replacement"}}) }},
+		{"scroll", func(g *DataGrid) { g.SetScroll(1, 0) }},
+		{"disabled", func(g *DataGrid) { g.SetCellTooltips(false) }},
+		{"host hides", func(g *DataGrid) { g.ClearCellTooltip() }},
+		{"separator", func(g *DataGrid) {
+			g.HandleMouse(tcell.NewEventMouse(2+g.colWidths[0]-1, 4, tcell.ButtonNone, 0))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(2, 2, 40, 8)
+			g.SetMaxCellWidth(12)
+			g.SetData([]string{"text"}, [][]string{{strings.Repeat("long value ", 4)}})
+			g.SetCellTooltips(true)
+			g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+			if g.cellTooltipText() == "" {
+				t.Fatal("fixture did not expose a clipped value")
+			}
+			tc.act(g)
+			s := tuikittest.NewScreen(80, 20)
+			s.Fill('~', tcell.StyleDefault)
+			blank := s.Snapshot()
+			g.DrawOverlay(s)
+			if s.Snapshot() != blank {
+				t.Fatal("stale tooltip remained after interaction")
+			}
+		})
+	}
+}
+
+func TestDataGridCellTooltipHonorsScrollNullsAndOpenViewer(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 35, 7)
+	g.SetMaxCellWidth(12)
+	g.SetRowNumbers(true)
+	g.SetData([]string{"hidden", "text"}, [][]string{
+		{"hidden", "first"}, {"hidden", "SELECT long_command LAST_TOKEN"},
+	})
+	g.SetCellTooltips(true)
+	g.SetScroll(0, 1)
+	g.HandleMouse(tcell.NewEventMouse(2+g.gutterWidth()+2, 5, tcell.ButtonNone, 0))
+	if !strings.Contains(g.cellTooltipText(), "LAST_TOKEN") {
+		t.Fatal("hover did not honor horizontal scroll and row-number gutter")
+	}
+	g.SetSelectedCell(1, 1)
+	g.ShowValue()
+	if !g.OverlayActive() || g.cellTooltipText() != "" {
+		t.Fatal("hover drew over the full-value viewer")
+	}
+	g.viewer.Close()
+	g.SetSource([]string{"text"}, nullTooltipRows{SliceRowSource{{strings.Repeat("null placeholder ", 4)}}})
+	g.HandleMouse(tcell.NewEventMouse(2+g.gutterWidth()+2, 4, tcell.ButtonNone, 0))
+	if g.cellTooltipText() != "" {
+		t.Fatal("SQL NULL showed a text tooltip")
+	}
+	g.SetBounds(0, 0, 2, 2)
+	g.DrawOverlay(tuikittest.NewScreen(2, 2))
+}
+
+func TestDataGridCellTooltipHandlesMinimumScreenHeight(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		height int
+	}{
+		{"four rows", 4},
+		{"five rows", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 40, tc.height)
+			g.SetMaxCellWidth(12)
+			g.SetData([]string{"sql text"}, [][]string{{strings.Repeat("long command ", 12)}})
+			g.SetCellTooltips(true)
+			g.HandleMouse(tcell.NewEventMouse(2, 2, tcell.ButtonNone, 0))
+			if g.cellTooltipText() == "" {
+				t.Fatal("fixture did not expose a clipped value")
+			}
+			s := tuikittest.NewScreen(80, tc.height)
+			blank := s.Snapshot()
+			g.DrawOverlay(s)
+			if tc.height == 4 {
+				if s.Snapshot() != blank {
+					t.Fatal("tooltip drew without room for a preview line")
+				}
+				return
+			}
+			left, top, ok := s.Find("┌")
+			right, bottom, end := s.Find("┘")
+			if !ok || !end || right <= left || bottom-top != 2 || !strings.Contains(s.Snapshot(), "…") {
+				t.Fatalf("one-line tooltip did not fit the screen: %s", s.Snapshot())
+			}
+		})
+	}
+}
+
+func TestDataGridCellTooltipBoundsPreviewWithoutTruncatingCopy(t *testing.T) {
+	value := strings.Repeat("long_command ", 5000) + "LAST_TOKEN"
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetMaxCellWidth(12)
+	g.SetCellCursor(true)
+	g.SetData([]string{"sql text"}, [][]string{{value}})
+	g.SetCellTooltips(true)
+	g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+	s := tuikittest.NewScreen(80, 20)
+	g.DrawOverlay(s)
+	if !strings.Contains(s.Snapshot(), "…") || strings.Contains(s.Snapshot(), "LAST_TOKEN") {
+		t.Fatal("oversized preview did not indicate that more text is available")
+	}
+	if g.SelectedCellsText() != value {
+		t.Fatal("hover preview truncated the actual copied cell value")
+	}
+}
+
+func TestDataGridCellTooltipStaysSmallOnTallScreens(t *testing.T) {
+	for _, value := range []string{
+		strings.Repeat("line\n", 12) + "LAST_TOKEN",
+		strings.Repeat("x", 400) + "LAST_TOKEN",
+		strings.Repeat("界", 401) + "LAST_TOKEN",
+	} {
+		g := NewDataGrid()
+		g.SetBounds(2, 2, 40, 8)
+		g.SetMaxCellWidth(12)
+		g.SetCellCursor(true)
+		g.SetData([]string{"sql text"}, [][]string{{value}})
+		g.SetCellTooltips(true)
+		g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+		s := tuikittest.NewScreen(120, 80)
+		g.DrawOverlay(s)
+		frame := s.Snapshot()
+		height := 0
+		for _, line := range strings.Split(frame, "\n") {
+			if strings.TrimSpace(line) != "" {
+				height++
+			}
+		}
+		if height > 8 || !strings.Contains(frame, "…") || strings.Contains(frame, "LAST_TOKEN") {
+			t.Fatalf("tooltip exceeded its six-line preview: %s", frame)
+		}
+		if g.SelectedCellsText() != value {
+			t.Fatal("small preview truncated Copy")
+		}
+		g.ShowValue()
+		g.viewer.SelectAll()
+		if g.viewer.SelectedText() != value {
+			t.Fatal("small preview truncated the scrollable full-value viewer")
+		}
+	}
+}
+
+type nullTooltipRows struct{ SliceRowSource }
+
+func (nullTooltipRows) IsNull(_, _ int) bool { return true }
+
+var _ NullSource = nullTooltipRows{}
+
+type explainedTooltipRows struct{ SliceRowSource }
+
+func (explainedTooltipRows) CellTooltip(row, col int) string {
+	if row == 0 && col == 0 {
+		return "Waiting for another transaction to finish."
+	}
+	return ""
+}
+
+func TestDataGridSemanticTooltipFitsAndFollowsPermutedRows(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetMaxCellWidth(12)
+	g.SetSource([]string{"type"}, PermutedSource{
+		Src: explainedTooltipRows{SliceRowSource{
+			{"S"}, {"SELECT long_command LAST_TOKEN"},
+		}},
+		Perm: []int{1, 0},
+	})
+	g.SetCellTooltips(true)
+	for _, tc := range []struct {
+		y    int
+		want string
+	}{{4, "LAST_TOKEN"}, {5, "Waiting for another transaction"}} {
+		g.HandleMouse(tcell.NewEventMouse(4, tc.y, tcell.ButtonNone, 0))
+		s := tuikittest.NewScreen(80, 20)
+		g.DrawOverlay(s)
+		if !strings.Contains(s.Snapshot(), tc.want) {
+			t.Fatalf("semantic hint or clipped fallback lost row identity: %s", s.Snapshot())
+		}
+	}
+	g.SetCellTooltips(false)
+	g.HandleMouse(tcell.NewEventMouse(4, 5, tcell.ButtonNone, 0))
+	if g.cellTooltipText() != "" {
+		t.Fatal("semantic hints bypassed the grid's opt-in setting")
+	}
+}
+
+func TestDataGridHostTextPreviewHasClipboardWithoutReplacingSource(t *testing.T) {
+	g := NewDataGrid()
+	g.SetData([]string{"session"}, [][]string{{"53"}})
+	g.ShowText("KILL command", "KILL 53;")
+	g.SelectAll()
+	if !g.OverlayActive() || g.SelectedText() != "KILL 53;" || g.Row(0)[0] != "53" {
+		t.Fatal("host preview lost clipboard support or replaced grid data")
+	}
+}

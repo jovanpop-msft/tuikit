@@ -245,7 +245,8 @@ type DataGrid struct {
 
 	// viewer is the "full cell content" popup opened by ctxMenu's "Show Value"
 	// (or ShowValue) when the host's OnShowValue doesn't claim the value.
-	viewer ValueViewer
+	viewer  ValueViewer
+	cellTip gridCellTooltip
 
 	// sortCol and sortDesc are the header's sort indicator (SetSortIndicator),
 	// sortCol -1 for none. The grid never reorders rows itself: only the host knows
@@ -290,6 +291,9 @@ type DataGrid struct {
 	// disambiguates duplicate column names, e.g. for a host that looks up the
 	// column's declared type to open an XML cell in an editor of its own.
 	OnShowValue func(col int, column, value string) bool
+
+	// CanShowCellTooltip gates both explanatory and clipped-cell hints. Nil permits them.
+	CanShowCellTooltip func(row, col int) bool
 
 	// OnMenuItems contributes the host's own entries to the cell context menu,
 	// appended below a divider after the built-in Copy / Show Value ones. It is
@@ -358,6 +362,7 @@ func (g *DataGrid) SetBounds(x, y, w, h int) {
 	if r == g.rect {
 		return
 	}
+	g.ClearCellTooltip()
 	g.rect = r
 	g.computeColWidths()
 	reveal := g.revealPending
@@ -405,6 +410,7 @@ func (g *DataGrid) SetSource(columns []string, rows RowSource) {
 // resetView installs a new row set and forgets everything the view held about
 // the old one — SetSource's and SetError's shared reset.
 func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
+	g.ClearCellTooltip()
 	g.columns = columns
 	g.colKeys = nil
 	g.rows = rows
@@ -723,6 +729,7 @@ func (g *DataGrid) ScrollCol() int { return g.scrollCol }
 // a host asks for a row to be shown. Call it before restoring the selection (see
 // SetDataPreservingView for why).
 func (g *DataGrid) SetScroll(row, col int) {
+	g.ClearCellTooltip()
 	// Bounded by the last row that can sit at the top of the viewport, the bound the
 	// wheel uses, not the last row: clamping to rows.Len()-1 would let a redraw that
 	// shrank the list leave a two-row grid scrolled one row down, blank line above
@@ -781,7 +788,12 @@ func (g *DataGrid) SetCursorCell(row, col int) {
 }
 
 // Focus sets the focused state, dimming the selection highlight when false.
-func (g *DataGrid) Focus(v bool) { g.active = v }
+func (g *DataGrid) Focus(v bool) {
+	if g.active && !v {
+		g.ClearCellTooltip()
+	}
+	g.active = v
+}
 
 func (g *DataGrid) Focused() bool { return g.active }
 
