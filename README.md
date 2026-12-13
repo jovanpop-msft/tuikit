@@ -137,3 +137,8 @@ release. Before v1.0 a minor release may break the API.
 clean (`deadcode` lists exported API a library keeps, so it is not a cleanup
 list). goSSMS builds against a sibling checkout, so drive a change in its
 built binary before calling it done.
+
+## Co-Author
+
+[Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) is co-author of
+this library, alongside goSSMS and its sibling libraries.
