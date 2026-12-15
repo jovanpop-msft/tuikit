@@ -42,6 +42,42 @@ func TestTabGroupLayoutKeepsChromeAndContentInsideBounds(t *testing.T) {
 	}
 }
 
+// The footer is decided before the caption from one content floor, so a
+// zero MinContentRows (meaning 1) can no longer let the caption take rows the
+// footer was promised.
+func TestTabGroupLayoutCaptionYieldsToFooter(t *testing.T) {
+	for _, minContent := range []int{0, 1} {
+		for height := 1; height <= 10; height++ {
+			bounds := core.Rect{X: 2, Y: 1, W: 20, H: height}
+			layout := TabGroupLayout{CaptionRows: 5, FooterRows: 2, MinContentRows: minContent}
+			r := layout.Split(bounds)
+			noCaption := layout
+			noCaption.CaptionRows = 0
+			if want := noCaption.Split(bounds).Footer.H; r.Footer.H != want {
+				t.Fatalf("min %d height %d: footer %d depends on caption (%d without)",
+					minContent, height, r.Footer.H, want)
+			}
+			bottom := bounds.Y
+			for _, rect := range []core.Rect{r.Header, r.Tabs, r.Rule, r.Caption, r.Tools, r.Extra, r.Content, r.Footer} {
+				if rect.H < 0 || rect.Y != bottom {
+					t.Fatalf("min %d height %d: partition gap or overlap: %+v", minContent, height, r)
+				}
+				bottom = rect.Bottom()
+			}
+			if bottom != bounds.Bottom() || r.Body.H != r.Content.H+r.Footer.H {
+				t.Fatalf("min %d height %d: partition does not tile bounds: %+v", minContent, height, r)
+			}
+			if r.Body.H >= 1 && r.Content.H < 1 {
+				t.Fatalf("min %d height %d: content lost its last row: %+v", minContent, height, r)
+			}
+		}
+	}
+	r := (TabGroupLayout{CaptionRows: 5, FooterRows: 2}).Split(core.Rect{W: 20, H: 8})
+	if r.Caption.H != 4 || r.Footer.H != 2 || r.Content.H != 1 {
+		t.Fatalf("height 8: want caption 4, footer 2, content 1: %+v", r)
+	}
+}
+
 func TestTabGroupLayoutCanLeaveTinyContentUntouched(t *testing.T) {
 	layout := TabGroupLayout{MinHeight: 2, MinWidth: 4}
 	for _, body := range []core.Rect{
