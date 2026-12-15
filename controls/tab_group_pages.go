@@ -36,6 +36,9 @@ func NewTabGroupWithPages(pages []TabPage, onSelect func(int)) *TabGroup {
 // captions are derived from this snapshot, not maintained as parallel inputs.
 func (g *TabGroup) SetPages(pages []TabPage) {
 	g.cancelPageGesture()
+	if child, ok := g.SharedContent.(core.Focusable); ok {
+		child.Focus(false)
+	}
 	for _, page := range g.pages {
 		if child, ok := page.Content.(core.Focusable); ok {
 			child.Focus(false)
@@ -70,10 +73,17 @@ func (g *TabGroup) SetActiveIndex(index int) { g.selectTab(index) }
 
 // ActiveContent returns the actual selected control, not a proxy presenter.
 func (g *TabGroup) ActiveContent() TabContent {
-	if g.Active < 0 || g.Active >= len(g.pages) {
+	return g.pageContent(g.Active)
+}
+
+func (g *TabGroup) pageContent(index int) TabContent {
+	if index < 0 || index >= len(g.pages) {
 		return nil
 	}
-	return g.pages[g.Active].Content
+	if child := g.pages[index].Content; child != nil {
+		return child
+	}
+	return g.SharedContent
 }
 
 // SetPageText updates data-bound status/explanation without activating a page.
@@ -107,6 +117,13 @@ func (g *TabGroup) layoutPage() {
 		}
 		page.Content.SetBounds(r.X, r.Y, r.W, r.H)
 	}
+	if g.SharedContent != nil {
+		r := core.Rect{}
+		if g.ActiveIndex() >= 0 && g.pages[g.Active].Content == nil {
+			r = content
+		}
+		g.SharedContent.SetBounds(r.X, r.Y, r.W, r.H)
+	}
 	g.focusPage()
 }
 
@@ -115,6 +132,10 @@ func (g *TabGroup) focusPage() {
 		if child, ok := page.Content.(core.Focusable); ok {
 			child.Focus(g.focused && g.contentFocused && i == g.Active && g.pageVisible())
 		}
+	}
+	if child, ok := g.SharedContent.(core.Focusable); ok {
+		child.Focus(g.focused && g.contentFocused && g.pageVisible() &&
+			g.ActiveIndex() >= 0 && g.pages[g.Active].Content == nil)
 	}
 }
 
@@ -228,7 +249,7 @@ func (g *TabGroup) sendPageMouse(index int, ev *tcell.EventMouse) {
 	if index < 0 || index >= len(g.pages) {
 		return
 	}
-	if child, ok := g.pages[index].Content.(core.MouseHandler); ok {
+	if child, ok := g.pageContent(index).(core.MouseHandler); ok {
 		child.HandleMouse(ev)
 	}
 }

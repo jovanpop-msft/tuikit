@@ -6,7 +6,7 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// TabGroupLayout reserves tab chrome without owning the content's widgets.
+// TabGroupLayout partitions tab chrome and the hosted content rectangle.
 // CaptionRows is a logical limit; MinContentRows determines how many of those
 // rows actually fit (0 means 1: content keeps at least one row whenever the
 // body has one, against caption and footer alike). HeaderRows yields to the
@@ -114,6 +114,9 @@ type TabGroup struct {
 	ToolsPrefix, ToolsText string
 	ReserveToolsText       bool
 	Menu                   MenuShower
+	// SharedContent is the persistent child of pages without their own Content.
+	// OnSelect may bind that child to the newly selected page's data.
+	SharedContent TabContent
 
 	rect           core.Rect
 	press          core.PressLatch
