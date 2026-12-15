@@ -442,13 +442,27 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 
 `TabGroup.SharedContent` optionally hosts one persistent child for pages without
 their own Content. Configure it before the first layout; OnSelect rebinds its
-data without replacing the control. Explicit page controls still take precedence.
+data without replacing the control. SetSharedContent retires the previous
+borrowed child's held input, focus and geometry before binding a replacement.
+Explicit page controls still take precedence.
 The group owns shared-child placement, focus, drawing, overlays and captured
 input exactly as for independent children. CancelPageInput must precede changing
 that child's source identity; hosts still reject stale data completions and own
 resource cleanup. Clearing the pages removes its geometry and focus, not its
 application resources. This supports data-bound source tabs without constructing
 a complete application browser per page.
+
+TabPage.HideFooter leaves a child's own status row inside its full content
+bounds; other pages use the group's FooterRows partition. FooterText and
+FooterStyle paint a right-aligned status on the last reserved footer row, with
+the current grid-status theme role as the default. The content floor still wins
+at tiny sizes. ContentFocusOnly preserves a parent/child focus ring without an
+extra strip stop: Tab/Backtab reach the child or parent and strip presses keep
+content focus. Defaults retain the two-stop strip/content traversal.
+HandleNavigation offers the group's keyboard policy without dispatching
+unrelated keys to a child, including when a sibling holds keyboard focus.
+Replacing pages also removes the old explicit controls' focus and geometry;
+their application resources remain borrowed.
 
 `GridTabs` specializes the composition below for read-only DataGrids.
 GridTab descriptors supply labels/captions and remembered GridSort values;

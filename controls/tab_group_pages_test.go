@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -27,6 +28,126 @@ func pageGroupFixture() (*TabGroup, *DataGrid, *DataGrid) {
 	group.SetBounds(2, 1, 70, 18)
 	group.Focus(true)
 	return group, first, second
+}
+
+func TestTabGroupReplacingSharedContentRetiresOriginalChild(t *testing.T) {
+	first := &countedPage{DataGrid: NewDataGrid()}
+	second := NewDataGrid()
+	for _, grid := range []*DataGrid{first.DataGrid, second} {
+		grid.SetCellCursor(true)
+		grid.SetData([]string{"Name"}, [][]string{{"one"}, {"two"}, {"three"}})
+	}
+	group := NewTabGroupWithPages([]TabPage{{Label: "Results"}}, nil)
+	group.SetSharedContent(first)
+	group.SetBounds(1, 1, 60, 16)
+	group.Focus(true)
+	group.FocusContent(true)
+	rect := first.Bounds()
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
+	group.SetSharedContent(first)
+	if first.releases != 1 {
+		t.Fatal("rebinding the same child did not release its held input")
+	}
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+4))
+	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if first.SelectedRow() != 0 || first.releases != 1 {
+		t.Fatal("rebinding replayed held input into the same child")
+	}
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
+	group.SetSharedContent(second)
+	if first.Bounds() != (core.Rect{}) || first.Focused() || first.releases != 2 ||
+		group.ActiveContent() != second || second.Bounds() != group.Rects().Content || !second.Focused() {
+		t.Fatal("shared-child replacement did not retire the original and host the replacement")
+	}
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+4))
+	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if second.SelectedRow() != 0 || first.releases != 2 {
+		t.Fatal("retired held input reached the replacement child")
+	}
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+4))
+	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if second.SelectedRow() != 2 {
+		t.Fatal("fresh input did not resume after the physical release")
+	}
+	group.SetSharedContent(nil)
+	if second.Bounds() != (core.Rect{}) || second.Focused() || group.ActiveContent() != nil {
+		t.Fatal("removing shared content left the old child live")
+	}
+}
+
+func TestTabGroupPageFooterBelongsToContainerOrChild(t *testing.T) {
+	group, first, second := pageGroupFixture()
+	group.Layout = TabGroupLayout{FooterRows: 1, MinHeight: 2}
+	group.FooterText = "elapsed | 3 rows"
+	group.FooterStyle = tcell.StyleDefault.Foreground(tcell.NewRGBColor(255, 255, 0)).Background(tcell.NewRGBColor(0, 0, 255))
+	group.SetPages([]TabPage{
+		{Label: "Grid", Content: first, HideFooter: true},
+		{Label: "Other", Content: second},
+	})
+	group.SetBounds(2, 1, 50, 12)
+	group.FocusContent(true)
+	if group.Rects().Footer.H != 0 || first.Bounds() != group.Rects().Body {
+		t.Fatal("a child's own footer lost a content row to the container footer")
+	}
+	group.SetActiveIndex(1)
+	rects := group.Rects()
+	if rects.Footer.H != 1 || second.Bounds() != rects.Content || rects.Content.Bottom() != rects.Footer.Y {
+		t.Fatal("selected-page footer did not partition the actual child's bounds")
+	}
+	screen := tuikittest.NewScreen(80, 24)
+	group.Draw(screen)
+	if !strings.Contains(screen.Row(rects.Footer.Y), group.FooterText) {
+		t.Fatal("container did not draw the supplied footer")
+	}
+	if screen.StyleAt(rects.Footer.X, rects.Footer.Y) != group.FooterStyle {
+		t.Fatal("container footer ignored its supplied status style")
+	}
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	group.FooterStyle = tcell.Style{}
+	for _, palette := range []theme.Palette{theme.Default, theme.MCRetro} {
+		theme.SetPalette(palette)
+		group.Draw(screen)
+		if screen.StyleAt(rects.Footer.X, rects.Footer.Y) != theme.StyleGridStatus() {
+			t.Fatal("default footer style did not follow the current palette")
+		}
+	}
+	group.SetBounds(2, 1, 50, 1)
+	if group.Rects().Footer.H != 0 || second.Bounds().H != 1 || group.Rects().Tabs.H != 0 {
+		t.Fatal("tiny layout reserved chrome or footer instead of the content row")
+	}
+}
+
+func TestTabGroupContentFocusOnlyPreservesChildAndOuterTraversal(t *testing.T) {
+	group, first, _ := pageGroupFixture()
+	group.ContentFocusOnly = true
+	group.Navigation = TabNavigation{Paging: true, ConsumeBoundary: true}
+	group.FocusEntry(false)
+	if !first.Focused() || !group.ContentFocused() {
+		t.Fatal("content-only entry added an inner strip focus stop")
+	}
+	for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab} {
+		if group.HandleKey(tcell.NewEventKey(key, "", 0)) || !first.Focused() {
+			t.Fatal("content-only traversal was trapped at the strip")
+		}
+	}
+	bar := group.BarView()
+	group.HandleMouse(tuikittest.Press(bar.Segments()[0][0].X+1, bar.Bounds().Y))
+	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if !first.Focused() || !group.ContentFocused() {
+		t.Fatal("an active-strip click stole content focus")
+	}
+	first.SetSelectedRow(0)
+	if group.HandleNavigation(tcell.NewEventKey(tcell.KeyDown, "", 0)) || first.SelectedRow() != 0 {
+		t.Fatal("navigation-only dispatch sent an unrelated key to a child")
+	}
+	if !group.HandleNavigation(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl)) || group.ActiveIndex() != 1 {
+		t.Fatal("navigation-only dispatch did not select the next real page")
+	}
+	group.SetPages(nil)
+	if first.Bounds() != (core.Rect{}) || first.Focused() {
+		t.Fatal("replaced explicit pages retained geometry or focus")
+	}
 }
 
 func TestTabGroupHostsOneSharedChildAcrossDataBoundPages(t *testing.T) {
