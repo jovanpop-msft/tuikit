@@ -282,3 +282,129 @@ func TestDataGridNativeSortDistinguishesRepeatedHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestDataGridDeferredSortKeepsTheAppliedViewUntilCompletion(t *testing.T) {
+	grid := NewDataGrid()
+	grid.SetCellCursor(true)
+	grid.SetBounds(0, 0, 60, 12)
+	data := GridData{Columns: []string{"n", "n"},
+		Rows: &prefixedGridRows{SliceRowSource: [][]string{
+			{"Beta", "30"}, {"Alpha", "1"}, {"Gamma", "2"},
+		}, prefix: "/"}, Sortable: true}
+	grid.SetSortedView(data, -1, false, nil)
+	type request struct {
+		column int
+		desc   bool
+	}
+	var requests []request
+	grid.OnSortRequest = func(column int, desc bool) {
+		requests = append(requests, request{column, desc})
+	}
+	grid.SortByColumn(1)
+	grid.SortByColumn(1)
+	if !slices.Equal(requests, []request{{1, false}, {1, true}}) ||
+		grid.Row(0)[0] != "Beta" {
+		t.Fatal("a deferred request sorted text immediately or lost its pending direction")
+	}
+	if column, _ := grid.SortIndicator(); column != -1 {
+		t.Fatal("an incomplete sort changed the applied indicator")
+	}
+	grid.SetSelectedCell(0, 1)
+	grid.setMarkedRows([]int{0, 2})
+	grid.SetColumnWidth(0, 25)
+	grid.SetStatus("Sorting...")
+	grid.ShowText("Old order", "old snapshot")
+	grid.ApplySort(1, true, []int{0, 2, 1})
+	if grid.OverlayActive() || grid.Status() != "Sorting..." ||
+		grid.ColumnWidthOverrides()[0] != 25 || grid.Row(grid.SelectedRow())[0] != "Beta" {
+		t.Fatal("sort completion lost cursor/view/status or retained an obsolete popup")
+	}
+	for row, source := range []int{0, 2, 1} {
+		if grid.SourceRow(row) != source ||
+			grid.rows.(CellPrefixSource).CellPrefix(row, 0) != data.Rows.(CellPrefixSource).CellPrefix(source, 0) {
+			t.Fatal("a prepared order lost source identity or decoration")
+		}
+	}
+	var selected []string
+	for _, row := range grid.SelectedRows() {
+		selected = append(selected, grid.Row(row)[0])
+	}
+	if !slices.Equal(selected, []string{"Beta", "Gamma"}) {
+		t.Fatalf("sort completion lost marked rows: %v", selected)
+	}
+	menu := grid.SortMenuItems()
+	if menu[1].Enabled() || !menu[0].Enabled() {
+		t.Fatal("the native menu does not describe the applied custom order")
+	}
+	menu[0].Action()
+	if got := requests[len(requests)-1]; got != (request{1, false}) {
+		t.Fatalf("native menu requested %+v, want the second column ascending", got)
+	}
+	grid.SortByColumn(0)
+	if got := requests[len(requests)-1]; got != (request{0, false}) {
+		t.Fatal("duplicate header identity toggled another column's pending sort")
+	}
+}
+
+func TestDataGridPreparedViewResetsAndRestoresPendingSort(t *testing.T) {
+	grid := NewDataGrid()
+	grid.SetCellCursor(true)
+	grid.SetBounds(0, 0, 60, 12)
+	data := GridData{Columns: []string{"n"},
+		Rows: SliceRowSource{{"2"}, {"10"}}, Sortable: true}
+	grid.SetSortedView(data, 0, false, []int{0, 1})
+	grid.SetSelectedCell(1, 0)
+	grid.SetColumnWidth(0, 25)
+	grid.SetSortedView(data, 0, false, []int{0, 1})
+	if grid.Row(0)[0] != "2" || grid.SelectedRow() != 0 ||
+		grid.ColumnWidthOverrides()[0] != 0 {
+		t.Fatal("a fresh prepared view applied text sorting or retained another view's state")
+	}
+	var descending []bool
+	grid.OnSortRequest = func(_ int, desc bool) { descending = append(descending, desc) }
+	grid.SetPendingSort(0, true)
+	grid.SortByColumn(0)
+	if !slices.Equal(descending, []bool{false}) {
+		t.Fatal("restoring a pending sort did not restore header toggling")
+	}
+	grid.SetPendingSort(-1, false)
+	grid.SortByColumn(0)
+	if !slices.Equal(descending, []bool{false, true}) {
+		t.Fatal("abandoning a request did not restore toggling from the applied order")
+	}
+	grid.SetSource(data.Columns, data.Rows)
+	grid.ApplySort(0, true, []int{1, 0})
+	grid.SortByColumn(0)
+	if grid.Row(0)[0] != "2" || grid.Data().Rows != nil || len(descending) != 2 {
+		t.Fatal("custom sort completion resurrected a retired native source")
+	}
+}
+
+func TestDataGridNativeSortAcceptsUnnamedHeaders(t *testing.T) {
+	grid := NewDataGrid()
+	data := GridData{Columns: []string{"", ""},
+		Rows: SliceRowSource{{"2", "30"}, {"10", "1"}, {"3", "2"}}, Sortable: true}
+	grid.SetView(data)
+	grid.SortByColumn(1)
+	if grid.Row(0)[1] != "1" || grid.order.Descending || grid.sortCol != 1 {
+		t.Fatal("the first sort on an unnamed header was not ascending on that column")
+	}
+	restored := NewDataGrid()
+	restored.SetSort(grid.Sort())
+	restored.SetView(data)
+	if restored.Row(0)[1] != "1" || restored.sortCol != 1 {
+		t.Fatal("a remembered order lost the unnamed column's identity")
+	}
+	restored.SortByColumn(0)
+	if restored.Row(0)[0] != "2" || restored.order.Descending {
+		t.Fatal("switching unnamed headers reversed the wrong column")
+	}
+	restored.SortByColumn(0)
+	if restored.Row(0)[0] != "10" {
+		t.Fatal("a second sort on an unnamed header did not reverse it")
+	}
+	restored.SetSort(GridSort{})
+	if restored.Row(0)[0] != "2" || restored.sortCol != -1 {
+		t.Fatal("supporting unnamed headers changed zero-order reset behavior")
+	}
+}

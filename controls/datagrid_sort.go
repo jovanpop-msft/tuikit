@@ -9,8 +9,9 @@ import (
 // datagrid_sort.go is the mechanics of a column sort, shared by every
 // grid that sorts on a header click: a source shown through a permutation, the
 // swap that keeps the cursor on its row, and the cell menu's keyboard route.
-// Hosts can manage comparison/order themselves with OnHeaderClick and
-// SetSortIndicator, or opt into native text sorting through SetView.
+// SetView defaults to native text sorting; OnSortRequest supplies custom
+// comparison. Hosts can still manage the view themselves with OnHeaderClick
+// and SetSortIndicator.
 
 // PermutedSource shows Src in Perm's order: Perm[i] is Src's index of the i-th
 // row shown. The rows are not copied, so a host writing cells of Src in place

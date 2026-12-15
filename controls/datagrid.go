@@ -253,11 +253,12 @@ type DataGrid struct {
 	sortCol  int
 	sortDesc bool
 
-	baseRows RowSource
-	rowKey   func(int) any
-	sortable bool
-	order    GridSort
-	perm     []int
+	baseRows    RowSource
+	rowKey      func(int) any
+	sortable    bool
+	order       GridSort
+	perm        []int
+	pendingSort *GridSort
 
 	// rowClicks pairs fresh presses on one data row for OnRowDoubleClick; a new
 	// row set resets it.
@@ -317,7 +318,13 @@ type DataGrid struct {
 	// its separator, which resizes the column), handed the column index. It
 	// overrides native SetView sorting; nil sorts only a sortable native view.
 	OnHeaderClick func(col int)
-	// OnSortChanged reports user changes to the native order, not SetSort.
+	// OnSortRequest replaces user-requested text sorting with a host's custom sort.
+	// It runs on the UI goroutine; an asynchronous host posts ApplySort back
+	// there after checking that its source and request are still current.
+	// Use SetSortedView to reinstall a host-computed order after data changes.
+	OnSortRequest func(column int, descending bool)
+	// OnSortChanged reports native text-sort user changes, not SetSort/ApplySort
+	// or requests delegated to OnSortRequest.
 	OnSortChanged func(GridSort)
 	// CanSort gates user changes to a native order without discarding its rows.
 	// Nil permits sorting. SetSort still restores programmatic orders.
@@ -427,6 +434,7 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	}
 	g.DismissOverlay()
 	g.baseRows, g.rowKey, g.sortable, g.perm = nil, nil, false, nil
+	g.pendingSort = nil
 	g.columns = columns
 	g.colKeys = nil
 	g.rows = rows

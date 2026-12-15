@@ -470,6 +470,19 @@ programmatic SetSort or dropping readable data. SourceRow maps a displayed
 row to the supplied source index; invalid/error rows return -1. Plain source
 setters use identity indices into their supplied source, not a recursive unwrap
 of a host-provided PermutedSource.
+OnSortRequest optionally replaces user-requested text comparison with a
+host-computed order. SetView/SetSort still compute their default text order;
+custom-order refreshes use SetSortedView.
+SetSortedView installs a fresh prepared view; ApplySort installs a completed
+permutation while preserving cursor, marks, scroll, widths and decorations.
+Both setters are silent. Permutations are borrowed, complete source-row indices;
+nil means source order. The host rejects obsolete source/request completions
+and posts them to the UI goroutine; DataGrid starts no workers. SetPendingSort
+restores an in-flight direction after view reinstallation without changing the
+applied order, indicator or source. Header toggling includes that pending
+direction; menu availability still reflects the applied order.
+GridSort.Unnamed distinguishes an empty header from GridSort{}, which clears
+sorting; Occurrence also disambiguates repeated empty headers.
 Existing SetData/SetSource/preserving/reordering/error setters
 remain valid: they clear the native binding/permutation, retain its remembered
 order, dismiss stale menus/viewers and invoke OnSourceChanging before mutation.

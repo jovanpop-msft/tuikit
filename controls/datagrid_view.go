@@ -6,11 +6,12 @@ import "slices"
 type GridSort struct {
 	Column     string
 	Descending bool
-	Occurrence int // Zero selects the first matching header.
+	Occurrence int  // Zero selects the first matching header.
+	Unnamed    bool // Selects an empty header instead of the zero/no-sort order.
 }
 
 func (order GridSort) columnIndex(columns []string) int {
-	if order.Column == "" || order.Occurrence < 0 {
+	if order.Column == "" && !order.Unnamed || order.Occurrence < 0 {
 		return -1
 	}
 	occurrence := order.Occurrence
@@ -128,6 +129,33 @@ func (g *DataGrid) SetView(data GridData) {
 	g.setViewData(data, perm)
 }
 
+// SetSortedView installs a fresh native view with a host-computed order, without
+// comparing its cells as text. Like SetSource, it resets cursor, scroll and
+// widths. column=-1 and a nil permutation show the original source order.
+// The permutation is borrowed and must contain each data.Rows index exactly
+// once; nil means source order.
+func (g *DataGrid) SetSortedView(data GridData, column int, descending bool, permutation []int) {
+	if data.Rows == nil {
+		data.Rows = SliceRowSource(nil)
+	}
+	g.fillLastColumn = data.FillLastColumn
+	shown := permutedRows(data.Rows, permutation)
+	g.SetSource(data.Columns, shown)
+	g.order = GridSort{}
+	if column >= 0 && column < len(data.Columns) {
+		g.order = g.sortForColumn(column)
+		g.order.Descending = descending
+	}
+	g.setViewData(data, permutation)
+}
+
+func permutedRows(rows RowSource, permutation []int) RowSource {
+	if permutation == nil {
+		return rows
+	}
+	return PermutedSource{Src: rows, Perm: permutation}
+}
+
 // SetSort applies an externally remembered order without notifying its owner.
 func (g *DataGrid) SetSort(order GridSort) {
 	g.order = order
@@ -136,6 +164,37 @@ func (g *DataGrid) SetSort(order GridSort) {
 		return
 	}
 	shown, perm := g.ordered(data)
+	g.applyOrderedRows(data, shown, perm)
+}
+
+// ApplySort applies a host-computed permutation to the current native source.
+// It preserves the cursor, marks, scroll, widths and source decorations, without
+// notifying callbacks. The host guards asynchronous source/request freshness.
+// A retired native source ignores completion. The permutation is borrowed and
+// must contain each source-row index exactly once; nil means source order.
+func (g *DataGrid) ApplySort(column int, descending bool, permutation []int) {
+	data := g.Data()
+	if data.Rows == nil || !data.Sortable || column < 0 || column >= len(data.Columns) {
+		return
+	}
+	g.order = g.sortForColumn(column)
+	g.order.Descending = descending
+	g.applyOrderedRows(data, permutedRows(data.Rows, permutation), permutation)
+}
+
+// SetPendingSort restores a host's in-flight request after reinstalling a view.
+// It affects header toggling, not the applied order, indicator or source.
+// A negative column abandons the request and resumes the applied direction.
+func (g *DataGrid) SetPendingSort(column int, descending bool) {
+	g.pendingSort = nil
+	if g.baseRows != nil && g.sortable && column >= 0 && column < len(g.columns) {
+		order := g.sortForColumn(column)
+		order.Descending = descending
+		g.pendingSort = &order
+	}
+}
+
+func (g *DataGrid) applyOrderedRows(data GridData, shown RowSource, perm []int) {
 	status := g.Status()
 	g.SetSourceReordered(data.Columns, shown, g.perm, perm)
 	g.setViewData(data, perm)
@@ -144,8 +203,9 @@ func (g *DataGrid) SetSort(order GridSort) {
 
 func (g *DataGrid) setViewData(data GridData, perm []int) {
 	g.baseRows, g.rowKey, g.sortable, g.perm = data.Rows, data.RowKey, data.Sortable, perm
+	g.pendingSort = nil
 	col := -1
-	if data.Sortable && g.order.Column != "" {
+	if data.Sortable {
 		col = g.order.columnIndex(g.columns)
 	}
 	g.SetSortIndicator(col, g.order.Descending)
@@ -153,6 +213,11 @@ func (g *DataGrid) setViewData(data GridData, perm []int) {
 
 func (g *DataGrid) changeSort(order GridSort) {
 	if !g.canSort() {
+		return
+	}
+	if g.OnSortRequest != nil {
+		g.pendingSort = &order
+		g.OnSortRequest(order.columnIndex(g.columns), order.Descending)
 		return
 	}
 	g.SetSort(order)
@@ -166,7 +231,7 @@ func (g *DataGrid) canSort() bool {
 }
 
 func (g *DataGrid) sortForColumn(col int) GridSort {
-	order := GridSort{Column: g.columns[col]}
+	order := GridSort{Column: g.columns[col], Unnamed: g.columns[col] == ""}
 	for _, name := range g.columns[:col] {
 		if name == order.Column {
 			order.Occurrence++
@@ -182,7 +247,11 @@ func (g *DataGrid) SortByColumn(col int) {
 		return
 	}
 	order := g.sortForColumn(col)
-	order.Descending = order.Column == g.order.Column && order.Occurrence == g.order.Occurrence && !g.order.Descending
+	current := g.order
+	if g.pendingSort != nil {
+		current = *g.pendingSort
+	}
+	order.Descending = current.columnIndex(g.columns) == col && !current.Descending
 	g.changeSort(order)
 }
 
