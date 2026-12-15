@@ -70,9 +70,14 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 	// whole button row, wiping the spinner.
 	p.drawApplying(s, labels)
 
-	if p.zone == zoneForm {
-		if f := p.PageForm(p.current); f != nil {
+	if f := p.PageForm(p.current); f != nil {
+		if p.PageState(p.current) != PageReady || bodyH <= 0 {
+			f.staticTip.row = nil
+		}
+		if p.zone == zoneForm {
 			f.DrawOverlay(s)
+		} else {
+			f.drawStaticTooltip(s)
 		}
 	}
 }

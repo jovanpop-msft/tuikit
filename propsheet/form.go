@@ -29,10 +29,12 @@ type Form struct {
 	formFocused bool
 	rect        core.Rect
 	bands       []band
+	staticTip   staticRowTooltip
 
 	// readOnly makes every row but a Browsable one unfocusable and refuses to route
 	// a click into one. See SetReadOnly.
-	readOnly bool
+	readOnly       bool
+	autoLabelWidth bool
 
 	// gesture is what the held Button1 press began on: a row's index, formBar or
 	// formInert. Every event until the release goes there, wherever the pointer
@@ -71,6 +73,7 @@ func NewForm(rows ...Row) *Form {
 
 // Add appends more rows.
 func (f *Form) Add(rows ...Row) {
+	f.staticTip.row = nil
 	f.rows = append(f.rows, rows...)
 	f.applyReadOnlyDraw(rows)
 }
@@ -80,6 +83,7 @@ func (f *Form) Add(rows ...Row) {
 // unfocusable Tab never brings it into view). Only safe before the form is
 // interacted with: focus is an index into rows.
 func (f *Form) Prepend(rows ...Row) {
+	f.staticTip.row = nil
 	f.rows = append(append([]Row{}, rows...), f.rows...)
 	f.applyReadOnlyDraw(rows)
 }
@@ -116,6 +120,38 @@ func (f *Form) applyReadOnlyDraw(rows []Row) {
 
 // ReadOnly reports whether SetReadOnly is in force.
 func (f *Form) ReadOnly() bool { return f.readOnly }
+
+// SetAutoLabelWidth aligns StaticRow values after the widest static label and
+// one space. Other row kinds are unchanged. The default is false: static rows
+// keep LabelWidth and the usual two-column gap.
+func (f *Form) SetAutoLabelWidth(v bool) {
+	if f.autoLabelWidth == v {
+		return
+	}
+	f.autoLabelWidth = v
+	f.staticTip.row = nil
+	f.measured = false
+	f.bands = nil
+	f.gesture.Cancel()
+	f.resolveLabelWidths()
+}
+
+func (f *Form) resolveLabelWidths() {
+	width, gap := LabelWidth, 2
+	if f.autoLabelWidth {
+		width, gap = 0, 1
+		for _, row := range f.rows {
+			if r, ok := row.(*StaticRow); ok {
+				width = max(width, core.DisplayWidth(r.Label()))
+			}
+		}
+	}
+	for _, row := range f.rows {
+		if r, ok := row.(*StaticRow); ok {
+			r.labelWidth, r.valueGap = width, gap
+		}
+	}
+}
 
 // focusableAt reports whether row i can take focus right now: its own answer,
 // unless the form is read-only, when only a Browsable row can.
@@ -156,6 +192,7 @@ func (f *Form) SetBounds(x, y, w, h int) {
 	if r == f.rect {
 		return
 	}
+	f.staticTip.row = nil
 	f.rect = r
 	if f.scroll > 0 {
 		f.scroll = core.Clamp(f.scroll, 0, f.maxScroll(f.contentWidth()))
@@ -169,6 +206,9 @@ func (f *Form) Bounds() core.Rect { return f.rect }
 // current row draws highlighted. The first focusable row is focused the first
 // time this is called with true.
 func (f *Form) Focus(v bool) {
+	if f.formFocused && !v {
+		f.staticTip.row = nil
+	}
 	f.formFocused = v
 	if v && f.focus < 0 {
 		f.FocusFirst()
@@ -254,6 +294,9 @@ func (f *Form) FocusedRow() Row {
 // contentWidth returns the width available to rows, reserving a column for the
 // scrollbar when the form doesn't fit.
 func (f *Form) contentWidth() int {
+	if !f.measured {
+		f.resolveLabelWidths()
+	}
 	if f.totalHeight(f.rect.W) > f.rect.H {
 		return max(0, f.rect.W-1)
 	}
@@ -279,6 +322,7 @@ func (f *Form) rowHeight(i, w int) int {
 
 // measure records every row's height at w for the rest of the frame.
 func (f *Form) measure(w int) {
+	f.resolveLabelWidths()
 	f.heights = f.heights[:0]
 	for _, row := range f.rows {
 		f.heights = append(f.heights, row.Height(w))
@@ -455,9 +499,10 @@ func (f *Form) Draw(s tcell.Screen) {
 	}
 }
 
-// DrawOverlay draws every row's popup overlay (open dropdowns), if any.
+// DrawOverlay draws clipped static-value previews and every row's popup overlay.
 // Call after Draw, once every other element in the dialog has been drawn.
 func (f *Form) DrawOverlay(s tcell.Screen) {
+	f.drawStaticTooltip(s)
 	for _, row := range f.rows {
 		if od, ok := row.(core.Overlay); ok {
 			od.DrawOverlay(s)
@@ -481,6 +526,7 @@ func (f *Form) OverlayActive() bool {
 // HandleKey forwards to the focused row first; if it doesn't consume the
 // event, Tab/Backtab/Up/Down move focus and PgUp/PgDn scroll.
 func (f *Form) HandleKey(ev *tcell.EventKey) bool {
+	f.staticTip.row = nil
 	if row := f.FocusedRow(); row != nil {
 		if kh, ok := row.(core.KeyHandler); ok && kh.HandleKey(ev) {
 			return true
@@ -514,6 +560,7 @@ func (f *Form) HandleKey(ev *tcell.EventKey) bool {
 // the focused row gets first refusal, so a click on its open dropdown overlay
 // (below its band) still reaches it, then the row whose band contains the click.
 func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
+	f.trackStaticTooltip(ev)
 	switch ev.Buttons() {
 	case tcell.WheelUp, tcell.WheelDown:
 		if f.OverlayActive() {
