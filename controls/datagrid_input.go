@@ -50,13 +50,16 @@ func (g *DataGrid) HandleKey(ev *tcell.EventKey) bool {
 	if bound, acted := g.handleParentKey(ev); bound {
 		return acted
 	}
-	// Ctrl+Space is the keyboard equivalent of right-clicking the selected cell. An
-	// editable grid (see editable) has no context menu there, so it falls through to
-	// the default case.
-	if ev.Modifiers()&tcell.ModCtrl != 0 && core.EvRune(ev) == ' ' &&
-		g.cellCursor && g.rows.Len() > 0 && !g.editable() {
+	// Ctrl+Space, Shift+F10 and the Menu key are the keyboard equivalents of
+	// right-clicking the selected cell, as on TreeView. An editable grid (see
+	// editable) has no context menu there, so they fall through to the default
+	// case. Opened from the keyboard, the menu starts on its first item, so
+	// Enter acts at once and Down moves to the second; a right-click leaves the
+	// highlight to the pointer.
+	if isContextMenuKey(ev) && g.cellCursor && g.rows.Len() > 0 && !g.editable() {
 		x, y := g.selectionScreenPos()
 		g.ctxMenu.Show(x, y, g.cellContextMenuItems())
+		g.ctxMenu.SetHover(stepSelectableItem(g.ctxMenu.Items(), -1, 1))
 		return true
 	}
 	// Detected, never predicted: comparing what the key left behind stays right as
@@ -796,4 +799,16 @@ func (g *DataGrid) activateCell() bool {
 	}
 	g.OnActivateCell(g.selRow, g.selCol)
 	return true
+}
+
+// isContextMenuKey reports whether ev is a key that opens the context menu of
+// what is selected: Ctrl+Space, Shift+F10 or the Menu key.
+func isContextMenuKey(ev *tcell.EventKey) bool {
+	switch {
+	case ev.Key() == tcell.KeyMenu:
+		return true
+	case ev.Key() == tcell.KeyF10:
+		return ev.Modifiers()&tcell.ModShift != 0
+	}
+	return ev.Modifiers()&tcell.ModCtrl != 0 && core.EvRune(ev) == ' '
 }
