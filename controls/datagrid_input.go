@@ -217,7 +217,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		x, y := ev.Position()
 		primary = tcell.NewEventMouse(x, y, tcell.Button1, ev.Modifiers())
 	}
-	parentFresh := g.parentMousePress.Fresh(primary) && ev.Buttons() == tcell.Button1
+	fresh := g.parentMousePress.Fresh(primary) && ev.Buttons() == tcell.Button1
 	if ev.Buttons() != tcell.ButtonNone && ev.Buttons() != tcell.Button1 {
 		g.parentClicks.Reset()
 	}
@@ -248,7 +248,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	g.syncParentLayout()
 	mx, my := ev.Position()
-	if parentFresh && !g.onParentCell(mx, my) {
+	if fresh && !g.onParentCell(mx, my) {
 		g.parentClicks.Reset()
 	}
 	if _, held := g.parentPress.Owner(); held {
@@ -260,6 +260,11 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	if g.gesture.Route(ev, g.routeDrag) {
 		return true
 	}
+	// A source reset ends the old drag, not the physical press. Reuse its
+	// existing latch so held input cannot act on replacement rows.
+	if ev.Buttons() == tcell.Button1 && !fresh {
+		return g.rect.Contains(mx, my)
+	}
 	if !g.rect.Contains(mx, my) {
 		return false
 	}
@@ -269,7 +274,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 			g.parentPress.Arm(ev, gridInert)
 			g.rowClicks.Reset()
 			g.sepClicks.Reset()
-			if parentFresh {
+			if fresh {
 				if g.CanNavigateParent != nil && !g.CanNavigateParent() {
 					g.parentClicks.Reset()
 				} else {
@@ -284,6 +289,17 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 		z, doubleRow := g.press(ev)
 		g.gesture.Arm(ev, z)
+		// Header sorting can replace the source. Arm first so reset/cancellation
+		// cannot be undone by rearming after its callback returns.
+		if my == g.rect.Y && z == gridInert && !g.errorMode {
+			if col, ok := g.colAt(mx); ok && col < len(g.columns) {
+				if g.OnHeaderClick != nil {
+					g.OnHeaderClick(col)
+				} else {
+					g.SortByColumn(col)
+				}
+			}
+		}
 		// After the press has moved the selection onto the row, and after Arm: a host
 		// opening Show Value from here ends the gesture (ShowValue), which an Arm
 		// coming later would undo.
@@ -375,9 +391,6 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 		return gridVBar, doubleRow
 	}
 	if my == g.rect.Y {
-		if col, ok := g.colAt(mx); ok && g.OnHeaderClick != nil && !g.errorMode && col < len(g.columns) {
-			g.OnHeaderClick(col)
-		}
 		return gridInert, doubleRow
 	}
 	// rowAtY is -1 outside the data rows. rect covers the header, separator and

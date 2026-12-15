@@ -13,6 +13,17 @@ func row(s *tuikittest.Screen, y int) string {
 	return strings.Split(s.Snapshot(), "\n")[y]
 }
 
+func TestTitleBarRightRectMatchesHiddenDrawing(t *testing.T) {
+	for _, height := range []int{-1, 0, 1} {
+		r := core.Rect{X: 2, Y: 1, W: 20, H: height}
+		screen := tuikittest.NewScreen(24, 4)
+		drawn := DrawTitleBar(screen, r, "Title", true, "[R]")
+		if hit := TitleBarRightRect(r, "[R]"); hit != drawn {
+			t.Fatalf("height %d: hit target %+v differs from drawn %+v", height, hit, drawn)
+		}
+	}
+}
+
 func TestDrawTitleBarStyleFollowsActive(t *testing.T) {
 	for _, active := range []bool{false, true} {
 		s := tuikittest.NewScreen(20, 3)

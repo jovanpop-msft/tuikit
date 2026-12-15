@@ -26,7 +26,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`, `RadioBox`, `Spinner`, progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
-| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `TabBar`, `TreeView`/`TreeModel`, `DataGrid`, `ListBox` |
+| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |
 | `charts` | Terminal charts (history, bar, stacked, KPI) |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
@@ -119,6 +119,10 @@ Give a `dialogs.Stack` the screen once (`SetScreen`), register each dialog
 reaches disk only through its `FileSystem` interface, so a host can point it
 at another machine. Dialogs with a text field follow `ARCHITECTURE.md` §
 dialogs.FieldGesture.
+
+`TabBar` is strip-only; `TabGroup` hosts arbitrary page controls, and
+`GridTabs` composes owned DataGrids with their optional native sorting/keyed refresh.
+Usage and input/reset contracts: [Tabbed children](ARCHITECTURE.md#tabbed-children).
 
 ## Adding a control
 

@@ -6,12 +6,11 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
-// datagrid_sort.go is the mechanics of a host's column sort, shared by every
+// datagrid_sort.go is the mechanics of a column sort, shared by every
 // grid that sorts on a header click: a source shown through a permutation, the
 // swap that keeps the cursor on its row, and the cell menu's keyboard route.
-// What orders the rows (the comparison, sorting off the UI goroutine, which
-// order each view remembers) stays the host's; the grid only draws the arrow
-// (SetSortIndicator) and reports the click (OnHeaderClick).
+// Hosts can manage comparison/order themselves with OnHeaderClick and
+// SetSortIndicator, or opt into native text sorting through SetView.
 
 // PermutedSource shows Src in Perm's order: Perm[i] is Src's index of the i-th
 // row shown. The rows are not copied, so a host writing cells of Src in place

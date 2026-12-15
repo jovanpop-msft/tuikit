@@ -21,6 +21,76 @@ func newTestToolRow(labels ...string) *ToolRow {
 	return tr
 }
 
+func TestToolRowSharedTextFittingPreservesKeptAction(t *testing.T) {
+	for _, width := range []int{19, 28, 65} {
+		tr := newTestToolRow("Pause", "Rate", "Clear", "Save")
+		tr.Cells[0].KeepVisible = true
+		r := core.Rect{X: 2, Y: 1, W: width, H: 1}
+		s := tuikittest.NewScreen(70, 4)
+		tr.DrawWithText(s, r, "Interval:", "Collector failed: long status", true)
+		if tr.Cells[0].Rect.IsZero() || !strings.Contains(s.Row(1), "Pause") {
+			t.Fatalf("width %d: status displaced the kept action", width)
+		}
+
+		text := tr.FittedText(r, "Collector failed: long status", true)
+		if core.DisplayWidth(text) > max(r.Right()-tr.TextEnd()-1, 0) {
+			t.Fatal("status exceeded the remaining columns")
+		}
+		if text != "" && !strings.Contains(s.Row(1), text) {
+			t.Fatalf("width %d: fitted status not drawn: %q", width, s.Row(1))
+		}
+		if tr.FittedText(r, strings.Repeat("x", 100), false) != "" {
+			t.Fatal("non-truncating text painted over the controls")
+		}
+	}
+}
+
+func TestToolRowSharedTextDoesNotOverwriteUniformCells(t *testing.T) {
+	for _, numbered := range []bool{false, true} {
+		for _, reserve := range []bool{false, true} {
+			t.Run("numbered="+strconv.FormatBool(numbered)+"/reserve="+strconv.FormatBool(reserve), func(t *testing.T) {
+				tr := newTestToolRow("Alpha", "Beta")
+				tr.Uniform, tr.Numbered = true, numbered
+				r := core.Rect{X: 3, Y: 2, W: 40, H: 1}
+				s := tuikittest.NewScreen(50, 5)
+				tr.DrawWithText(s, r, "Rate:", "Ready", reserve)
+				if !tr.Uniformed() {
+					t.Fatal("fixture did not use the uniform layout")
+				}
+				row := s.Row(r.Y)
+				if !strings.Contains(row, "Alpha") || !strings.Contains(row, "Beta") ||
+					strings.Contains(row, "Rate:") || reserve && !strings.Contains(row, "Ready") {
+					t.Fatalf("uniform cells were overwritten by shared text: %q", row)
+				}
+			})
+		}
+	}
+	tr := newTestToolRow(strings.Repeat("A", 30), "Beta")
+	tr.Uniform = true
+	s := tuikittest.NewScreen(60, 5)
+	tr.DrawWithText(s, core.Rect{X: 3, Y: 2, W: 50, H: 1}, "Rate:", "", false)
+	if tr.Uniformed() || !strings.Contains(s.Row(2), "Rate:") ||
+		!strings.Contains(s.Row(2), strings.Repeat("A", 30)) {
+		t.Fatal("packed fallback lost its fitting prefix or cell")
+	}
+}
+
+func TestToolRowTextReservationKeepsPrimaryNumberedAction(t *testing.T) {
+	tr := newTestToolRow("Pause", "Resume", "Other", "Export", "Save", "Load", "Copy", "Paste", "Clear", "Reset")
+	tr.Numbered = true
+	tr.Cells[0].KeepVisible, tr.Cells[1].KeepVisible = true, true
+	tr.LayoutWithText(core.Rect{W: 36, H: 1}, "", strings.Repeat("long status ", 12), true)
+	if tr.Cells[0].Rect.IsZero() {
+		t.Fatal("status reservation displaced the primary kept numbered action")
+	}
+	s := tuikittest.NewScreen(40, 4)
+	s.Fill('!', theme.StylePanel())
+	tr.DrawWithText(s, core.Rect{W: 36, H: 0}, "Prefix:", "Status", true)
+	if s.Row(0) != strings.Repeat("!", 40) {
+		t.Fatal("zero-height tools drew prefix or text")
+	}
+}
+
 func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
 	tr := newTestToolRow("Help", "New", "Execute", "Plan", "Actual", "Reconnect", "Save", "Close", "Details", "Quit")
 	tr.Numbered, tr.KeepFirst, tr.MaxVisible = true, true, 9
@@ -933,6 +1003,32 @@ func TestToolRowPressRunsTheCellOrOpensMore(t *testing.T) {
 	}
 	if len(said) != 1 {
 		t.Errorf("status said %q, want only the withheld cell's refusal", said)
+	}
+}
+
+func TestToolRowWithoutMenuConsumesOverflowAndKeepsActions(t *testing.T) {
+	ran := 0
+	tr := newTestToolRow("First action", "Second action", "Third action")
+	tr.Numbered = true
+	for i := range tr.Cells {
+		tr.Cells[i].Action = func() { ran++ }
+	}
+	r := core.Rect{X: 2, Y: 4, W: 12, H: 1}
+	tr.Layout(r, "")
+	more := tr.More.Rect
+	if more.IsZero() || len(tr.Hidden) != len(tr.Cells) {
+		t.Fatal("fixture did not put all actions behind More")
+	}
+	tr.OverflowMenu(nil, r)
+	if !tr.Press(r, more.X, more.Y, nil, r) || !tr.RunPosition(1, nil, r) ||
+		ran != 0 || tr.More.Rect != more || len(tr.Hidden) != len(tr.Cells) {
+		t.Fatal("missing menu leaked overflow input, ran an action or changed placement")
+	}
+	r.W = 120
+	tr.Layout(r, "")
+	if !tr.Press(r, tr.Cells[0].Rect.X, r.Y, nil, r) ||
+		!tr.RunPosition(1, nil, r) || ran != 2 {
+		t.Fatal("missing overflow menu disabled ordinary mouse or keyboard actions")
 	}
 }
 

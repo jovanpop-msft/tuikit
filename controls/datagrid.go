@@ -183,7 +183,7 @@ type DataGrid struct {
 	// Parent presses survive source resets until the physical release.
 	parentPress  core.Gesture[gridZone]
 	parentLayout bool
-	// A data press reset by SetData is still not a fresh parent click.
+	// A data press reset by SetData is not fresh on new rows or parent chrome.
 	parentMousePress core.PressLatch
 	parentClicks     core.ClickTracker[int]
 	// Explicit focus only; empty-source focus is derived in parentRowFocused.
@@ -248,12 +248,16 @@ type DataGrid struct {
 	viewer  ValueViewer
 	cellTip gridCellTooltip
 
-	// sortCol and sortDesc are the header's sort indicator (SetSortIndicator),
-	// sortCol -1 for none. The grid never reorders rows itself: only the host knows
-	// what its row indices stand for (the Details pane's row objects), so the host
-	// sorts and the grid draws the arrow.
+	// sortCol and sortDesc are the header's indicator, independent of the
+	// optional native SetView order so externally managed sorting still works.
 	sortCol  int
 	sortDesc bool
+
+	baseRows RowSource
+	rowKey   func(int) any
+	sortable bool
+	order    GridSort
+	perm     []int
 
 	// rowClicks pairs fresh presses on one data row for OnRowDoubleClick; a new
 	// row set resets it.
@@ -299,7 +303,7 @@ type DataGrid struct {
 	// appended below a divider after the built-in Copy / Show Value ones. It is
 	// asked each time the menu opens, so an item can be built from — and gated
 	// on — whatever the selection is at that moment. A grid the host has given
-	// no actions leaves it nil and the menu is the built-in pair.
+	// no actions leaves it nil. SetView's native sort actions are built in.
 	OnMenuItems func() []MenuItem
 
 	// OnGridMenuItems contributes the host's whole-grid entries (an Export
@@ -310,9 +314,17 @@ type DataGrid struct {
 	OnGridMenuItems func() []MenuItem
 
 	// OnHeaderClick fires once per Button1 press on a column's header cell (not
-	// its separator, which resizes the column), handed the column index. nil
-	// leaves the header inert.
+	// its separator, which resizes the column), handed the column index. It
+	// overrides native SetView sorting; nil sorts only a sortable native view.
 	OnHeaderClick func(col int)
+	// OnSortChanged reports user changes to the native order, not SetSort.
+	OnSortChanged func(GridSort)
+	// CanSort gates user changes to a native order without discarding its rows.
+	// Nil permits sorting. SetSort still restores programmatic orders.
+	CanSort func() bool
+	// OnSourceChanging lets a container retire captured input before any
+	// source/error setter mutates rows. It is not a data-loading callback.
+	OnSourceChanging func()
 	// OnParentClick enables the palette's optional parent row. Only its first
 	// cell activates on double-click, or Enter while the parent row is focused.
 	// The row is not part of the source or data selection.
@@ -410,7 +422,11 @@ func (g *DataGrid) SetSource(columns []string, rows RowSource) {
 // resetView installs a new row set and forgets everything the view held about
 // the old one — SetSource's and SetError's shared reset.
 func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
-	g.ClearCellTooltip()
+	if g.OnSourceChanging != nil {
+		g.OnSourceChanging()
+	}
+	g.DismissOverlay()
+	g.baseRows, g.rowKey, g.sortable, g.perm = nil, nil, false, nil
 	g.columns = columns
 	g.colKeys = nil
 	g.rows = rows
@@ -432,9 +448,6 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	// The dragged widths belong to the old columns; this result set's column 2
 	// is unrelated to the last one's.
 	g.colWidthOverride = nil
-	// Only Escape or Close dismiss the viewer, so leaving it open strands it
-	// over stale text while it still claims every key and mouse event.
-	g.viewer.Close()
 	g.computeColWidths()
 }
 

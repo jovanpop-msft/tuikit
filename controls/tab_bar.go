@@ -1,6 +1,8 @@
 package controls
 
 import (
+	"fmt"
+
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/radix29/tuikit/core"
@@ -58,6 +60,27 @@ func (t *TabBar) Segments() [][]core.TabSegment {
 		widths[i] = []int{core.TabLabelWidth(label)}
 	}
 	return core.TabStripSegments(t.rect.X+t.Inset, widths, t.rect.Right())
+}
+
+// SummaryView returns a display copy, replacing overflowing tabs with the active
+// ordinal label. The summary is not selectable; the receiver keeps its model.
+func (t *TabBar) SummaryView() (*TabBar, bool) {
+	b := *t
+	summary := b.Active >= 0 && b.Active < len(b.Labels) && len(b.Segments()) < len(b.Labels)
+	if !summary {
+		return &b, false
+	}
+	label := fmt.Sprintf("%d/%d %s", b.Active+1, len(b.Labels), b.Labels[b.Active])
+	space := b.rect.W - b.Inset - 2
+	if b.Right != "" {
+		space -= core.DisplayWidth(b.Right) + 2
+	}
+	b.Labels = nil
+	if space > 0 {
+		b.Labels = []string{core.Truncate(label, space)}
+	}
+	b.Active, b.OnSelect = 0, nil
+	return &b, true
 }
 
 // TabAt returns the index of the tab drawn at (x, y), or -1.

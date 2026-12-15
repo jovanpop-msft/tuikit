@@ -987,6 +987,7 @@ func TestPanelManagerPressThatSwitchesPanelsStaysWithItsPanel(t *testing.T) {
 	if op.opened == nil || pm.ActivePanel() != Panel(op.opened) {
 		t.Fatal("setup: the press did not open and activate the new panel")
 	}
+
 	pm.HandleMouse(tcell.NewEventMouse(11, 6, tcell.Button1, tcell.ModNone))
 	if len(op.opened.mouse) != 0 {
 		t.Fatalf("new panel got %v mid-gesture, want nothing", op.opened.mouse)
@@ -1004,6 +1005,34 @@ func TestPanelManagerPressThatSwitchesPanelsStaysWithItsPanel(t *testing.T) {
 	pm.HandleMouse(tcell.NewEventMouse(10, 5, tcell.Button1, tcell.ModNone))
 	if n := len(op.opened.mouse); n != 2 || op.opened.mouse[1] != tcell.Button1 {
 		t.Fatalf("new panel got %v, want its next press delivered", op.opened.mouse)
+	}
+}
+
+func TestPanelManagerRepeatedSwitchKeepsRemovedGestureOwner(t *testing.T) {
+	pm := NewPanelManager()
+	first, second, third := &fakePanel{title: "First"}, &fakePanel{title: "Second"}, &fakePanel{title: "Third"}
+	pm.AddPanel(first)
+	pm.AddPanel(second)
+	pm.AddPanel(third)
+	pm.SetBounds(0, 0, 80, 24)
+	pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.Button1, 0))
+	pm.SetActiveIndex(1)
+	pm.RemovePanel(0)
+	pm.SetActiveIndex(1)
+	pm.HandleMouse(tcell.NewEventMouse(6, 6, tcell.Button1, 0))
+	if len(first.mouse) != 1 || len(second.mouse) != 0 || len(third.mouse) != 0 {
+		t.Fatal("switch/removal transferred a held press or released its owner early")
+	}
+	// Document panels retain their existing wheel policy, unlike cancelled pages.
+	pm.HandleMouse(tcell.NewEventMouse(6, 6, tcell.WheelDown, 0))
+	pm.HandleMouse(tcell.NewEventMouse(6, 6, tcell.ButtonNone, 0))
+	if !slices.Equal(first.mouse, []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone}) ||
+		len(second.mouse) != 0 || !slices.Equal(third.mouse, []tcell.ButtonMask{tcell.WheelDown, tcell.ButtonNone}) {
+		t.Fatal("physical release lost its original owner or changed document wheel routing")
+	}
+	pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.Button1, 0))
+	if len(third.mouse) != 3 || third.mouse[2] != tcell.Button1 {
+		t.Fatal("release failed to restore fresh input on the active document")
 	}
 }
 
