@@ -440,6 +440,16 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 
 ## Tabbed children
 
+`TabGroup.SharedContent` optionally hosts one persistent child for pages without
+their own Content. Configure it before the first layout; OnSelect rebinds its
+data without replacing the control. Explicit page controls still take precedence.
+The group owns shared-child placement, focus, drawing, overlays and captured
+input exactly as for independent children. CancelPageInput must precede changing
+that child's source identity; hosts still reject stale data completions and own
+resource cleanup. Clearing the pages removes its geometry and focus, not its
+application resources. This supports data-bound source tabs without constructing
+a complete application browser per page.
+
 `GridTabs` specializes the composition below for read-only DataGrids.
 GridTab descriptors supply labels/captions and remembered GridSort values;
 GridTabsOptions supplies shared alignment/copy/value/activation/sort callbacks

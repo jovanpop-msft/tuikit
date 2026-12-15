@@ -29,6 +29,62 @@ func pageGroupFixture() (*TabGroup, *DataGrid, *DataGrid) {
 	return group, first, second
 }
 
+func TestTabGroupHostsOneSharedChildAcrossDataBoundPages(t *testing.T) {
+	page := &countedPage{DataGrid: NewDataGrid()}
+	page.SetCellCursor(true)
+	page.SetData([]string{"Name"}, [][]string{{"first"}, {"second"}, {"third"}})
+	other := NewDataGrid()
+	other.SetData([]string{"Name"}, [][]string{{"independent"}})
+	group := NewTabGroupWithPages([]TabPage{
+		{Label: "First"}, {Label: "Second"}, {Label: "Other", Content: other},
+	}, nil)
+	group.SharedContent = page
+	group.Layout = TabGroupLayout{MinContentRows: 4}
+	group.SetBounds(1, 1, 60, 16)
+	group.Focus(true)
+	group.FocusContent(true)
+	calls := 0
+	group.OnSelect = func(index int) {
+		calls++
+		if index < 2 {
+			page.SetData([]string{"Name"}, [][]string{{fmt.Sprintf("bound-%d", index)}})
+		}
+	}
+	rect := page.Bounds()
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
+	group.SetActiveIndex(1)
+	if group.ActiveContent() != page || page.Bounds() != group.Rects().Content ||
+		!page.Focused() || page.releases != 1 || calls != 1 {
+		t.Fatal("data-bound activation replaced, hid or failed to release the shared child")
+	}
+	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+3))
+	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	screen := tuikittest.NewScreen(80, 24)
+	group.Draw(screen)
+	if !strings.Contains(screen.Snapshot(), "bound-1") || page.SelectedRow() != 0 {
+		t.Fatal("shared child did not render the new data or replayed the retired press")
+	}
+	page.ShowText("Value", "shared overlay")
+	if !group.OverlayActive() || !group.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0)) ||
+		group.OverlayActive() {
+		t.Fatal("shared child overlay did not own input")
+	}
+	group.SetActiveIndex(2)
+	group.Draw(screen)
+	if group.ActiveContent() != other || !strings.Contains(screen.Snapshot(), "independent") ||
+		page.Focused() || page.Bounds().W != 0 || !other.Focused() {
+		t.Fatal("an explicit page failed to retire the shared child's geometry and focus")
+	}
+	group.SetActiveIndex(0)
+	if group.ActiveContent() != page || !page.Focused() || calls != 3 {
+		t.Fatal("returning to shared content lost its instance or activation")
+	}
+	group.SetPages(nil)
+	if page.Focused() || page.Bounds().W != 0 || group.ActiveContent() != nil {
+		t.Fatal("clearing pages retained a shared child as a live target")
+	}
+}
+
 func TestTabGroupHostsDataGridsDirectly(t *testing.T) {
 	group, first, second := pageGroupFixture()
 	activated := 0
