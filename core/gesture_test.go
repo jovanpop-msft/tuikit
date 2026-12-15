@@ -36,6 +36,7 @@ func TestGestureRouteDeliversButton1AndSwallowsTheWheel(t *testing.T) {
 	if g.Route(motion, route) {
 		t.Fatal("Route consumed an event with no gesture held")
 	}
+
 	g.Arm(motion, "grid")
 	if !g.Route(motion, route) {
 		t.Fatal("Route did not consume a held Button1")
@@ -49,5 +50,36 @@ func TestGestureRouteDeliversButton1AndSwallowsTheWheel(t *testing.T) {
 	g.Release()
 	if g.Route(motion, route) {
 		t.Fatal("Route consumed an event after Release")
+	}
+}
+
+func TestGestureCancellationKeepsFirstOwnerUntilRelease(t *testing.T) {
+	var g Gesture[string]
+	if _, cancelled := g.Cancel(); cancelled || g.Cancelled() {
+		t.Fatal("cancelling an idle gesture blocked fresh input")
+	}
+	press := tcell.NewEventMouse(2, 3, tcell.Button1, 0)
+	g.Arm(press, "original")
+	if owner, cancelled := g.Cancel(); !cancelled || owner != "original" {
+		t.Fatal("first cancellation lost the captured owner")
+	}
+	g.Arm(press, "replacement")
+	if owner, held := g.Owner(); !held || owner != "original" || !g.Cancelled() {
+		t.Fatal("a cancelled gesture transferred to a replacement")
+	}
+	if _, cancelled := g.Cancel(); cancelled {
+		t.Fatal("repeated cancellation requested a second child release")
+	}
+	for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.Button2, tcell.WheelDown} {
+		if !g.Route(tcell.NewEventMouse(4, 5, buttons, 0), func(*tcell.EventMouse, string) {
+			t.Fatal("cancelled input reached its old owner")
+		}) {
+			t.Fatal("cancelled input fell through to another owner")
+		}
+	}
+	g.Release()
+	g.Arm(press, "replacement")
+	if owner, held := g.Owner(); !held || owner != "replacement" || g.Cancelled() {
+		t.Fatal("release did not restore fresh input")
 	}
 }

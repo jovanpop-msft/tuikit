@@ -64,7 +64,7 @@ type PanelManager struct {
 	// press separates a fresh Button1 press on the tabs, combo arrow or scrollbar
 	// from a resent hold (all-motion tracking), which would otherwise toggle the
 	// combo or fire OnCloseTab twice. It is the chrome's latch only: a Button1
-	// event with button1Held set and press unheld belongs to the active panel's drag.
+	// event with a gesture held and press unheld belongs to the active panel's drag.
 	press core.PressLatch
 
 	// comboSbDragging latches a drag of the drop-down's scrollbar. Not
@@ -72,18 +72,13 @@ type PanelManager struct {
 	// HandleScrollbarDrag's "already dragging" test.
 	comboSbDragging bool
 
-	// button1Held tracks whether Button1 is down, wherever the press landed:
-	// unlike press it is set by presses routed on to the active panel too.
-	button1Held bool
-
-	// stranded is the panel that was active when a held press switched panels
-	// (a tab click, or a panel's own button opening another panel). The rest
-	// of that gesture belongs to it, not to the panel now showing: the resends
-	// are swallowed, and the release reaches it off-screen so its latches reset.
+	// gesture captures the panel active at the press, including chrome presses.
+	// Switching cancels it without replacing the original owner. Resends are
+	// swallowed and its physical release reaches that owner off-screen.
 	// Without this, an "[ Expand ]" press-and-drag in gossms delivered the
 	// motion to the plan panel it had just opened, as a press that panel never
 	// saw begin, and the opener kept its press latch until its next click.
-	stranded Panel
+	gesture core.Gesture[Panel]
 
 	// OnCloseTab, if set, replaces RemovePanel on a tab's [x] click so the
 	// application decides whether to close (e.g. prompt to save a Dirty panel).
@@ -108,7 +103,7 @@ func (pm *PanelManager) switchTo(i int) {
 		return
 	}
 	if old := pm.ActivePanel(); old != nil {
-		pm.strand(old)
+		pm.gesture.Cancel()
 		if a, ok := old.(Activatable); ok {
 			a.SetActive(false)
 		}
@@ -120,15 +115,6 @@ func (pm *PanelManager) switchTo(i int) {
 		}
 	}
 	pm.relayout()
-}
-
-// strand records p as the owner of a held press that is leaving it; see
-// PanelManager.stranded. Only the first switch of a gesture counts: that
-// panel took the press.
-func (pm *PanelManager) strand(p Panel) {
-	if pm.button1Held && pm.stranded == nil {
-		pm.stranded = p
-	}
 }
 
 // AddPanel appends a panel and returns its index.
@@ -148,7 +134,7 @@ func (pm *PanelManager) RemovePanel(i int) {
 	}
 	wasActive := i == pm.active
 	if wasActive {
-		pm.strand(pm.panels[i])
+		pm.gesture.Cancel()
 	}
 	pm.panels = append(pm.panels[:i], pm.panels[i+1:]...)
 	// Removing a panel left of the active one shifts later indices down; adjust
@@ -677,15 +663,15 @@ func panelOverlayActive(p Panel) bool {
 // later one from seeing the event: the order below is the routing, so a new
 // zone is placed by what it must win over and lose to.
 func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
-	wasHeld := pm.button1Held
+	_, wasHeld := pm.gesture.Owner()
 
 	// Releases can land outside our bounds (e.g. a splitter drag inside the active
 	// panel), so always forward them to end drags cleanly.
 	if pm.press.Release(ev) {
 		return pm.mouseRelease(ev)
 	}
-	if ev.Buttons() == tcell.Button1 {
-		pm.button1Held = true
+	if ev.Buttons() == tcell.Button1 && !wasHeld {
+		pm.gesture.Arm(ev, pm.ActivePanel())
 	}
 	// A Button1 event with a press already down that the chrome's latch does
 	// not hold: the press began in a panel (or was stranded with one), so this
@@ -758,10 +744,11 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 // wherever it lands.
 func (pm *PanelManager) mouseRelease(ev *tcell.EventMouse) bool {
 	pm.comboSbDragging = false
-	pm.button1Held = false
-	if p := pm.stranded; p != nil {
-		pm.stranded = nil
-		p.HandleMouse(core.ReleaseNowhere(ev))
+	owner, _ := pm.gesture.Owner()
+	cancelled := pm.gesture.Cancelled()
+	pm.gesture.Release()
+	if cancelled && owner != nil {
+		owner.HandleMouse(core.ReleaseNowhere(ev))
 	}
 	if p := pm.ActivePanel(); p != nil {
 		return p.HandleMouse(ev)
@@ -797,7 +784,7 @@ func (pm *PanelManager) mouseComboScrollbar(ev *tcell.EventMouse, fresh bool) bo
 // or cross the tab row and still auto-scroll. A stranded panel owns it instead;
 // the new one never saw it begin.
 func (pm *PanelManager) mouseForeign(ev *tcell.EventMouse) bool {
-	if pm.stranded != nil {
+	if pm.gesture.Cancelled() {
 		return true
 	}
 	if p := pm.ActivePanel(); p != nil {
@@ -895,7 +882,7 @@ func (pm *PanelManager) mousePanel(ev *tcell.EventMouse, mx, my int) bool {
 	// only while their latch still matches: selecting from the drop-down closes it,
 	// leaving nothing to match, and the held press would hit the newly active panel.
 	// Likewise a press the previous panel took before the switch (stranded).
-	if (pm.press.Held() || pm.stranded != nil) && ev.Buttons() == tcell.Button1 {
+	if (pm.press.Held() || pm.gesture.Cancelled()) && ev.Buttons() == tcell.Button1 {
 		return true
 	}
 

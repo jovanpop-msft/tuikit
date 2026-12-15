@@ -131,6 +131,67 @@ type ToolRow struct {
 
 	prefixHidden bool
 	uniformed    bool
+	textEnd      int
+}
+
+// LayoutWithText fits a prefix and right-hand text around the existing cells.
+// reserveText protects right text without displacing the first kept control.
+// Other kept controls remain ahead of ordinary cells in Layout's overflow policy.
+// Pair with FittedText/DrawWithText's same flag: true truncates text to fit;
+// false omits text that cannot fit without reserving columns.
+func (tr *ToolRow) LayoutWithText(r core.Rect, prefix, text string, reserveText bool) int {
+	if r.H <= 0 {
+		r.W = 0
+	}
+	if reserveText && text != "" {
+		keep := tr.cellWidth(ToolCell{Label: Strings.More}) + 1
+		for _, cell := range tr.Cells {
+			if cell.KeepVisible && cell.Label != "" {
+				keep += tr.cellWidth(cell) + ToolRowGap
+				break
+			}
+		}
+		reserve := min(core.DisplayWidth(text)+2, max(r.W-keep, 0))
+		r.W -= reserve
+	}
+	tr.textEnd = tr.Layout(r, prefix)
+	return tr.textEnd
+}
+
+// TextEnd is the column past the cells placed by LayoutWithText, More included.
+func (tr *ToolRow) TextEnd() int { return tr.textEnd }
+
+// FittedText returns text fitting beside the LayoutWithText cells, optionally
+// truncated; a non-truncating row omits text that cannot fit.
+func (tr *ToolRow) FittedText(r core.Rect, text string, truncate bool) string {
+	if r.H != 1 {
+		return ""
+	}
+	width := max(r.Right()-tr.textEnd-1, 0)
+	if core.DisplayWidth(text) <= width {
+		return text
+	}
+	if truncate {
+		return core.Truncate(text, width)
+	}
+	return ""
+}
+
+// DrawWithText draws the cells, surviving prefix and fitted right text from
+// LayoutWithText. It preserves ToolRow's existing dimming and gate semantics.
+func (tr *ToolRow) DrawWithText(s tcell.Screen, r core.Rect, prefix, text string, reserveText bool) {
+	tr.LayoutWithText(r, prefix, text, reserveText)
+	if r.H != 1 || r.W <= 0 {
+		return
+	}
+	tr.Draw(s, r, nil, false)
+	style := theme.StyleMenuDim()
+	if prefix != "" && !tr.Uniformed() && tr.PrefixShown(r) {
+		core.DrawTextClipped(s, r.X+1, r.Y, max(r.W-2, 0), style, prefix)
+	}
+	if text = tr.FittedText(r, text, reserveText); text != "" {
+		core.DrawTextRight(s, tr.textEnd, r.Y, max(r.Right()-tr.textEnd-1, 0), style, text)
+	}
 }
 
 // Uniformed reports whether the last Layout placed the row as Uniform slots.
@@ -254,8 +315,11 @@ func (tr *ToolRow) RunPosition(position int, menu MenuShower, fallback core.Rect
 
 // OverflowMenu shows the More menu (OverflowItems through the row's own gate,
 // each item running through RunCell) on menu, anchored under More or at
-// fallback's top-left (MenuAnchor).
+// fallback's top-left (MenuAnchor). A nil menu is ignored.
 func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
+	if menu == nil {
+		return
+	}
 	x, y := tr.MenuAnchor(-1, fallback)
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
 	if tr.OverflowAbove {

@@ -70,10 +70,28 @@ var (
 		core.Bounded
 		core.MouseHandler
 	} = (*TabBar)(nil)
+	_ interface {
+		core.Focusable
+		core.Bounded
+		core.KeyHandler
+		core.MouseHandler
+		core.DragCanceller
+		core.Overlay
+		core.ClipboardHost
+	} = (*TabGroup)(nil)
+	_ interface {
+		core.Focusable
+		core.Bounded
+		core.KeyHandler
+		core.MouseHandler
+		core.DragCanceller
+		core.Overlay
+		core.ClipboardHost
+	} = (*GridTabs)(nil)
 )
 
 func TestControlsReportFocus(t *testing.T) {
-	for _, c := range []core.Focusable{NewListBox(), NewTreeView(), NewDataGrid(), editor.NewEditor(nil)} {
+	for _, c := range []core.Focusable{NewListBox(), NewTreeView(), NewDataGrid(), editor.NewEditor(nil), &TabGroup{}} {
 		c.Focus(true)
 		if !c.Focused() {
 			t.Errorf("%T: Focused() = false after Focus(true)", c)
@@ -90,7 +108,7 @@ func TestControlsReportTheBoundsTheyWereGiven(t *testing.T) {
 	for _, c := range []interface {
 		core.Bounded
 		SetBounds(x, y, w, h int)
-	}{NewListBox(), NewTreeView(), NewDataGrid(), editor.NewEditor(nil)} {
+	}{NewListBox(), NewTreeView(), NewDataGrid(), editor.NewEditor(nil), &TabGroup{}} {
 		c.SetBounds(want.X, want.Y, want.W, want.H)
 		if got := c.Bounds(); got != want {
 			t.Errorf("%T: Bounds() = %+v, want %+v", c, got, want)
@@ -159,6 +177,13 @@ func contractToolbar() *Toolbar {
 	return tb
 }
 
+func contractTabGroup() *TabGroup {
+	g := &TabGroup{TabBar: TabBar{Labels: []string{"General", "Details"}}, Navigation: TabNavigation{Arrows: true}}
+	g.SetBounds(0, 0, 40, 10)
+	g.Focus(true)
+	return g
+}
+
 // Plain motion is never claimed, at any point of a control: a host reads a
 // claimed hover as a press and moves focus (BG1: the property sheet's page
 // list stole focus from the field being typed in).
@@ -175,6 +200,7 @@ func TestContractHoverIsNotClaimed(t *testing.T) {
 		{"Editor", contractEditor(false)},
 		{"Editor wrapped", contractEditor(true)},
 		{"Toolbar", contractToolbar()},
+		{"TabGroup", contractTabGroup()},
 		{"MenuBar", newTestMenuBar()},
 	}
 	for _, tc := range controls {
@@ -274,6 +300,7 @@ func TestContractNavKeysOnEmptyContentKeepDrawWorking(t *testing.T) {
 		{"Editor", func() control { return editor.NewEditor(nil) }},
 		{"Editor wrapped", func() control { e := editor.NewEditor(nil); e.SetWrapMode(true); return e }},
 		{"MenuBar", func() control { return NewMenuBar() }},
+		{"TabGroup", func() control { return &TabGroup{Navigation: TabNavigation{Paging: true, Arrows: true}} }},
 	}
 	for _, tc := range mks {
 		for _, sized := range []bool{true, false} {

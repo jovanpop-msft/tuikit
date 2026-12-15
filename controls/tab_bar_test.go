@@ -1,6 +1,8 @@
 package controls
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -178,5 +180,64 @@ func TestTabBarRightCellBoundaryFit(t *testing.T) {
 	n.SetBounds(0, 0, 4)
 	if r, want := n.RightRect(), (core.Rect{X: 1, Y: 0, W: 2, H: 1}); r != want {
 		t.Errorf("no tabs: RightRect = %+v, want %+v", r, want)
+	}
+}
+
+func TestTabBarSummaryViewPreservesModelAndActions(t *testing.T) {
+	labels := []string{"General", "Roles", "Permissions"}
+	for _, tc := range []struct {
+		name    string
+		labels  []string
+		active  int
+		width   int
+		right   string
+		summary bool
+		text    string
+	}{
+		{"narrow", labels, 2, 22, "", true, "3/3 Permissions"},
+		{"right action", labels, 2, 24, "[ Go ]", true, "3/3"},
+		{"wide characters", []string{"General", "Roles", "\u6743\u9650"}, 2, 12, "", true, "3/3 \u6743\u9650"},
+		{"no label space", labels, 2, 3, "", true, ""},
+		{"zero width", labels, 2, 0, "", true, ""},
+		{"wide", labels, 2, 80, "", false, "Permissions"},
+		{"no active tab", labels, -1, 22, "", false, ""},
+		{"empty", nil, 0, 22, "", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := slices.Clone(tc.labels)
+			var selected []int
+			bar := &TabBar{Labels: tc.labels, Active: tc.active, Inset: 1, Right: tc.right,
+				OnSelect: func(i int) { selected = append(selected, i) }}
+			bar.SetBounds(3, 1, tc.width)
+			view, summary := bar.SummaryView()
+			if summary != tc.summary {
+				t.Fatalf("summary = %v, want %v", summary, tc.summary)
+			}
+			s := tuikittest.NewScreen(90, 3)
+			view.Draw(s)
+			if tc.text != "" && !strings.Contains(s.Row(1), tc.text) {
+				t.Fatalf("summary text missing: %q", s.Row(1))
+			}
+			if tc.right != "" && (view.RightRect().IsZero() || !strings.Contains(s.Row(1), tc.right)) {
+				t.Fatalf("summary displaced right action: %q", s.Row(1))
+			}
+			if summary {
+				if tc.text == "" && len(view.Segments()) != 0 {
+					t.Fatal("summary rendered an empty highlighted tab")
+				}
+				view.HandleMouse(tuikittest.Press(5, 1))
+				if view.OnSelect != nil || len(selected) != 0 {
+					t.Fatal("summary click selected a logical tab")
+				}
+			} else if tc.name == "wide" {
+				view.HandleMouse(tuikittest.Press(view.Segments()[0][0].X+1, 1))
+				if !slices.Equal(selected, []int{0}) {
+					t.Fatal("full strip lost its selection callback")
+				}
+			}
+			if bar.Active != tc.active || !slices.Equal(bar.Labels, original) {
+				t.Fatal("rendered view changed the logical model")
+			}
+		})
 	}
 }

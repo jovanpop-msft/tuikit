@@ -1,0 +1,119 @@
+package controls
+
+import (
+	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
+)
+
+// HeaderBar draws plain identification/status data, optionally as a panel
+// title with a raised action. Data formatting and action gates remain host-owned.
+// Title uses the current active/inactive title styles instead of Style,
+// LeftStyle and RightStyle; Active has no effect outside Title mode.
+type HeaderBar struct {
+	Left, Right, RightCaption, SecondLine, Status string
+	Style, LeftStyle, RightStyle                  tcell.Style
+	Title, Active                                 bool
+	ActionLabel                                   string
+	ActionDisabled                                bool
+	OnAction                                      func()
+
+	rect core.Rect
+}
+
+// SetBounds places the header.
+func (h *HeaderBar) SetBounds(x, y, w, height int) {
+	h.rect = core.Rect{X: x, Y: y, W: max(w, 0), H: max(height, 0)}
+}
+
+// Bounds returns the header's rectangle.
+func (h *HeaderBar) Bounds() core.Rect { return h.rect }
+
+// ActionRect shares the title-bar geometry used by Draw.
+func (h *HeaderBar) ActionRect() core.Rect {
+	return core.TitleBarRightRect(h.rect, h.ActionLabel)
+}
+
+func (h *HeaderBar) styles() (bar, left, right tcell.Style) {
+	bar = h.Style
+	if bar == (tcell.Style{}) {
+		bar = theme.StyleMenuBar()
+	}
+	left, right = h.LeftStyle, h.RightStyle
+	if left == (tcell.Style{}) {
+		left = theme.StyleMenuBarEmphasis()
+	}
+	if right == (tcell.Style{}) {
+		right = bar
+	}
+	if h.Title {
+		bar = theme.StyleTitleInactive()
+		if h.Active {
+			bar = theme.StyleTitleActive()
+		}
+		left, right = bar, bar
+	}
+	return
+}
+
+// Draw fits the left and right text around an optional action without overlap.
+func (h *HeaderBar) Draw(s tcell.Screen) {
+	r := h.rect
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	style, leftStyle, rightStyle := h.styles()
+	core.FillRect(s, r, ' ', style)
+	action := h.ActionRect()
+	if !action.IsZero() {
+		r.W = action.X - r.X
+	}
+	right, rightCaption := h.Right, h.RightCaption
+	if r.H == 1 && h.Status != "" {
+		right, rightCaption, rightStyle = h.Status, "", style.Foreground(theme.Active().Warning)
+	}
+	leftWidth, caption := max(r.W-2, 0), ""
+	if right != "" {
+		leftWidth = max(r.W-3-core.DisplayWidth(right), 0)
+		label := rightCaption + ": "
+		if rightCaption != "" && core.DisplayWidth(h.Left)+core.DisplayWidth(label) <= leftWidth {
+			caption = label
+			leftWidth -= core.DisplayWidth(caption)
+		}
+	}
+	core.DrawTextClipped(s, r.X+1, r.Y, leftWidth, leftStyle, h.Left)
+	if right != "" {
+		if caption != "" {
+			width := max(r.W-1-core.DisplayWidth(right), 0)
+			core.DrawTextRight(s, r.X, r.Y, width, style, caption)
+		}
+		core.DrawTextRight(s, r.X, r.Y, r.W-1, rightStyle, right)
+	}
+	if r.H > 1 && h.SecondLine != "" {
+		width := max(r.W-2, 0)
+		if h.Status != "" {
+			width = max(r.W-3-core.DisplayWidth(h.Status), 0)
+		}
+		core.DrawTextClipped(s, r.X+1, r.Y+1, width, style.Foreground(theme.Active().TextDim), h.SecondLine)
+	}
+	if h.Status != "" && r.H > 1 {
+		core.DrawTextRight(s, r.X, r.Y+1, r.W-1, style.Foreground(theme.Active().Warning), h.Status)
+	}
+	if !action.IsZero() {
+		core.DrawText(s, action.X, action.Y, theme.RaisedStyle(style).Dim(h.ActionDisabled), h.ActionLabel)
+	}
+}
+
+// HandleMouseWithFresh consumes an action press; only the router's fresh
+// verdict may run an enabled action. Disabled actions are consumed silently;
+// hosts needing refusal messages can keep the action enabled and gate OnAction.
+func (h *HeaderBar) HandleMouseWithFresh(ev *tcell.EventMouse, fresh bool) bool {
+	x, y := ev.Position()
+	if ev.Buttons() != tcell.Button1 || !h.ActionRect().Contains(x, y) {
+		return false
+	}
+	if fresh && !h.ActionDisabled && h.OnAction != nil {
+		h.OnAction()
+	}
+	return true
+}

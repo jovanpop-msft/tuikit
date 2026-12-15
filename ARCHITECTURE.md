@@ -104,6 +104,11 @@ A dialog button closes the dialog on the *press*, so the release never reaches
 its latch reset (the dialog is already hidden). The next showing then refused
 its first click and looked frozen; `ModalDialog.Show()` clears both latches.
 
+An embedded component uses `ModalDialog.FreshPress(ev)` to read the existing
+idempotent TrackPress verdict, rather than holding a second latch. A standalone
+TabGroup needs the complete stream; if a popup consumes its release, the host
+calls CancelMouseDrag when ownership changes or the group is shown again.
+
 A row with a left group as well (a destructive button kept away from the
 default, like goSSMS's Connect dialog's Delete) is one row, not two calls:
 `DrawSplitButtons` and `SplitButtonClicked` share `SplitButtonLayout`, which
@@ -433,6 +438,134 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
   gesture also accepts another modifier (`DataGrid` takes Shift or Alt) and a keyboard
   route.
 
+## Tabbed children
+
+`GridTabs` specializes the composition below for read-only DataGrids.
+GridTab descriptors supply labels/captions and remembered GridSort values;
+GridTabsOptions supplies shared alignment/copy/value/activation/sort callbacks
+and an optional HeaderBar. A supplied header keeps its title and spacer at tiny
+sizes without application layout flags.
+It constructs real DataGrids, not another renderer or input router. Grid(index)
+exposes the actual control: call its SetView, SetError, SetStatus and Data rather
+than mirroring those APIs on the container. The source-change hook and
+InvalidatePage own cancellation/dismissal before changing source identity.
+Programmatic page switches still retain their page's popup.
+SetPages replaces the owned presentation controls and dismisses old overlays;
+it never invokes activation or closes application resources.
+
+`DataGrid.SetView(GridData)` opts into native presentation and sort state;
+DataGrid stays non-generic. There is no separate GridView/presenter object.
+GridData borrows RowSource and an optional stable RowKey callback in source
+order; keys are opaque comparable values, not formatted by the grid.
+Refresh captures only the cursor's old key, preserves same-column view
+state and restores that identity; blocks/marks collapse as in DataGrid refresh.
+Explicit sorting instead uses SetSourceReordered to preserve marked rows.
+SortedGridSource uses the original source for no order, and PermutedSource for
+an active order, keeping source decorations without copying cell/row slices.
+Native header sorting is the default only for a sortable SetView binding;
+OnHeaderClick still overrides it. Native cell-menu sort actions supplement
+OnMenuItems, separated from application actions by a divider. CanSort gates
+native user requests, including captured menu actions, without disabling
+programmatic SetSort or dropping readable data. SourceRow maps a displayed
+row to the supplied source index; invalid/error rows return -1. Plain source
+setters use identity indices into their supplied source, not a recursive unwrap
+of a host-provided PermutedSource.
+OnSortRequest optionally replaces user-requested text comparison with a
+host-computed order. SetView/SetSort still compute their default text order;
+custom-order refreshes use SetSortedView.
+SetSortedView installs a fresh prepared view; ApplySort installs a completed
+permutation while preserving cursor, marks, scroll, widths and decorations.
+Both setters are silent. Permutations are borrowed, complete source-row indices;
+nil means source order. The host rejects obsolete source/request completions
+and posts them to the UI goroutine; DataGrid starts no workers. SetPendingSort
+restores an in-flight direction after view reinstallation without changing the
+applied order, indicator or source. Header toggling includes that pending
+direction; menu availability still reflects the applied order.
+GridSort.Unnamed distinguishes an empty header from GridSort{}, which clears
+sorting; Occurrence also disambiguates repeated empty headers.
+Existing SetData/SetSource/preserving/reordering/error setters
+remain valid: they clear the native binding/permutation, retain its remembered
+order, dismiss stale menus/viewers and invoke OnSourceChanging before mutation.
+GridTabs wires that hook to CancelPageInput, including direct raw-grid setters,
+and detaches old hooks on SetPages. Data reports only a live native binding.
+The host retains I/O, cache/retry/invalidation policy and the meaning of keys.
+GridTabs does not constrain generic TabGroup children to tables: Messages,
+editors and plan controls can use the existing arbitrary-child contract.
+
+HeaderBar and the published layout title helpers share core.TitleBarRightRect,
+including hidden/narrow hit geometry. HeaderBar draws its richer metadata and
+raised action itself, once; it does not first redraw an empty simple title bar.
+Raised action colors still come from theme.RaisedStyle, not another toolbar.
+Hosted groups clear only the space their chrome leaves unpainted, including the
+body/footer and reserved gaps. HeaderBar, TabBar and ToolRow paint their own
+regions without a preceding whole-group fill. Header placement shares one
+private path across resize, drawing and mouse dispatch; replacing the header or
+changing layout data between frames still updates its action geometry.
+
+ToolRow owns missing-menu handling: overflow mouse/key presses remain consumed
+without opening a popup, and ordinary actions still run. TabGroup delegates
+without inspecting More's rectangle. Existing local rectangles are reused for
+header/tool visibility, strip hit-testing and content clipping; no persistent
+layout cache or equal-bounds child-placement shortcut is involved.
+
+`TabBar` owns only strip rendering/hit-testing and selection notification.
+`TabBar.SummaryView` supplies the optional narrow ordinal display copy. It keeps
+logical labels/selection untouched and reserves the right action; a summary never
+selects a page. TabGroup delegates to this same presentation.
+`TabGroup` composes it rather than copying tab segmentation. Chrome-only
+NewTabGroup callers keep their existing API. NewTabGroupWithPages accepts
+TabPage label/text/borrowed TabContent entries; an ordinary DataGrid plugs in
+directly. SetPages snapshots these entries. Use SetActiveIndex, not independent
+Labels/Active assignments, in page mode. Selection invokes OnSelect only when
+changed; initial data binding is explicit, never an effect of Draw.
+
+Captions reflow paragraphs into the actual reserved rows through
+core.WrapParagraphsLimit, including ellipsis when text is omitted. Their
+background fills the entire caption rectangle, including blank rows.
+
+The group owns active-child placement, clipping, strip/content focus, navigation,
+overlays and captured mouse input. HeaderBar/ToolRow remain compositions;
+SpacerRows yields to the header and tab at tiny sizes. MinContentRows also gates
+child input, so a tiny grid has no invisible targets. FocusEntry enters at the
+first/last visible stop; Tab beyond a stop boundary is unhandled for the host.
+Ctrl-paging precedes ordinary child keys, but a child's overlay gets exclusive
+first refusal before any navigation. Draw composes DrawContent and DrawOverlay;
+layered parents call those two phases themselves, each once.
+
+Fresh strip presses, including active tabs, blank space and summaries, choose
+strip focus without repeating activation. OnFocus runs afterward and may choose
+content instead for whole-page navigation; the host still owns outer focus.
+Before drawing or child input, the existing page layout applies current settings.
+If the active child's content bounds change or its input becomes unavailable,
+captured input is retired before placing it, even with unchanged outer bounds.
+Unchanged layout passes retain gestures and do not reflow painted tool targets.
+
+Programmatic selection retains an old child's popup on its own page, without
+drawing it or sending it input while inactive. Resize retains the active popup,
+even with no content area. A data binding instead calls CancelPageInput(index)
+and DataGrid.DismissOverlay before replacing rows or invalidating them. Captured
+input receives one off-screen release, then all held motion/wheel is discarded
+until the real release. Selection, resize and SetPages use this same cancellation
+mechanism. MouseCaptured lets a parent prevent a held gesture transferring to
+an entirely replaced group. It is not a second fresh-press authority.
+
+FocusedClipboardTarget returns the concrete focused child (or its ClipboardHost
+target), including a DataGrid so the host can retain its cell-copy fallback.
+Strip focus returns nil unless the active child has an overlay. Data loading,
+cache/retry policy, row identity, cancellation tokens and resource lifetime stay
+in the application.
+
+TabGroup is neither a specialization of PanelManager nor its owner; neither
+container embeds the other. PanelManager owns document close/dirty/combo/frame
+policy and requires Panel.Title; TabGroup owns inner-page caption/navigation
+and strip/content focus over ordinary controls. Applications may nest them.
+Both reuse core.Gesture.Cancel: cancellation retains the first owner, cannot
+rearm before Release, and is idempotent. TabGroup immediately releases the old
+child once and swallows the remaining held input, including wheel. PanelManager
+instead releases its original panel when physical release arrives and preserves
+its existing document wheel routing. This replaces its own held/stranded state
+and TabGroup's separate discard flag, without a new host or dependency edge.
+
 ## Editor
 
 - **Call `SetIndentWidth` at construction, before any `SetText`** — `SetText`
@@ -457,7 +590,7 @@ The file-level package map and the long palette / DataGrid notes live here so th
 
 ```
 tuikit/
-├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, MC and MCRetro), styles.go (tree selection/current, menu, grid and editor-line styles included)
+├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, MC and MCRetro), styles.go (tree selection/current, menu, grid and editor-line styles included), raised.go (contrast-preserving action tint)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
 │               gutter), screen.go, drawing.go, strutil.go (width, ClippedTextWidth,
@@ -500,6 +633,8 @@ tuikit/
 │               buffer.go (Buffer: an off-screen cell grid satisfying
 │               tcell.Screen's drawing half — charts render into it and blit,
 │               tests draw into it and read it back),
+│               title_bar.go (shared title drawing/right-action geometry;
+│               layout's public title helpers delegate here),
 │               tabstrip.go (TabStripSegments/TabLabelWidth: the one tab-bar
 │               column layout, shared by draw and hit-test code),
 │               keys.go (NormalizeKey: the Ctrl+letter fold;
@@ -552,7 +687,7 @@ tuikit/
 │               task_progress.go (DrawTaskProgress: a loop.Task's bar,
 │               elapsed/remaining times and message, the message wrapped over
 │               every row left; TaskMessage, its default wording)
-├── controls/   MenuBar+ContextMenu, Toolbar, ToolRow, TabBar, TreeView, DataGrid, ListBox
+├── controls/   MenuBar+ContextMenu, Toolbar, ToolRow, TabBar, TabGroup, HeaderBar, TreeView, DataGrid, ListBox
 │             — menu_bar.go, context_menu.go, menu_item.go (shared types;
 │               MenuItem.Checked: a toggle drawn with MenuTick at draw time),
 │               clipboard_menu.go (ClipboardMenuItems: the standard
@@ -569,7 +704,16 @@ tuikit/
 │               hit-test, "More ▾", KeepVisible priority, MaxVisible positions and MinWidth; hidden-cell
 │               menus anchor under More; drawn by the host), tab_bar.go (TabBar:
 │               a one-row strip of plain tabs plus an optional right-aligned
-│               cell, draw and hit-test over TabStripSegments), treeview.go (with an
+│               cell, draw and hit-test over TabStripSegments),
+│               tab_group.go (TabBar composition: header/spacer, separator,
+│               caption, toolbar, extra/body/content/footer geometry,
+│               navigation and single-authority press dispatch),
+│               tab_group_pages.go (borrowed child hosting, focus, overlays
+│               and original-owner gesture cancellation),
+│               grid_tabs.go (owned read-only DataGrids and source-change
+│               cleanup over TabGroup),
+│               header_bar.go (data-driven identification/status/title and
+│               raised action, with shared draw/hit geometry), treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
 │               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
 │               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected
@@ -581,6 +725,8 @@ tuikit/
 │               _tooltip (opt-in passive clipped-cell previews), _parent (optional
 │               parent row in the separator slot), _sort (a host's
 │               column sort: PermutedSource, SetSourceReordered, SortMenuItems),
+│               _view (opt-in native sorting, borrowed-source presentation and
+│               stable-key refresh; ordinary source setters retire its metadata),
 │               _textcell (a pre-rendered text cell read for sorting and
 │               SetAutoAlign: TextCellKey, CompareTextCells, ClassifyTextCell);
 │               value_viewer.go (ValueViewer: the modal read-only popup
@@ -684,10 +830,11 @@ host's rebuild) or marked rows (`RowMarked`, bookmarks), and `NullSource`
 (`IsNull(row, col)`) to mark SQL NULL cells, which draw dimmed and skip
 `OnShowValue`. The grid never reads NULL from the text: a cell reading "NULL"
 may be the string. goSSMS's query result set is a `RowSource` and a
-`NullSource`, streamed in as rows arrive. A host's column sort (the grid draws
-the arrow and reports the header click, never sorts) shows its order through
-`PermutedSource` and swaps it in with `SetSourceReordered`, which keeps the
-cursor on its row, not its index.
+`NullSource`, streamed in as rows arrive. Hosts may own typed comparison and
+show their order through `PermutedSource`/`SetSourceReordered`, or opt into
+native text sorting and keyed refresh with `SetView` (see Tabbed children).
+Both retain source decoration and keep a reordered cursor on its row, not
+its index.
 
 `CellPrefixSource` adds display-only prefixes to ordinary data cells. Prefixes
 participate in column sizing, but `Row`, copy, Show Value and numeric
@@ -849,7 +996,11 @@ implemented; `layout.Disposable` (`Close()`) is called by the host before
 `RemovePanel` for panels owning a read or connection. `layout.LayeredPanel`
 (`DrawContent`/`DrawOverlay`) lets frame composition finish before floating
 overlays; its ordinary `Draw` still renders both phases for standalone callers.
-**Row data behind an interface.** `controls.DataGrid` takes a `RowSource` (`Len()`, `Row(i)`); `SetData` wraps it with a `SliceRowSource`. Optional source interfaces mark group/marked rows, SQL NULL cells, display prefixes and host-side sorting; the grid never sorts or reads NULL from text. See `ARCHITECTURE.md` § DataGrid sources.
+**Row data behind an interface.** `controls.DataGrid` takes a `RowSource`
+(`Len()`, `Row(i)`); `SetData` wraps it with a `SliceRowSource`. Optional source
+interfaces mark group/marked rows, SQL NULL cells and display prefixes.
+Sorting is explicit: native `SetView`, or a host-supplied order. The grid never
+infers NULL from text. See `ARCHITECTURE.md` § DataGrid sources.
 
 `DataGrid.SetCellTooltips(true)` opts into hover previews for clipped data cells,
 limited to 400 characters and six wrapped lines. Hints draw through `DrawOverlay`

@@ -22,21 +22,39 @@ import "github.com/gdamore/tcell/v3"
 // cell, a tab) is still armed, and its route case does nothing, so no other
 // zone sees the repeats.
 type Gesture[Z comparable] struct {
-	zone Z
-	held bool
+	zone      Z
+	held      bool
+	cancelled bool
 }
 
 // Arm claims the gesture for z when ev is a Button1 press. Anything else (a
 // right-click, a wheel tick) claims nothing, so the caller may arm on every
-// branch that consumed an event without checking the button.
+// branch that consumed an event without checking the button. A cancelled
+// gesture cannot be rearmed before Release.
 func (g *Gesture[Z]) Arm(ev *tcell.EventMouse, z Z) {
-	if ev.Buttons() == tcell.Button1 {
+	if ev.Buttons() == tcell.Button1 && !g.cancelled {
 		g.zone, g.held = z, true
 	}
 }
 
-// Owner returns the zone that claimed the gesture, and whether one is held.
+// Owner returns the original zone and whether a gesture is held, including
+// a cancelled gesture still awaiting Release.
 func (g *Gesture[Z]) Owner() (Z, bool) { return g.zone, g.held }
+
+// Cancel retires a held gesture without transferring it before Release.
+// Only the first cancellation returns its owner and true. The caller decides
+// whether to release that child now or when the physical release arrives.
+func (g *Gesture[Z]) Cancel() (Z, bool) {
+	if g.held && !g.cancelled {
+		g.cancelled = true
+		return g.zone, true
+	}
+	var zero Z
+	return zero, false
+}
+
+// Cancelled reports a retired gesture still awaiting Release.
+func (g *Gesture[Z]) Cancelled() bool { return g.cancelled }
 
 // Release ends the gesture.
 func (g *Gesture[Z]) Release() { *g = Gesture[Z]{} }
@@ -48,11 +66,12 @@ func (g *Gesture[Z]) Release() { *g = Gesture[Z]{} }
 // whether a gesture is held, in which case the event is consumed; false means
 // the caller routes it by position. The release must be handled (Release)
 // before Route sees it.
+// Cancelled gestures consume every event without calling route.
 func (g *Gesture[Z]) Route(ev *tcell.EventMouse, route func(*tcell.EventMouse, Z)) bool {
 	if !g.held {
 		return false
 	}
-	if ev.Buttons() == tcell.Button1 {
+	if ev.Buttons() == tcell.Button1 && !g.cancelled {
 		route(ev, g.zone)
 	}
 	return true

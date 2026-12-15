@@ -84,8 +84,17 @@ func (g *DataGrid) cellContextMenuItems() []MenuItem {
 	if !g.blockSelecting && g.SelectedRowCount() <= 1 {
 		items = append(items, MenuItem{Label: Strings.ShowValue, Action: g.openViewer})
 	}
-	if g.OnMenuItems != nil && !g.browseOnly {
-		if host := g.OnMenuItems(); len(host) > 0 {
+	if !g.browseOnly {
+		host := g.SortMenuItems()
+		if g.OnMenuItems != nil {
+			if more := g.OnMenuItems(); len(more) > 0 {
+				if len(host) > 0 && !more[0].Divider {
+					host = append(host, MenuItem{Divider: true})
+				}
+				host = append(host, more...)
+			}
+		}
+		if len(host) > 0 {
 			if len(items) > 0 {
 				items = append(items, MenuItem{Divider: true})
 			}
@@ -207,4 +216,13 @@ func (g *DataGrid) CanSelectAll() bool { return g.viewer.CanSelectAll() }
 // hand their input to whatever widget sits under those coordinates.
 func (g *DataGrid) OverlayActive() bool {
 	return g.viewer.OverlayActive() || g.ctxMenu.OverlayActive()
+}
+
+// DismissOverlay hides transient views before their backing rows are replaced.
+// Otherwise a menu/viewer can keep claiming events against stale row identity.
+// It does not synthesize input or end the container's captured gesture.
+func (g *DataGrid) DismissOverlay() {
+	g.ctxMenu.Hide()
+	g.viewer.Close()
+	g.ClearCellTooltip()
 }

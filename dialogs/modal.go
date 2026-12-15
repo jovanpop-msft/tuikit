@@ -180,6 +180,13 @@ func (d *ModalDialog) TrackPress(ev *tcell.EventMouse) {
 	d.fresh = d.press.Fresh(ev)
 }
 
+// FreshPress returns TrackPress's verdict for an integrated child control.
+// Repeated queries for the same event are idempotent; no second latch is used.
+func (d *ModalDialog) FreshPress(ev *tcell.EventMouse) bool {
+	d.TrackPress(ev)
+	return d.fresh
+}
+
 // ScrollbarDrag handles a click or drag on a vertical scrollbar an embedding
 // dialog draws at trackX (normally Rect().Right()-1) spanning [trackY,
 // trackY+trackH), the counterpart of core.DrawScrollbar. Returns true and updates

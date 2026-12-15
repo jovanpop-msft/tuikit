@@ -11,6 +11,25 @@ import (
 // minTextContrast is WCAG AA's floor for body text.
 const minTextContrast = 4.5
 
+func TestRaisedStylePreservesTitleContrastAndDefaultColors(t *testing.T) {
+	saved := *Active()
+	t.Cleanup(func() { SetPalette(saved) })
+	for _, p := range []Palette{Default, Light, MC, MCRetro} {
+		SetPalette(p)
+		for _, title := range []tcell.Style{StyleTitleActive(), StyleTitleInactive()} {
+			raised := RaisedStyle(title)
+			floor := min(4.5, contrastRatio(title.GetBackground(), title.GetForeground()))
+			if contrastRatio(raised.GetBackground(), raised.GetForeground()) < floor ||
+				raised.GetForeground() != title.GetForeground() || raised != raised.Bold(true) {
+				t.Fatal("raised title action lost contrast, foreground or emphasis")
+			}
+		}
+	}
+	if got := RaisedStyle(tcell.StyleDefault); got != tcell.StyleDefault.Bold(true) {
+		t.Fatal("terminal-default colors must keep their identity")
+	}
+}
+
 // paletteFloor lowers the floor for a palette that reproduces a terminal's own
 // colours. MC is mc in the Tango palette, where nothing dark is black: Tango's
 // black on its green (mc's found-match pair) is 3.58:1 and on its cyan 3.59:1,

@@ -1,0 +1,283 @@
+package controls
+
+import (
+	"slices"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+)
+
+// TabContent is a borrowed child. Input, focus and overlays are optional core
+// capabilities; a container never closes a child's application resources.
+type TabContent interface {
+	core.Bounded
+	SetBounds(x, y, w, h int)
+	Draw(tcell.Screen)
+}
+
+// TabPage couples a label and its explanation with the actual child control.
+type TabPage struct {
+	Label, Text string
+	Content     TabContent
+}
+
+// NewTabGroupWithPages hosts persistent controls directly, including DataGrid.
+// OnSelect binds activation to application data; drawing never requests data.
+func NewTabGroupWithPages(pages []TabPage, onSelect func(int)) *TabGroup {
+	g := NewTabGroup("", nil, onSelect)
+	g.Layout = TabGroupLayout{HeaderRows: 1, CaptionRows: 2, MinContentRows: 4}
+	g.Navigation = TabNavigation{Paging: true, WrapPaging: true, Arrows: true, ConsumeBoundary: true}
+	g.ActiveSummary = true
+	g.SetPages(pages)
+	return g
+}
+
+// SetPages detaches the old controls after ending captured input. Labels and
+// captions are derived from this snapshot, not maintained as parallel inputs.
+func (g *TabGroup) SetPages(pages []TabPage) {
+	g.cancelPageGesture()
+	for _, page := range g.pages {
+		if child, ok := page.Content.(core.Focusable); ok {
+			child.Focus(false)
+		}
+	}
+	g.pages = slices.Clone(pages)
+	if g.pages == nil {
+		g.pages = []TabPage{}
+	}
+	g.Labels = make([]string, len(pages))
+	for i, page := range pages {
+		g.Labels[i] = page.Label
+	}
+	g.Active, g.Caption = 0, ""
+	g.contentFocused = false
+	if len(pages) > 0 {
+		g.Caption = pages[0].Text
+	}
+	g.layoutPage()
+}
+
+// ActiveIndex returns the logical selected page, or -1 for no pages.
+func (g *TabGroup) ActiveIndex() int {
+	if g.Active < 0 || g.Active >= len(g.pages) {
+		return -1
+	}
+	return g.Active
+}
+
+// SetActiveIndex selects a page and invokes OnSelect only when it changes.
+func (g *TabGroup) SetActiveIndex(index int) { g.selectTab(index) }
+
+// ActiveContent returns the actual selected control, not a proxy presenter.
+func (g *TabGroup) ActiveContent() TabContent {
+	if g.Active < 0 || g.Active >= len(g.pages) {
+		return nil
+	}
+	return g.pages[g.Active].Content
+}
+
+// SetPageText updates data-bound status/explanation without activating a page.
+func (g *TabGroup) SetPageText(index int, text string) {
+	if index >= 0 && index < len(g.pages) {
+		g.pages[index].Text = text
+		if index == g.Active {
+			g.Caption = text
+		}
+	}
+}
+
+func (g *TabGroup) pageVisible() bool {
+	r := g.Rects().Content
+	return g.ActiveContent() != nil && r.W > 0 && r.H >= max(g.Layout.MinContentRows, 1)
+}
+
+func (g *TabGroup) layoutPage() {
+	content := g.Rects().Content
+	if child := g.ActiveContent(); child != nil && (child.Bounds() != content || !g.pageVisible()) {
+		// Internal row changes can move a held child without resizing the group.
+		g.cancelPageGesture()
+	}
+	for i, page := range g.pages {
+		if page.Content == nil {
+			continue
+		}
+		r := core.Rect{}
+		if i == g.Active {
+			r = content
+		}
+		page.Content.SetBounds(r.X, r.Y, r.W, r.H)
+	}
+	g.focusPage()
+}
+
+func (g *TabGroup) focusPage() {
+	for i, page := range g.pages {
+		if child, ok := page.Content.(core.Focusable); ok {
+			child.Focus(g.focused && g.contentFocused && i == g.Active && g.pageVisible())
+		}
+	}
+}
+
+// FocusContent chooses the inner focus stop; the parent still owns Focus.
+func (g *TabGroup) FocusContent(content bool) {
+	g.contentFocused = content && g.pageVisible()
+	g.focusPage()
+}
+
+// ContentFocused reports the visible inner focus stop independently of Focus.
+func (g *TabGroup) ContentFocused() bool { return g.contentFocused && g.pageVisible() }
+
+// FocusEntry enters at the first (strip) or last (content) visible stop.
+func (g *TabGroup) FocusEntry(reverse bool) { g.FocusContent(reverse) }
+
+// FocusedClipboardTarget keeps the actual child's clipboard semantics, including
+// a DataGrid's cell-copy fallback in the host. Strip focus returns explicit nil.
+func (g *TabGroup) FocusedClipboardTarget() core.ClipboardTarget {
+	if !g.OverlayActive() && (!g.focused || !g.ContentFocused()) {
+		return nil
+	}
+	if host, ok := g.ActiveContent().(core.ClipboardHost); ok {
+		return host.FocusedClipboardTarget()
+	}
+	if child, ok := g.ActiveContent().(core.ClipboardTarget); ok {
+		return child
+	}
+	return nil
+}
+
+func (g *TabGroup) drawPage(s tcell.Screen, r core.Rect) {
+	child := g.ActiveContent()
+	if child == nil || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	clip := core.NewClipScreen(s)
+	clip.SetClip(r)
+	if layered, ok := child.(interface{ DrawContent(tcell.Screen) }); ok {
+		layered.DrawContent(clip)
+	} else {
+		child.Draw(clip)
+	}
+}
+
+// OverlayActive reports only the active page, even when resized to tiny bounds.
+func (g *TabGroup) OverlayActive() bool {
+	child, ok := g.ActiveContent().(core.Overlay)
+	return ok && child.OverlayActive()
+}
+
+// DrawOverlay is the second rendering phase; inactive pages never draw.
+func (g *TabGroup) DrawOverlay(s tcell.Screen) {
+	if child, ok := g.ActiveContent().(core.Overlay); ok {
+		child.DrawOverlay(s)
+	}
+}
+
+func (g *TabGroup) handlePageKey(ev *tcell.EventKey) bool {
+	g.layoutPage()
+	child, _ := g.ActiveContent().(core.KeyHandler)
+	if g.OverlayActive() {
+		handled := child != nil && child.HandleKey(ev)
+		return handled || g.OverlayActive()
+	}
+	if g.Navigation.HandleKey(ev, g.Active, len(g.pages), !g.ContentFocused() && g.Rects().Tabs.H > 0, g.selectTab) {
+		return true
+	}
+	reverse := ev.Key() == tcell.KeyBacktab || ev.Key() == tcell.KeyTab && ev.Modifiers()&tcell.ModShift != 0
+	if (ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab) && ev.Modifiers()&^(tcell.ModShift) == 0 {
+		if reverse && g.ContentFocused() {
+			g.FocusContent(false)
+			return true
+		}
+		if !reverse && !g.ContentFocused() && g.pageVisible() {
+			g.FocusContent(true)
+			return true
+		}
+		return false
+	}
+	if !g.ContentFocused() && ev.Modifiers() == 0 && (ev.Key() == tcell.KeyEnter || ev.Key() == tcell.KeyDown) {
+		if g.pageVisible() {
+			g.FocusContent(true)
+			return true
+		}
+		return false
+	}
+	return g.ContentFocused() && child != nil && child.HandleKey(ev)
+}
+
+// CancelPageInput precedes replacing a child's rows. A held press is ended
+// off-screen once, then discarded until its real release, never rearmed.
+func (g *TabGroup) CancelPageInput(index int) {
+	if owner, held := g.gesture.Owner(); held && owner == index {
+		g.cancelPageGesture()
+	}
+}
+
+// MouseCaptured reports input that must not transfer to a replacement owner.
+func (g *TabGroup) MouseCaptured() bool {
+	_, held := g.gesture.Owner()
+	return held
+}
+
+func (g *TabGroup) cancelPageGesture() {
+	if owner, cancelled := g.gesture.Cancel(); cancelled {
+		g.sendPageMouse(owner, core.ReleaseNowhere(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)))
+	}
+}
+
+func (g *TabGroup) sendPageMouse(index int, ev *tcell.EventMouse) {
+	if index < 0 || index >= len(g.pages) {
+		return
+	}
+	if child, ok := g.pages[index].Content.(core.MouseHandler); ok {
+		child.HandleMouse(ev)
+	}
+}
+
+func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
+	g.layoutPage()
+	if g.gesture.Cancelled() {
+		if ev.Buttons() == tcell.ButtonNone {
+			g.gesture.Release()
+		}
+		return true
+	}
+	owner, held := g.gesture.Owner()
+	if ev.Buttons() == tcell.ButtonNone && held {
+		g.gesture.Release()
+		g.sendPageMouse(owner, ev)
+		return true
+	}
+	if held {
+		g.sendPageMouse(owner, ev)
+		return true
+	}
+	if g.OverlayActive() {
+		if ev.Buttons() == tcell.Button1 {
+			g.gesture.Arm(ev, g.Active)
+		}
+		child, _ := g.ActiveContent().(core.MouseHandler)
+		handled := child != nil && child.HandleMouse(ev)
+		if handled || g.OverlayActive() {
+			return true
+		}
+	}
+	x, y := ev.Position()
+	if ev.Buttons() == tcell.Button1 && !fresh {
+		return g.rect.Contains(x, y)
+	}
+	if g.pageVisible() && g.Rects().Content.Contains(x, y) {
+		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
+			g.FocusContent(true)
+		}
+		g.gesture.Arm(ev, g.Active)
+		if child, ok := g.ActiveContent().(core.MouseHandler); ok {
+			return child.HandleMouse(ev)
+		}
+	}
+	// Arm before an action: its callback may replace pages or their data.
+	g.gesture.Arm(ev, -1)
+	if g.handleChromeMouse(ev, fresh) {
+		return true
+	}
+	return ev.Buttons() != tcell.ButtonNone && g.rect.Contains(x, y)
+}
