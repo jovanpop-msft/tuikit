@@ -3,27 +3,30 @@
 The current release, in brief. Detail and history are in
 [CHANGELOG.md](CHANGELOG.md).
 
-## v0.2.1
+## v0.2.2
 
 ### New
 
-- `TreeView.SetConnectedBranches` and `TreeModel.RebuildWithConnectedBranches`: opt-in connected tree branches.
-- `core.AppendTreePrefix`, `TreePrefixLayout`, `PrefixColumns`, `ClippedTextWidth`, `PrefixTextLine`: shared tree-prefix formatter and geometry.
-- `DataGrid` optional parent row: `OnParentClick`, `CanNavigateParent`, `CursorCell`, `SetCursorCell`, `ParentRowAt`, `ResetParentClickPair`.
-- `CellPrefixSource` and `CellEmphasisSource`: display-only cell prefixes and emphasis, forwarded by `PermutedSource`.
-- `theme.MCRetro` palette, plus `Palette` roles `GridText`, `GridEmphasisText`, `GridInactiveSelectionBg`, `GridVerticalSeparatorRune`, `GridShowParentRow`, `GridFolderPrefix`, `EditorCurrentLineBg`, `MenuBarOpenText`, `PopupMenuText`, `PopupMenuShortcutText`, `ChartSectionText`.
-- Charts: `AgeUnit` on history charts, `Pin.Caption`, `Pin.DrawFitted`.
-- `ToolRow`: `KeepVisible`, `MinWidth`, `DrawWithStyle`.
+- Opt-in continuous workspace frame: `PanelManager.SetFramed`, `Splitter.SetJoinedFrames`, `LayeredPanel`, and `SetFrameEdges`/`SetFrameRight`/`SetFrameBottom` on `DataGrid`, `Editor`, `ListBox`, `Form` and `EditorRow`.
+- `DataGrid` passive cell tooltips (`SetCellTooltips`, `CellTooltipSource`), `CellForegroundSource`, leading/trailing separators, `ShowText`.
+- `TreeView`: `SetContentLeftPadding`, `SetRootContentLeftPadding`, `SetInsetScrollbar`, `SetHideInactiveSelection`.
+- `ToolRow`: uniform layout, `Numbered`, `MaxVisible`, `KeepFirst`, `OverflowAbove`, multiple `Shorts`, `RunPosition`, `DrawStatus`.
+- `InputField`/`TextRow`: `SetRightAligned` and `InputKind` input restriction.
+- `MenuItem.AltKey`, `StackedBar.Format`, `Editor.SelectionStartCol`.
+- Palette roles for status-bar buttons, grid item text and header junction, with matching styles.
+- `core.DrawScrollbarTrack`, `DrawScrollbarHTrack`, `OffsetTextDrawnAt`, `GridHeaderJunctionRune`.
 
 ### Fixes
 
-- Charts treat NaN and ±Inf as no sample instead of corrupting stacks and scales.
-- `ToolRow` overflow priority, minimum widths and hidden-cell menu anchoring.
-- `DataGrid` selection set before first layout is now scrolled into view.
-- Wide caret clusters fully visible in `InputField` and the editor.
+- Y-axis labels align and small-scale ticks stay distinct.
+- Popup border corruption and retained-viewer dropdown input.
+- Narrow widget scrolling and framed workspace boundaries.
+- Double-click on clipped wide glyphs in `TreeView`; inert tree-padding clicks.
+- `core.Pad` closes a trailing Prepend character.
 
 ### Changes
 
-- Time axes label the full span at the left edge and the sample time at the origin.
-- `DataGrid` and `PropertiesDialog` column separators follow the live palette.
-- Menu text colours come from the new palette roles; unset roles keep the old look.
+- Line endings normalised through gokit `textenc`; gokit is now v0.0.2.
+- `ToolRow` overflow shortcuts and slot layout reworked.
+- `golang.org/x` dependencies bumped.
+- README slimmed; design principles moved to ARCHITECTURE.md.

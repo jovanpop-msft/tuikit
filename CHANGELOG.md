@@ -4,6 +4,62 @@ All notable changes to tuikit are documented here, newest first, from
 `v0.1.0` onward. `RELEASE.md` carries the current release only, as a short
 summary of the entry below it.
 
+## v0.2.2
+
+A feature release driven by goSSMS's framed workspace: one continuous border
+across panels and splitters, passive grid previews, depth-aware tree padding
+and a uniform tool row. No breaking change; every new behaviour is opt-in.
+
+### New
+
+- **Continuous workspace frame.** `PanelManager.SetFramed` draws one border
+  sharing the tab row; framed children lose two columns and one row.
+  `Splitter.SetJoinedFrames` lets two framed panes share the bar as one
+  border. `LayeredPanel` separates `Draw` content from `DrawOverlay` so the
+  host can join frames first. `SetFrameEdges`, `SetFrameRight` and
+  `SetFrameBottom` on `DataGrid`, `Editor`, `ListBox`, `Form` and `EditorRow`
+  shade scrollbar tracks along the frame; `core.DrawScrollbarTrack` and
+  `DrawScrollbarHTrack` serve other hosts.
+- **DataGrid.** Passive clipped-cell previews (`SetCellTooltips`,
+  `CellTooltipSource`, `ClearCellTooltip`, forwarded by `PermutedSource`);
+  `CellForegroundSource` for per-cell item colour; `SetLeadingSeparator` and
+  `SetTrailingSeparator`; `ShowText`; configurable header junction
+  (`core.GridHeaderJunctionRune`).
+- **TreeView.** `SetContentLeftPadding` and `SetRootContentLeftPadding`
+  (depth-aware padding), `SetInsetScrollbar`, `SetHideInactiveSelection`;
+  `core.OffsetTextDrawnAt` reports whether a text offset is drawn.
+- **ToolRow.** `Uniform` slot layout, `Numbered`, `MaxVisible`, `KeepFirst`,
+  `OverflowAbove`, several `Shorts` per cell, `RunPosition`, `DrawStatus` and
+  `Uniformed`; contextual footer status bars with button styling.
+- **Input.** `InputField.SetRightAligned` and `InputKind` restrict a field to
+  text or numeric input; `TextRow` forwards both.
+- **Misc.** `MenuItem.AltKey` binds Alt plus a rune while the menu is open;
+  `StackedBar.Format` formats the total; `Editor.SelectionStartCol`.
+- **Palette roles:** `StatusBarButtonBg`, `StatusBarButtonText`,
+  `StatusBarSpacerPrefix`, `GridItemText`, `GridHeaderJunctionRune`,
+  `ShowGridLeadingSeparator`, `ShowGridTrailingSeparator`, with
+  `StyleStatusBarButton` and `StyleGridItem`. Unset roles follow the live
+  footer and text colours.
+
+### Fixes
+
+- **Charts:** Y-axis labels align and small-scale ticks are distinguishable.
+- **Popups and dropdowns:** border corruption, and input lost in a retained
+  viewer's dropdown.
+- **Layout:** framed workspace boundaries and narrow widget scrolling.
+- **TreeView:** double-click on a clipped wide glyph; padding clicks are
+  retained as inert gestures.
+- **core.Pad** closes a trailing Prepend character instead of leaving a
+  half-open cluster.
+
+### Changes
+
+- Line endings are normalised by gokit `textenc`; the gokit requirement is
+  now `v0.0.2` and the `replace` is commented out for the release.
+- `ToolRow` overflow shortcuts and slot widths follow the uniform layout.
+- `golang.org/x` dependencies updated (`sys` 0.51, `term` 0.49, `text` 0.45).
+- README slimmed; design principles moved to ARCHITECTURE.md.
+
 ## v0.2.1
 
 A feature release driven by goSSMS's Midnight Commander-style presentation and

@@ -9,8 +9,9 @@ tcell v3. Module `github.com/radix29/tuikit`, Go 1.27, MIT license, no CGO.
 It was extracted from goSSMS (sibling checkout `~/go/gossms`, which builds
 against this tree through `replace github.com/radix29/tuikit => ../tuikit`).
 tuikit itself builds against `~/go/gokit` through
-`replace github.com/radix29/gokit => ../gokit` (active; `require` is a
-placeholder until gokit's first tag, which must precede tuikit's).
+`replace github.com/radix29/gokit => ../gokit` (commented out at v0.2.2, which
+requires the tagged gokit v0.0.2; re-enable it to develop against local gokit,
+and tag gokit before tuikit).
 
 - `README.md` — package map, dependency direction, design principles, adding
   a control or a dialog. Read § Design principles before changing any control.
