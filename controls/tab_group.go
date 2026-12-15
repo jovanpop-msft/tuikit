@@ -8,7 +8,9 @@ import (
 
 // TabGroupLayout reserves tab chrome without owning the content's widgets.
 // CaptionRows is a logical limit; MinContentRows determines how many of those
-// rows actually fit. HeaderRows yields to the tab itself in a tiny rectangle.
+// rows actually fit (0 means 1: content keeps at least one row whenever the
+// body has one, against caption and footer alike). HeaderRows yields to the
+// tab itself in a tiny rectangle.
 type TabGroupLayout struct {
 	HeaderRows, CaptionRows, MinContentRows    int
 	SpacerRows                                 int
@@ -31,8 +33,9 @@ func (l TabGroupLayout) Split(bounds core.Rect) TabGroupRects {
 		Header: empty, Tabs: empty, Rule: empty, Caption: empty, Tools: empty, Extra: empty,
 		Body: bounds, Content: bounds, Footer: empty,
 	}
+	minContent := max(l.MinContentRows, 1)
 	if l.Hidden || bounds.W < max(l.MinWidth, 1) || bounds.H < max(l.MinHeight, 1) {
-		return l.footer(r)
+		return withFooter(r, l.footerRows(bounds.H, minContent))
 	}
 	header := min(max(l.HeaderRows, 0), bounds.H-1)
 	if l.KeepHeader {
@@ -44,8 +47,10 @@ func (l TabGroupLayout) Split(bounds core.Rect) TabGroupRects {
 	tools := min(max(l.ToolsRows, 0), bounds.H-header-tabs-rule)
 	extra := min(max(l.ExtraRows, 0), bounds.H-header-tabs-rule-tools)
 	available := bounds.H - header - tabs - rule - tools - extra
-	footer := min(max(l.FooterRows, 0), max(available-max(l.MinContentRows, 1), 0))
-	caption := min(max(l.CaptionRows, 0), max(available-footer-max(l.MinContentRows, 0), 0))
+	// The footer is decided once, before the caption, from one content floor:
+	// the caption yields to it, never the reverse.
+	footer := l.footerRows(available, minContent)
+	caption := min(max(l.CaptionRows, 0), max(available-footer-minContent, 0))
 	r.Header = core.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: header}
 	r.Tabs = core.Rect{X: bounds.X, Y: bounds.Y + header, W: bounds.W, H: tabs}
 	r.Rule = core.Rect{X: bounds.X, Y: r.Tabs.Bottom(), W: bounds.W, H: rule}
@@ -54,11 +59,16 @@ func (l TabGroupLayout) Split(bounds core.Rect) TabGroupRects {
 	r.Extra = core.Rect{X: bounds.X, Y: r.Tools.Bottom(), W: bounds.W, H: extra}
 	r.Body = core.Rect{X: bounds.X, Y: r.Extra.Bottom(), W: bounds.W, H: bounds.H - header - tabs - rule - caption - tools - extra}
 	r.Content = r.Body
-	return l.footer(r)
+	return withFooter(r, footer)
 }
 
-func (l TabGroupLayout) footer(r TabGroupRects) TabGroupRects {
-	height := min(max(l.FooterRows, 0), max(r.Body.H-max(l.MinContentRows, 1), 0))
+// footerRows is the footer height that leaves minContent of available rows.
+func (l TabGroupLayout) footerRows(available, minContent int) int {
+	return min(max(l.FooterRows, 0), max(available-minContent, 0))
+}
+
+// withFooter carves an already-decided footer height off the body's bottom.
+func withFooter(r TabGroupRects, height int) TabGroupRects {
 	r.Content.H -= height
 	r.Footer = core.Rect{X: r.Body.X, Y: r.Content.Bottom(), W: r.Body.W, H: height}
 	return r
