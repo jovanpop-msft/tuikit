@@ -113,7 +113,9 @@ type TabGroup struct {
 	// OnFocus runs on a fresh strip press, including the active tab or blank
 	// strip. Pages focus the strip first; the callback may choose content
 	// instead. OnSelect remains TabBar's changed-selection callback.
-	OnFocus                func()
+	OnFocus func()
+	// A title Header shares group focus and selected-tab styling. Header.Active
+	// is ignored here; the host supplies data and calls Focus on the group.
 	Header                 *HeaderBar
 	Tools                  *ToolRow
 	ToolsPrefix, ToolsText string
@@ -166,6 +168,14 @@ func (g *TabGroup) layoutHeader(r core.Rect) {
 	if g.Header != nil {
 		g.Header.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
 	}
+}
+
+func (g *TabGroup) headerView() HeaderBar {
+	header := *g.Header
+	if header.Title {
+		header.Active = g.focused
+	}
+	return header
 }
 
 // Bounds returns the full group rectangle.
@@ -227,6 +237,13 @@ func (g *TabGroup) RightRect() core.Rect { return g.BarView().RightRect() }
 
 func (g *TabGroup) barView() (*TabBar, bool) {
 	b := g.TabBar
+	if g.Header != nil && g.Header.Title {
+		header := g.headerView()
+		b.selectedStyle, _, _ = header.styles()
+		if b.BarStyle == (tcell.Style{}) {
+			b.BarStyle = theme.StyleChartSectionText()
+		}
+	}
 	r := g.Rects().Tabs
 	width := r.W
 	if r.H == 0 {
@@ -277,7 +294,8 @@ func (g *TabGroup) DrawContent(s tcell.Screen) {
 	}
 	core.FillRect(s, header, ' ', b.barStyle())
 	if g.Header != nil {
-		g.Header.Draw(s)
+		view := g.headerView()
+		view.Draw(s)
 	}
 	if r.Tabs.H > 0 {
 		b.Draw(s)
