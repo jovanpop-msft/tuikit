@@ -90,6 +90,9 @@ func (r *TextRow) Label() string { return strings.TrimRight(r.field.Label(), " "
 // Value returns the field's current text.
 func (r *TextRow) Value() string { return r.field.Value() }
 
+// CancelMouseDrag drops the native field's capture, preserving its selection.
+func (r *TextRow) CancelMouseDrag() { r.field.CancelMouseDrag() }
+
 // IntValue parses the field's current text as an integer (see Int).
 func (r *TextRow) IntValue() (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(r.field.Value()), 10, 64)

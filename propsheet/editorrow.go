@@ -73,6 +73,9 @@ func NewEditorRow(label string, ed *editor.Editor, height int) *EditorRow {
 // (e.g. installing a right-click menu).
 func (r *EditorRow) Editor() *editor.Editor { return r.ed }
 
+// CancelMouseDrag drops the editor's capture, preserving its selection.
+func (r *EditorRow) CancelMouseDrag() { r.ed.CancelMouseDrag() }
+
 // Label returns the row's label, matching TextRow.Label: what identifies a row to
 // anything working with a Form it did not build. No padding is applied, so it is
 // never truncated.

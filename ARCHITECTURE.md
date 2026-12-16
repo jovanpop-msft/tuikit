@@ -252,6 +252,18 @@ three with the state they share (focused stop, button focus, the gesture), so
 such a dialog forwards to it rather than wiring them. A dialog with tabs, a
 scrollable pane or a mode keeps its own `HandleMouse`.
 
+`propsheet.FormDialog` handles the scrollable single-Form case: it hosts the
+actual Form and modal footer, owns their geometry, focus and captured input,
+and forwards the clipboard target to the native row. Optional status text stays
+above the footer. The caller retains values, validation, actions and initial
+focus. Hide, resize and keys retire held input without resetting row state;
+Show starts a new interaction, including when a callback reopens the dialog.
+Form.CancelMouseDrag also serves non-modal hosts without resetting focus or
+scroll. It drops capture for reuse when the old release cannot arrive; the
+outer host rejects continued held input. Inside a row callback the current
+press remains retired until release. Form clips normal drawing to Bounds;
+DrawOverlay stays separate.
+
 ### Not every mouse event draws
 
 A host may skip the frame after motion-only events while more are queued (a
@@ -841,6 +853,8 @@ tuikit/
 │               FilterRow's onFilter is where the host clears the detail
 │               on an empty result), staticblock.go (StaticBlock: detail rows filled
 │               from a selection, cleared as one), form.go,
+│               form_dialog.go (FormDialog: retained single-form modal with a
+│               shared footer/status layout, focus, capture and clipboard routing),
 │               form_tooltip.go (default passive previews for clipped static values,
 │               limited to 300 characters; fully visible wrapping needs no preview); sheet.go
 │               (state/pages), sheet_draw.go, sheet_input.go, sheet_clipboard.go

@@ -42,7 +42,7 @@ type Form struct {
 	// a selection drag in one row's grid or field never reaches the row it drifts
 	// onto as a fresh press.
 	gesture core.Gesture[int]
-	// Reset from a row callback must retire, not transfer, the current press.
+	// Reset or cancellation from a row callback retires the current dispatch.
 	mouseDepth int
 	resetSeq   uint64
 
@@ -78,20 +78,32 @@ func NewForm(rows ...Row) *Form {
 // for a new showing. Rows, values, callbacks and configuration are retained.
 // Inside a mouse callback, the old press stays retired until physical release.
 func (f *Form) Reset() {
-	f.resetSeq++
 	f.Focus(false)
-	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)
-	for i := range f.rows {
-		f.rowMouse(i, release)
-	}
+	f.CancelMouseDrag()
+	f.focus, f.scroll = -1, 0
+	f.bands = nil
+	f.staticTip.row = nil
+}
+
+// CancelMouseDrag drops capture without changing focus, values, selection or
+// scroll. Inside a row callback the current press stays retired until release.
+// Otherwise the form is ready for reuse even if the old release never arrives;
+// the host owns rejection of held input in its outer gesture.
+func (f *Form) CancelMouseDrag() {
+	f.resetSeq++
 	if f.mouseDepth > 0 {
 		f.gesture.Cancel()
 	} else {
 		f.gesture.Release()
 	}
-	f.focus, f.scroll = -1, 0
-	f.bands = nil
 	f.staticTip.row = nil
+	for i, row := range f.rows {
+		if c, ok := row.(core.DragCanceller); ok {
+			c.CancelMouseDrag()
+		} else {
+			f.rowMouse(i, tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+		}
+	}
 }
 
 // Add appends more rows.
@@ -506,9 +518,12 @@ func (f *Form) setRowFrameRight(v bool) {
 	}
 }
 
-// Draw renders every row that fits below f.scroll, then rebuilds the
-// click-routing bands used by HandleMouse.
+// Draw clips normal content to Bounds and rebuilds the click-routing bands.
+// DrawOverlay is a separate, unclipped pass.
 func (f *Form) Draw(s tcell.Screen) {
+	clip := core.NewClipScreen(s)
+	clip.SetClip(f.rect)
+	s = clip
 	core.FillRect(s, f.rect, ' ', theme.StyleDialog())
 	defer func() { f.measured = false }()
 	f.measure(f.rect.W)
@@ -635,6 +650,9 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 	defer func() { f.mouseDepth-- }()
 	resetSeq := f.resetSeq
 	f.trackStaticTooltip(ev)
+	if f.gesture.Cancelled() && ev.Buttons() != tcell.ButtonNone {
+		return true
+	}
 	switch ev.Buttons() {
 	case tcell.WheelUp, tcell.WheelDown:
 		if f.OverlayActive() {

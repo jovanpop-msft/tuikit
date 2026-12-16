@@ -25,6 +25,7 @@ var (
 		core.KeyHandler
 		core.MouseHandler
 		core.Overlay
+		core.DragCanceller
 	} = (*Form)(nil)
 	_ core.Overlay   = (*SelectRow)(nil)
 	_ core.Overlay   = (*EditorRow)(nil)

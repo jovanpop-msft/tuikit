@@ -127,7 +127,7 @@ func (r *CheckRow) Draw(s tcell.Screen, focused bool) {
 			mst, lst = theme.StyleSelected(), theme.StyleSelected()
 			core.FillRect(s, core.Rect{X: r.x, Y: r.y, W: r.w, H: 1}, ' ', lst)
 		}
-		core.DrawText(s, r.x, r.y, mst, mark)
+		core.DrawTextClipped(s, r.x, r.y, max(0, r.w), mst, mark)
 		core.DrawTextClipped(s, r.x+2, r.y, max(0, r.w-2), lst, r.label)
 		return
 	}

@@ -256,7 +256,7 @@ func drawFlatColumns(s tcell.Screen, x, y, w int, label, value string, drawHeigh
 		lst, vst = theme.StyleSelected(), theme.StyleSelected()
 		core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: len(lines)}, ' ', vst)
 	}
-	core.DrawTextClipped(s, x, y, labelWidth, lst, label)
+	core.DrawTextClipped(s, x, y, max(0, min(w, labelWidth)), lst, label)
 	valX := x + labelWidth + gap
 	for i, line := range lines {
 		core.DrawTextClipped(s, valX, y+i, max(0, x+w-valX), vst, line)

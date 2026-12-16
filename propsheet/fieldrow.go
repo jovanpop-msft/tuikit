@@ -77,6 +77,15 @@ func (r *FieldRow) HandleMouse(ev *tcell.EventMouse) bool {
 	return handled
 }
 
+// CancelMouseDrag drops the borrowed field's capture without moving its caret.
+func (r *FieldRow) CancelMouseDrag() {
+	if c, ok := r.Field.(core.DragCanceller); ok {
+		c.CancelMouseDrag()
+	} else {
+		r.Field.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	}
+}
+
 func (r *FieldRow) OverlayActive() bool {
 	o, ok := r.Field.(core.Overlay)
 	return ok && o.OverlayActive()
