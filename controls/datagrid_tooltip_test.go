@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -302,5 +303,98 @@ func TestDataGridHostTextPreviewHasClipboardWithoutReplacingSource(t *testing.T)
 	g.SelectAll()
 	if !g.OverlayActive() || g.SelectedText() != "KILL 53;" || g.Row(0)[0] != "53" {
 		t.Fatal("host preview lost clipboard support or replaced grid data")
+	}
+}
+
+func TestDataGridClipboardCopyResolvesNativeSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*DataGrid)
+		want  string
+		ok    bool
+	}{
+		{"cell", func(g *DataGrid) { g.SetSelectedCell(0, 1) }, "b0", true},
+		{"rectangle", func(g *DataGrid) {
+			g.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
+			g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+		}, "a0\tb0\na1\tb1", true},
+		{"marked rows", func(g *DataGrid) {
+			clickGridRow(g, 1, 0)
+			clickGridRow(g, 3, tcell.ModCtrl)
+		}, "a1\tb1\na3\tb3", true},
+		{"sorted rows", func(g *DataGrid) {
+			g.SetView(GridData{Columns: []string{"A", "B"},
+				Rows: SliceRowSource{{"z", "last"}, {"a", "first"}, {"m", "middle"}}, Sortable: true})
+			g.SortByColumn(0)
+			g.SetSelectedCell(0, 0)
+			g.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
+			g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+		}, "a\tfirst\nm\tmiddle", true},
+		{"empty cell", func(g *DataGrid) { g.SetData([]string{"A"}, [][]string{{""}}) }, "", true},
+		{"empty grid", func(g *DataGrid) { g.SetData([]string{"A"}, nil) }, "", false},
+		{"NULL cell", func(g *DataGrid) {
+			g.SetSource([]string{"A"}, nullRows{rows: [][]string{{"NULL"}}, nulls: map[[2]int]bool{{0, 0}: true}})
+			if !g.IsNull(0, 0) {
+				t.Fatal("fixture lost NULL metadata")
+			}
+		}, "NULL", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newMarkSelectGrid()
+			tc.setup(g)
+			if got, ok := core.ClipboardCopyText(g); got != tc.want || ok != tc.ok {
+				t.Fatalf("Copy = (%q, %v), want (%q, %v)", got, ok, tc.want, tc.ok)
+			}
+			if core.ClipboardCanCopy(g) != tc.ok {
+				t.Fatal("menu availability disagrees with Copy")
+			}
+			items := ClipboardMenuItems(g, ClipboardActions{Copy: func() {}})
+			if len(items) != 1 || items[0].Enabled() != tc.ok {
+				t.Fatal("shared clipboard menu lost native copy availability")
+			}
+			if g.HasSelection() || g.CanCopy() || g.SelectedText() != "" {
+				t.Fatal("additive copy support changed the viewer-only clipboard contract")
+			}
+		})
+	}
+}
+
+func TestDataGridClipboardCopyPreservesViewerPriorityAndReadOnlyState(t *testing.T) {
+	g := newMarkSelectGrid()
+	g.ShowText("Preview", "viewer text")
+	if got, ok := core.ClipboardCopyText(g); !ok || got != "a0" {
+		t.Fatalf("unselected viewer lost cell fallback: (%q, %v)", got, ok)
+	}
+	g.SelectAll()
+	if got, ok := core.ClipboardCopyText(g); !ok || got != "viewer text" {
+		t.Fatalf("viewer selection lost priority: (%q, %v)", got, ok)
+	}
+	g.Paste("replacement")
+	if g.Cut() != "" || g.CanCut() || g.CanPaste() || g.SelectedText() != "viewer text" || g.Row(0)[0] != "a0" {
+		t.Fatal("copy integration changed read-only viewer or grid contents")
+	}
+	g.DismissOverlay()
+	if got, ok := core.ClipboardCopyText(g); !ok || got != "a0" {
+		t.Fatal("closed viewer retained clipboard ownership")
+	}
+	g.SetData([]string{"A"}, nil)
+	g.ShowText("Preview", "standalone preview")
+	if _, ok := core.ClipboardCopyText(g); ok {
+		t.Fatal("an unselected viewer over an empty grid copied nonexistent cells")
+	}
+	g.SelectAll()
+	if got, ok := core.ClipboardCopyText(g); !ok || got != "standalone preview" {
+		t.Fatal("an empty backing grid suppressed a real viewer selection")
+	}
+}
+
+func TestDataGridClipboardMenuAvailabilityDoesNotSerializeRows(t *testing.T) {
+	g := newTestDataGrid()
+	source := &countingRowSource{RowSource: SliceRowSource{{"cell"}}}
+	g.SetSource([]string{"A"}, source)
+	source.calls = 0
+	items := ClipboardMenuItems(g, ClipboardActions{Copy: func() {}})
+	if !core.ClipboardCanCopy(g) || !items[0].Enabled() || source.calls != 0 {
+		t.Fatal("checking Copy availability read grid cells or disabled a populated grid")
 	}
 }

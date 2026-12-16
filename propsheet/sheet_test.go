@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -466,6 +467,35 @@ func TestSheetClipboardStaticRow(t *testing.T) {
 	}
 	if got := p.SelectedText(); got != "srv01" {
 		t.Fatalf("SelectedText() = %q, want %q", got, "srv01")
+	}
+}
+
+func TestSheetGridClipboardKeepsRowFallbackAndViewerSelection(t *testing.T) {
+	p := newTestSheet("General")
+	p.OnLoadPage = func(int, int) {}
+	p.Show()
+	grid := controls.NewDataGrid()
+	grid.SetData([]string{"A", "B"}, [][]string{{"first", "second"}})
+	row := NewGridRow(grid, 6)
+	p.SetPageForm(0, 1, NewForm(row))
+	p.HandleKey(tuikittest.Key(tcell.KeyTab, 0))
+	check := func(want string) {
+		t.Helper()
+		if got, ok := core.ClipboardCopyText(p); !ok || got != want {
+			t.Fatalf("sheet Copy = (%q, %v), want %q", got, ok, want)
+		}
+	}
+	check("first\tsecond")
+	grid.SetCellCursor(true)
+	grid.SetSelectedCell(0, 1)
+	check("second")
+	grid.ShowText("Preview", "viewer")
+	check("second")
+	grid.SelectAll()
+	check("viewer")
+	grid.Paste("replacement")
+	if p.Cut() != "" || p.CanCut() || p.CanPaste() || row.CopyText() != "second" {
+		t.Fatal("native grid Copy changed the GridRow read-only/fallback contract")
 	}
 }
 
