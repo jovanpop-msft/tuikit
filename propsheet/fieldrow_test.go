@@ -159,6 +159,38 @@ func TestFormBorrowedFieldsRouteFocusEditsAndClipboard(t *testing.T) {
 	}
 }
 
+func TestFormBorrowedClipboardHitRejectsRetiredGeometry(t *testing.T) {
+	for _, bounds := range []struct {
+		name      string
+		y, height int
+	}{
+		{"hidden", 1, 0},
+		{"moved", 4, 5},
+		{"clipped", 1, 1},
+	} {
+		t.Run(bounds.name, func(t *testing.T) {
+			first := widgets.NewInputField("First", 20, false)
+			second := widgets.NewInputField("Second", 20, false)
+			form := NewForm(NewFieldRow(first), NewFieldRow(second))
+			form.SetBounds(2, 1, 40, 5)
+			form.Focus(true)
+			screen := tuikittest.NewScreen(50, 12)
+			form.Draw(screen)
+			x, y := second.InputX()+1, second.Bounds().Y
+			form.SetBounds(2, bounds.y, 40, bounds.height)
+			if form.FocusCopyableAt(x, y) || form.FocusedClipboardTarget() != first {
+				t.Fatal("retired field geometry intercepted clipboard focus")
+			}
+			form.SetBounds(2, 1, 40, 5)
+			form.Draw(screen)
+			if !form.FocusCopyableAt(second.InputX()+1, second.Bounds().Y) ||
+				form.FocusedClipboardTarget() != second {
+				t.Fatal("restored field did not accept clipboard focus")
+			}
+		})
+	}
+}
+
 func TestFormBorrowedFieldCallbackDetachesItsGesture(t *testing.T) {
 	input := widgets.NewInputField("Name", 20, false)
 	box := widgets.NewCheckBox("Switch page")

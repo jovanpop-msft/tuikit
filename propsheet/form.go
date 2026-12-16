@@ -285,7 +285,7 @@ func (f *Form) FocusRow(i int) bool {
 // SelectRow's list, an editor's completion popup): the overlay is drawn over
 // the rows below it, so the row under (x, y) is not what the user clicked.
 func (f *Form) FocusCopyableAt(x, y int) bool {
-	if f.OverlayActive() || x < f.rect.X || x >= f.rect.Right() {
+	if f.OverlayActive() || !f.rect.Contains(x, y) {
 		return false
 	}
 	for _, b := range f.bands {
