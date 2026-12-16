@@ -79,6 +79,10 @@ One line each; the detail is in `ARCHITECTURE.md` § Design-principle detail.
 
 ## Using it
 
+Resolve Copy with `core.ClipboardCopyText(target)` and menu availability with
+`core.ClipboardCanCopy(target)`. DataGrid supplies `core.ClipboardCopySource`
+without changing its existing viewer-only clipboard methods.
+
 The host defines its domain types, wires controls with callbacks, embeds
 `dialogs.ModalDialog` in its dialogs, implements `layout.Panel` for its panes,
 and owns the event loop and the one UI goroutine (`ARCHITECTURE.md` §

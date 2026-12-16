@@ -19,7 +19,7 @@ type ClipboardActions struct {
 // property row, a grid's value viewer) — gets Copy and Select All only: Cut and
 // Paste are not offered on what can never take them, rather than shown greyed on
 // every read-only view. Otherwise each entry is greyed while it would do
-// nothing: Copy and Cut per CanCopy/CanCut (a password field never copies).
+// nothing: Copy per core.ClipboardCanCopy and Cut per CanCut (a password field never copies).
 // Paste stays enabled: whether the clipboard holds text is not known until it
 // is read.
 //
@@ -44,7 +44,7 @@ func ClipboardMenuItems(target core.ClipboardTarget, act ClipboardActions) []Men
 	if editable {
 		add(Strings.Cut, Strings.CutKey, act.Cut, target.CanCut)
 	}
-	add(Strings.Copy, Strings.CopyKey, act.Copy, target.CanCopy)
+	add(Strings.Copy, Strings.CopyKey, act.Copy, func() bool { return core.ClipboardCanCopy(target) })
 	if editable {
 		add(Strings.Paste, Strings.PasteKey, act.Paste, nil)
 	}

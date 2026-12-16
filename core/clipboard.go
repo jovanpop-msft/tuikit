@@ -35,6 +35,35 @@ type ClipboardTarget interface {
 	CanSelectAll() bool
 }
 
+// ClipboardCopySource optionally supplies Copy without redefining a target's
+// text-selection methods. A successful empty result is a copyable empty value,
+// not a refusal. CanClipboardCopy reports availability without serializing text.
+type ClipboardCopySource interface {
+	ClipboardCopyText() (text string, ok bool)
+	CanClipboardCopy() bool
+}
+
+// ClipboardCopyText resolves a target's Copy operation. Ordinary text targets
+// retain their selection/refusal contract, including protected fields.
+func ClipboardCopyText(target ClipboardTarget) (string, bool) {
+	if source, ok := target.(ClipboardCopySource); ok {
+		return source.ClipboardCopyText()
+	}
+	if target == nil || !target.HasSelection() {
+		return "", false
+	}
+	text := target.SelectedText()
+	return text, text != ""
+}
+
+// ClipboardCanCopy reports Copy availability, including non-text selections.
+func ClipboardCanCopy(target ClipboardTarget) bool {
+	if source, ok := target.(ClipboardCopySource); ok {
+		return source.CanClipboardCopy()
+	}
+	return target != nil && target.CanCopy()
+}
+
 // ClipboardHost is implemented by a container (a dialog, a property sheet) that
 // owns ClipboardTargets and knows which has keyboard focus.
 //

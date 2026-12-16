@@ -6,6 +6,28 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
+// ClipboardCopyText gives the viewer's text selection priority, then falls
+// back to native cell/block/marked-row copy. An empty cell is copyable;
+// an empty grid is not. The viewer-only ClipboardTarget methods stay unchanged.
+func (g *DataGrid) ClipboardCopyText() (string, bool) {
+	if g.HasSelection() {
+		text := g.SelectedText()
+		return text, text != ""
+	}
+	if g.SelectedRowCount() == 0 {
+		return "", false
+	}
+	return g.SelectedCellsText(), true
+}
+
+// CanClipboardCopy checks availability without materializing selected rows.
+func (g *DataGrid) CanClipboardCopy() bool {
+	if g.HasSelection() {
+		return g.CanCopy()
+	}
+	return g.SelectedRowCount() > 0
+}
+
 // SelectedCellsText returns the selection as tab-separated columns and
 // newline-separated rows: what the menu's "Copy" hands to OnCopyRequest.
 // Exported for a host wiring the grid's selection to its own Ctrl+C: the
