@@ -118,20 +118,90 @@ func TestFormBorrowedDismissedOverlayDoesNotClaimOutsidePress(t *testing.T) {
 	}
 }
 
-func TestFormUnclaimedRowDoesNotCaptureNextFieldClick(t *testing.T) {
+func TestFormInertPressCannotTransferToAnotherRow(t *testing.T) {
 	first := widgets.NewInputField("First", 20, false)
 	input := widgets.NewInputField("Name", 20, false)
 	form := NewForm(Note("Read me"), NewFieldRow(first), NewFieldRow(input))
 	form.SetBounds(2, 1, 40, 5)
 	form.Focus(true)
 	form.Draw(tuikittest.NewScreen(50, 10))
-	if form.HandleMouse(tcell.NewEventMouse(3, 1, tcell.Button1, 0)) {
-		t.Fatal("a passive note should decline the press")
+	if !form.HandleMouse(tcell.NewEventMouse(3, 1, tcell.Button1, 0)) {
+		t.Fatal("a passive note did not retain the inert press")
 	}
+	form.HandleMouse(tcell.NewEventMouse(input.InputX()+1, input.Bounds().Y, tcell.Button1, 0))
+	if input.Focused() {
+		t.Fatal("held motion from the note focused another row")
+	}
+	form.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 	form.HandleMouse(tcell.NewEventMouse(input.InputX()+1, input.Bounds().Y, tcell.Button1, 0))
 	form.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", 0))
 	if input.Value() != "x" {
-		t.Fatal("unclaimed note captured the next fresh input click")
+		t.Fatal("the input did not accept a fresh press after release")
+	}
+}
+
+func TestFormOpenBorrowedOverlayDoesNotFocusThroughRightClick(t *testing.T) {
+	drop := widgets.NewDropDown("Mode", []string{"One", "Two"}, 20)
+	input := widgets.NewInputField("Name", 20, false)
+	form := NewForm(NewFieldRow(drop), NewFieldRow(input))
+	form.SetBounds(2, 1, 40, 5)
+	form.Focus(true)
+	form.Draw(tuikittest.NewScreen(50, 10))
+	form.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", 0))
+	if !drop.OverlayActive() {
+		t.Fatal("fixture did not open the borrowed dropdown")
+	}
+	form.HandleMouse(tcell.NewEventMouse(input.InputX()+1, input.Bounds().Y, tcell.Button2, 0))
+	if !drop.OverlayActive() || form.FocusedRow() != form.Rows()[0] {
+		t.Fatal("right-click focused a row covered by the dropdown")
+	}
+}
+
+func TestFormResetReleasesUnfocusedBorrowedPressLatches(t *testing.T) {
+	for _, control := range []string{"checkbox", "dropdown", "input"} {
+		t.Run(control, func(t *testing.T) {
+			box := widgets.NewCheckBox("Enabled")
+			drop := widgets.NewDropDown("Mode", []string{"One", "Two"}, 20)
+			input := widgets.NewInputField("Name", 20, false)
+			input.SetValue("preserved")
+			form := NewForm(NewFieldRow(box), NewFieldRow(drop), NewFieldRow(input))
+			form.SetBounds(2, 1, 40, 5)
+			form.Focus(true)
+			s := tuikittest.NewScreen(50, 10)
+			form.Draw(s)
+			x, y := box.Bounds().X+1, box.Bounds().Y
+			switch control {
+			case "dropdown":
+				x, y = drop.Bounds().Right()-3, drop.Bounds().Y
+			case "input":
+				x, y = input.InputX()+1, input.Bounds().Y
+			}
+			form.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			// The latched field need not still own focus when its host closes.
+			form.FocusRow((form.focus + 1) % len(form.rows))
+			rows := form.Rows()
+			form.Reset()
+			if form.Focused() || form.FocusedRow() != nil || form.FocusedClipboardTarget() != nil {
+				t.Fatal("reset retained form or native clipboard focus")
+			}
+			if form.Rows()[0] != rows[0] || input.Value() != "preserved" || drop.OverlayActive() {
+				t.Fatal("reset replaced rows, changed values or left an overlay open")
+			}
+			if control == "input" && input.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.Button1, 0)) {
+				t.Fatal("reset left an unfocused native input dragging")
+			}
+			form.Focus(true)
+			form.Draw(s)
+			before := box.Checked()
+			form.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			form.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if control == "checkbox" && box.Checked() == before {
+				t.Fatal("reset left the first fresh checkbox press latched")
+			}
+			if control == "dropdown" && !drop.OverlayActive() {
+				t.Fatal("reset left the first fresh dropdown press latched")
+			}
+		})
 	}
 }
 

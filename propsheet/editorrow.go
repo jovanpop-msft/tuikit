@@ -142,6 +142,8 @@ func (r *EditorRow) MinDrawHeight() int  { return 3 }
 func (r *EditorRow) SetDrawHeight(h int) { r.drawHeight = h }
 
 func (r *EditorRow) Focusable() bool { return true }
+func (r *EditorRow) Focus(v bool)    { r.ed.Focus(v) }
+func (r *EditorRow) Focused() bool   { return r.ed.Focused() }
 
 // Browsable keeps a read-only editor focusable on a read-only form: the box is
 // there to be scrolled, selected and copied, and the editor itself refuses every
@@ -162,7 +164,7 @@ func (r *EditorRow) Draw(s tcell.Screen, focused bool) {
 		lst = theme.StyleSelected()
 	}
 	core.DrawTextClipped(s, r.x, r.y, r.w, lst, r.label)
-	r.ed.Focus(focused)
+	r.Focus(focused)
 	r.ed.Draw(s)
 }
 

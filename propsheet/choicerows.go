@@ -88,6 +88,8 @@ func (r *CheckRow) Layout(x, y, w int) {
 	r.box.SetBounds(x, y)
 }
 func (r *CheckRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
+func (r *CheckRow) Focus(v bool)    { r.box.Focus(v && !r.disabled && !r.flat()) }
+func (r *CheckRow) Focused() bool   { return r.box.Focused() }
 
 // SetEnabled toggles whether the row can be focused or changed; a disabled row
 // still draws its box, greyed, as TextRow.SetEnabled does. SetReadOnly draws the
@@ -113,6 +115,7 @@ func (r *CheckRow) ReadOnly() bool { return r.pageReadOnly }
 func (r *CheckRow) SetDrawReadOnly(v bool) { r.drawReadOnly = v }
 
 func (r *CheckRow) Draw(s tcell.Screen, focused bool) {
+	r.Focus(focused)
 	if r.flat() {
 		mark := "✗"
 		if r.box.Checked() {
@@ -128,7 +131,6 @@ func (r *CheckRow) Draw(s tcell.Screen, focused bool) {
 		core.DrawTextClipped(s, r.x+2, r.y, max(0, r.w-2), lst, r.label)
 		return
 	}
-	r.box.Focus(focused && !r.disabled)
 	r.box.Draw(s)
 }
 func (r *CheckRow) HandleKey(ev *tcell.EventKey) bool {
@@ -138,7 +140,7 @@ func (r *CheckRow) HandleKey(ev *tcell.EventKey) bool {
 	return r.box.HandleKey(ev)
 }
 func (r *CheckRow) HandleMouse(ev *tcell.EventMouse) bool {
-	if r.flat() {
+	if r.flat() && ev.Buttons() != tcell.ButtonNone {
 		return false
 	}
 	return r.box.HandleMouse(ev)
@@ -291,6 +293,8 @@ func (r *SelectRow) Layout(x, y, w int) {
 	r.dd.SetWidth(max(3, min(want, room)))
 }
 func (r *SelectRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
+func (r *SelectRow) Focus(v bool)    { r.dd.Focus(v && !r.disabled && !r.flat()) }
+func (r *SelectRow) Focused() bool   { return r.dd.Focused() }
 
 // SetEnabled toggles whether the row can be focused or changed; a disabled row
 // still draws its dropdown, greyed, as TextRow.SetEnabled does, so a switched-off
@@ -327,11 +331,11 @@ func (r *SelectRow) SetDrawReadOnly(v bool) {
 }
 
 func (r *SelectRow) Draw(s tcell.Screen, focused bool) {
+	r.Focus(focused)
 	if r.flat() {
 		drawFlat(s, r.x, r.y, r.w, r.Label(), r.dd.Value(), r.drawHeight, focused)
 		return
 	}
-	r.dd.Focus(focused && !r.disabled)
 	r.dd.Draw(s)
 }
 func (r *SelectRow) DrawOverlay(s tcell.Screen) { r.dd.DrawOverlay(s) }
@@ -343,7 +347,7 @@ func (r *SelectRow) HandleKey(ev *tcell.EventKey) bool {
 	return r.dd.HandleKey(ev)
 }
 func (r *SelectRow) HandleMouse(ev *tcell.EventMouse) bool {
-	if r.flat() {
+	if r.flat() && ev.Buttons() != tcell.ButtonNone {
 		return false
 	}
 	return r.dd.HandleMouse(ev)
@@ -503,6 +507,8 @@ func (r *RadioRow) Layout(x, y, w int) {
 	r.rb.SetBounds(x, y)
 }
 func (r *RadioRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
+func (r *RadioRow) Focus(v bool)    { r.rb.Focus(v && !r.disabled && !r.flat()) }
+func (r *RadioRow) Focused() bool   { return r.rb.Focused() }
 
 // SetEnabled toggles whether the group can be focused or changed; a disabled
 // group still draws every option, greyed, as CheckRow.SetEnabled does — the
@@ -529,11 +535,11 @@ func (r *RadioRow) ReadOnly() bool { return r.pageReadOnly }
 func (r *RadioRow) SetDrawReadOnly(v bool) { r.drawReadOnly = v }
 
 func (r *RadioRow) Draw(s tcell.Screen, focused bool) {
+	r.Focus(focused)
 	if r.flat() {
 		drawFlat(s, r.x, r.y, r.w, r.Label(), r.CopyText(), r.drawHeight, focused)
 		return
 	}
-	r.rb.Focus(focused && !r.disabled)
 	r.rb.Draw(s)
 }
 func (r *RadioRow) HandleKey(ev *tcell.EventKey) bool {
@@ -543,7 +549,7 @@ func (r *RadioRow) HandleKey(ev *tcell.EventKey) bool {
 	return r.rb.HandleKey(ev)
 }
 func (r *RadioRow) HandleMouse(ev *tcell.EventMouse) bool {
-	if r.flat() {
+	if r.flat() && ev.Buttons() != tcell.ButtonNone {
 		return false
 	}
 	return r.rb.HandleMouse(ev)

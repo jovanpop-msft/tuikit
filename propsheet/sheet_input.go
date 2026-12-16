@@ -169,6 +169,13 @@ func (p *PropertySheet) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 		return true
 	}
+	if f := p.PageForm(p.current); f != nil {
+		x, y := ev.Position()
+		if f.Bounds().Contains(x, y) || f.OverlayActive() {
+			// A first click must not open a popup while its Form is still blurred.
+			p.focusOnPress(ev, zoneForm)
+		}
+	}
 	// A focused row's open overlay (SelectRow's dropdown, GridRow's "Show Value"
 	// popup) draws last (see Form.DrawOverlay) and can extend below its band far
 	// enough to overlap the button row or page list, so it gets first refusal here,

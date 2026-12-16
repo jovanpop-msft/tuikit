@@ -174,6 +174,8 @@ func (r *TextRow) Layout(x, y, w int) {
 	r.field.SetWidth(min(r.width, room))
 }
 func (r *TextRow) Focusable() bool { return (r.enabled && !r.pageReadOnly) || r.Browsable() }
+func (r *TextRow) Focus(v bool)    { r.field.Focus(v && r.enabled && !r.flat()) }
+func (r *TextRow) Focused() bool   { return r.field.Focused() }
 
 // Browsable lets a flat row take focus, on a read-only form or under the page's
 // own gate, for Ctrl+C to copy its value. Every edit path refuses while flat
@@ -210,11 +212,11 @@ func (r *TextRow) ReadOnly() bool { return r.pageReadOnly }
 func (r *TextRow) SetDrawReadOnly(v bool) { r.drawReadOnly = v }
 
 func (r *TextRow) Draw(s tcell.Screen, focused bool) {
+	r.Focus(focused)
 	if r.flat() {
 		drawFlat(s, r.x, r.y, r.w, r.Label(), r.flatValue(), r.drawHeight, focused)
 		return
 	}
-	r.field.Focus(focused && r.enabled)
 	r.field.Draw(s)
 	if r.unit != "" {
 		st := theme.StyleDialogDim()
@@ -249,6 +251,11 @@ func (r *TextRow) HandleKey(ev *tcell.EventKey) bool {
 	return r.field.HandleKey(ev)
 }
 func (r *TextRow) HandleMouse(ev *tcell.EventMouse) bool {
+	if ev.Buttons() == tcell.ButtonNone {
+		handled := r.field.HandleMouse(ev)
+		r.field.CancelMouseDrag()
+		return handled
+	}
 	if !r.enabled || r.flat() {
 		return false
 	}

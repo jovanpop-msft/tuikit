@@ -47,6 +47,13 @@ func (r *GridRow) Layout(x, y, w int) {
 func (r *GridRow) MinDrawHeight() int  { return 4 }
 func (r *GridRow) SetDrawHeight(h int) { r.drawHeight = h }
 func (r *GridRow) Focusable() bool     { return true }
+func (r *GridRow) Focus(v bool) {
+	r.Grid.Focus(v)
+	if !v {
+		r.Grid.DismissOverlay()
+	}
+}
+func (r *GridRow) Focused() bool { return r.Grid.Focused() }
 
 // Browsable implements Browsable: on a read-only form the grid can still be
 // focused and moved through, so a page whose detail rows follow the selection
@@ -64,7 +71,7 @@ func (r *GridRow) DataGrid() *controls.DataGrid { return r.Grid }
 // knows which of its keys and clicks activate a cell.
 func (r *GridRow) SetDrawReadOnly(v bool) { r.Grid.SetBrowseOnly(v) }
 func (r *GridRow) Draw(s tcell.Screen, focused bool) {
-	r.Grid.Focus(focused)
+	r.Focus(focused)
 	r.Grid.Draw(s)
 }
 

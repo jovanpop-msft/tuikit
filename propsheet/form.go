@@ -42,6 +42,9 @@ type Form struct {
 	// a selection drag in one row's grid or field never reaches the row it drifts
 	// onto as a fresh press.
 	gesture core.Gesture[int]
+	// Reset from a row callback must retire, not transfer, the current press.
+	mouseDepth int
+	resetSeq   uint64
 
 	// applyConfirm is asked before this form's edits are applied for real; see
 	// SetApplyConfirm.
@@ -69,6 +72,26 @@ func NewForm(rows ...Row) *Form {
 	f := &Form{focus: -1}
 	f.Add(rows...)
 	return f
+}
+
+// Reset blurs the form and clears focus, scrolling, hit bands and mouse capture
+// for a new showing. Rows, values, callbacks and configuration are retained.
+// Inside a mouse callback, the old press stays retired until physical release.
+func (f *Form) Reset() {
+	f.resetSeq++
+	f.Focus(false)
+	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)
+	for i := range f.rows {
+		f.rowMouse(i, release)
+	}
+	if f.mouseDepth > 0 {
+		f.gesture.Cancel()
+	} else {
+		f.gesture.Release()
+	}
+	f.focus, f.scroll = -1, 0
+	f.bands = nil
+	f.staticTip.row = nil
 }
 
 // Add appends more rows.
@@ -185,6 +208,7 @@ func (f *Form) Grids() []*controls.DataGrid {
 
 // SetBounds positions the form's content area. The same rect again changes
 // nothing; a new one keeps the scroll inside the content and never moves focus.
+// A focused form also scrolls its current row into the resized viewport.
 // Draw clamps again, as rows can grow or shrink between frames. An unscrolled
 // form skips the clamp: it measures every row, a Note's a whole word-wrap, and
 // scroll 0 is always in range.
@@ -197,6 +221,9 @@ func (f *Form) SetBounds(x, y, w, h int) {
 	f.rect = r
 	if f.scroll > 0 {
 		f.scroll = core.Clamp(f.scroll, 0, f.maxScroll(f.contentWidth()))
+	}
+	if f.formFocused && f.FocusedRow() != nil {
+		f.ensureVisible(f.focus)
 	}
 }
 
@@ -601,8 +628,12 @@ func (f *Form) HandleKey(ev *tcell.EventKey) bool {
 // HandleMouse gives the row under the pointer first refusal on wheel scroll (a
 // GridRow's DataGrid has its own rows), then scrolls the form. For other buttons
 // the focused overlay gets first refusal, so a click on its open dropdown
-// (below its band) still reaches it, then the row whose band contains the click.
+// (below its band) still reaches it. An overlay that remains open blocks the
+// rows below it. Inert left presses retain capture until release.
 func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
+	f.mouseDepth++
+	defer func() { f.mouseDepth-- }()
+	resetSeq := f.resetSeq
 	f.trackStaticTooltip(ev)
 	switch ev.Buttons() {
 	case tcell.WheelUp, tcell.WheelDown:
@@ -651,7 +682,8 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 	// Arm before dispatch: an overlay callback can detach the form.
 	if f.OverlayActive() {
 		f.gesture.Arm(ev, f.focus)
-		if f.rowMouse(f.focus, ev) || f.gesture.Cancelled() {
+		claimed := f.rowMouse(f.focus, ev)
+		if claimed || resetSeq != f.resetSeq || f.OverlayActive() || f.gesture.Cancelled() {
 			return true
 		}
 		f.gesture.Release()
@@ -663,7 +695,7 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 		f.gesture.Arm(ev, formBar)
 		return true
 	}
-	if mx < f.rect.X || mx >= f.rect.Right() {
+	if !f.rect.Contains(mx, my) {
 		return false
 	}
 	for _, b := range f.bands {
@@ -679,27 +711,29 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 		f.gesture.Arm(ev, b.row)
 		claimed := f.rowMouse(b.row, ev)
-		if f.gesture.Cancelled() {
+		if resetSeq != f.resetSeq || f.gesture.Cancelled() {
 			return true
 		}
-		if f.focusableAt(b.row) {
+		if f.focusableAt(b.row) && (claimed || ev.Buttons() == tcell.Button1) {
 			f.setFocus(b.row)
 			return true
 		}
-		if !claimed {
-			f.gesture.Release()
+		if !claimed && ev.Buttons() == tcell.Button1 {
+			f.gesture.Arm(ev, formInert)
+			return true
 		}
 		return claimed
 	}
-	return false
+	f.gesture.Arm(ev, formInert)
+	return ev.Buttons() == tcell.Button1
 }
 
 // Form gesture zones besides a row index; see Form.gesture.
 const (
 	// formBar is a press on the form's scrollbar.
 	formBar = -1
-	// formInert is a press that acted on nothing (a read-only form's row): its
-	// drag is swallowed.
+	// formInert is a press on passive content, blank space or a read-only row:
+	// its drag is swallowed.
 	formInert = -2
 )
 
@@ -709,8 +743,22 @@ func (f *Form) rowMouse(i int, ev *tcell.EventMouse) bool {
 	if i < 0 || i >= len(f.rows) {
 		return false
 	}
-	mh, ok := f.rows[i].(core.MouseHandler)
-	return ok && mh.HandleMouse(ev)
+	row := f.rows[i]
+	mh, ok := row.(core.MouseHandler)
+	if !ok {
+		return false
+	}
+	resetSeq := f.resetSeq
+	claimed := mh.HandleMouse(ev)
+	if resetSeq != f.resetSeq {
+		// Native handlers can open an overlay after their callback reset the Form.
+		if field, ok := row.(core.Focusable); ok {
+			field.Focus(false)
+		}
+		f.focusFields()
+		return true
+	}
+	return claimed
 }
 
 // routeDrag delivers a held Button1 to what the press began on.

@@ -1076,6 +1076,17 @@ detail rows that follow a selection stay readable; the form is never `Dirty()`.
 Ordinary Forms can borrow native single-line widgets through `FieldRow`.
 The adapter preserves widget values, callbacks, clipboard identity and hit
 testing; Form supplies immediate native focus, row scrolling and capture.
+When its bounds change, a focused Form reveals its current row; unchanged
+bounds leave wheel scrolling alone. Hosts do not repeat this resize handling.
+`Form.Reset` releases all retained rows and clears interaction state for a new
+showing without replacing rows, values, callbacks or configuration. Passive
+content retains an inert left press until release, and an open overlay blocks
+click-through even when its native handler declines a button.
+Native row adapters forward focus and releases even while offscreen or gated.
+A Reset from a mouse callback retires that press until physical release.
+Reset also invalidates the enclosing dispatch regardless of mouse button.
+PropertySheet grants Form focus before dispatching a press into it, so a first
+click opens its native popup instead of immediately blurring it.
 Field drawing is clipped, while overlays retain their separate drawing pass.
 Use property rows for PropertySheet dirty tracking and read-only value presentation;
 FieldRow deliberately supplies neither.

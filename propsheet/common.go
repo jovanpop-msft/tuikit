@@ -39,6 +39,8 @@ type Row interface {
 //     rows below don't paint over it (SelectRow's list, EditorRow's completion,
 //     GridRow's "Show Value" popup) — see Form.DrawOverlay and
 //     Form.OverlayActive.
+//   - core.Focusable: rows hosting interactive children forward native focus
+//     immediately, including blur when the row is outside the viewport.
 
 // Copyable is implemented by rows with a sensible "copy to clipboard" value:
 // every row kind except Section/Note.
