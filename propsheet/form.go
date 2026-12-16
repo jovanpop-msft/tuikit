@@ -650,9 +650,10 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 	// Arm before dispatch: an overlay callback can detach the form.
 	if f.OverlayActive() {
 		f.gesture.Arm(ev, f.focus)
-		if f.rowMouse(f.focus, ev) {
+		if f.rowMouse(f.focus, ev) || f.gesture.Cancelled() {
 			return true
 		}
+		f.gesture.Release()
 	}
 	mx, my := ev.Position()
 	w := f.contentWidth()
@@ -676,17 +677,18 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 		f.gesture.Arm(ev, b.row)
-		if f.rowMouse(b.row, ev) {
-			if f.focusableAt(b.row) {
-				f.setFocus(b.row)
-			}
+		claimed := f.rowMouse(b.row, ev)
+		if f.gesture.Cancelled() {
 			return true
 		}
 		if f.focusableAt(b.row) {
 			f.setFocus(b.row)
 			return true
 		}
-		return false
+		if !claimed {
+			f.gesture.Release()
+		}
+		return claimed
 	}
 	return false
 }

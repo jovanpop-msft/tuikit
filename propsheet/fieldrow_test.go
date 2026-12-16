@@ -59,6 +59,44 @@ func TestFormBorrowedReadOnlyClosesNativeOverlay(t *testing.T) {
 	}
 }
 
+func TestFormBorrowedDismissedOverlayDoesNotClaimOutsidePress(t *testing.T) {
+	drop := widgets.NewDropDown("Mode", []string{"One", "Two"}, 20)
+	input := widgets.NewInputField("Name", 20, false)
+	form := NewForm(NewFieldRow(drop), NewFieldRow(input))
+	form.SetBounds(2, 1, 40, 5)
+	form.Focus(true)
+	form.Draw(tuikittest.NewScreen(50, 10))
+	form.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", 0))
+	if !drop.OverlayActive() {
+		t.Fatal("fixture did not open the borrowed dropdown")
+	}
+	if form.HandleMouse(tcell.NewEventMouse(0, 0, tcell.Button1, 0)) || drop.OverlayActive() {
+		t.Fatal("outside press should dismiss the dropdown and fall through")
+	}
+	// The declining form does not receive the other control's release.
+	form.HandleMouse(tcell.NewEventMouse(input.InputX()+1, input.Bounds().Y, tcell.Button1, 0))
+	if !input.Focused() {
+		t.Fatal("dismissed dropdown captured the next fresh input click")
+	}
+}
+
+func TestFormUnclaimedRowDoesNotCaptureNextFieldClick(t *testing.T) {
+	first := widgets.NewInputField("First", 20, false)
+	input := widgets.NewInputField("Name", 20, false)
+	form := NewForm(Note("Read me"), NewFieldRow(first), NewFieldRow(input))
+	form.SetBounds(2, 1, 40, 5)
+	form.Focus(true)
+	form.Draw(tuikittest.NewScreen(50, 10))
+	if form.HandleMouse(tcell.NewEventMouse(3, 1, tcell.Button1, 0)) {
+		t.Fatal("a passive note should decline the press")
+	}
+	form.HandleMouse(tcell.NewEventMouse(input.InputX()+1, input.Bounds().Y, tcell.Button1, 0))
+	form.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", 0))
+	if input.Value() != "x" {
+		t.Fatal("unclaimed note captured the next fresh input click")
+	}
+}
+
 func TestFormBorrowedFieldClipsItsNativeLabel(t *testing.T) {
 	input := widgets.NewInputField("Long field label", 20, false)
 	form := NewForm(NewFieldRow(input))
