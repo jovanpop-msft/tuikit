@@ -303,6 +303,16 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 		}
 	}
 	x, y := ev.Position()
+	// An un-owned release or plain motion outside Content still belongs to the
+	// page: Gesture latches Button1 only, so without this a page never learns
+	// that a right-press ended (its latch swallows the next one) or that the
+	// pointer left (its hover stays drawn). ReleaseNowhere, not the real
+	// position, so nothing under the pointer lights up.
+	if ev.Buttons() == tcell.ButtonNone && g.pageVisible() && !g.Rects().Content.Contains(x, y) {
+		if child, ok := g.ActiveContent().(core.MouseHandler); ok {
+			child.HandleMouse(core.ReleaseNowhere(ev))
+		}
+	}
 	if ev.Buttons() == tcell.Button1 && !fresh {
 		return g.rect.Contains(x, y)
 	}
