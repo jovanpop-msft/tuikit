@@ -380,6 +380,171 @@ func TestDataGridPreparedViewResetsAndRestoresPendingSort(t *testing.T) {
 	}
 }
 
+func TestDataGridPreparedRefreshPreservesKeyWithoutTextSorting(t *testing.T) {
+	for _, selection := range []string{"block", "marks"} {
+		t.Run(selection, func(t *testing.T) {
+			grid := NewDataGrid()
+			grid.SetCellCursor(true)
+			grid.SetBounds(0, 0, 25, 7)
+			columns := []string{"Name", "Counter"}
+			old := SliceRowSource{
+				{"A", "2"}, {"B", "10"}, {"C", "11"}, {"D", "12"},
+				{"E", "13"}, {"F", "14"}, {"G", "15"}, {"H", "16"},
+			}
+			oldKeys := 0
+			grid.SetSortedView(GridData{Columns: columns, Rows: old, Sortable: true,
+				RowKey: func(i int) any { oldKeys++; return old[i][0] }},
+				1, true, []int{7, 6, 5, 4, 3, 2, 1, 0})
+			grid.SetSelectedCell(2, 1)
+			if selection == "block" {
+				grid.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+			} else {
+				grid.SetSelectedCell(3, 1)
+				grid.setMarkedRows([]int{1, 3, 5})
+			}
+			if grid.SelectedRowCount() < 2 {
+				t.Fatal("fixture has no multi-row selection")
+			}
+			grid.SetColumnWidth(0, 22)
+			grid.SetColumnWidth(1, 22)
+			grid.SetScroll(2, 1)
+			if grid.ScrollRow() != 2 || grid.ScrollCol() != 1 {
+				t.Fatal("fixture has no scrolled view")
+			}
+			grid.ShowText("Old", "obsolete snapshot")
+			grid.SetPendingSort(1, true)
+			replacements, sortChanges := 0, 0
+			grid.OnSourceChanging = func() {
+				replacements++
+				if grid.SourceRow(3) != 4 {
+					t.Fatal("replacement hook did not see the old displayed source")
+				}
+			}
+			grid.OnSortChanged = func(GridSort) { sortChanges++ }
+
+			updated := slices.Clone(old)
+			slices.Reverse(updated)
+			counted := &countingRowSource{RowSource: updated}
+			permutation := []int{0, 1, 2, 4, 3, 5, 6, 7}
+			grid.SetSortedViewPreservingView(GridData{
+				Columns: columns, Rows: counted, Sortable: true, FillLastColumn: true,
+				RowKey: func(i int) any { return updated[i][0] },
+			}, 1, false, permutation)
+			if counted.calls != len(updated) {
+				t.Fatalf("refresh read %d rows, want only %d width samples and no text-sort pass", counted.calls, len(updated))
+			}
+			if oldKeys != 1 || replacements != 1 || sortChanges != 0 {
+				t.Fatalf("old keys/replacements/sort callbacks = %d/%d/%d, want 1/1/0",
+					oldKeys, replacements, sortChanges)
+			}
+			if row, col := grid.SelectedCell(); row != 4 || col != 1 || grid.Row(row)[0] != "E" {
+				t.Fatalf("prepared refresh lost the old cursor identity: (%d,%d)", row, col)
+			}
+			if grid.ScrollRow() != 2 || grid.ScrollCol() != 1 ||
+				!slices.Equal(grid.ColumnWidthOverrides(), []int{22, 22}) {
+				t.Fatal("prepared refresh lost scroll or dragged widths")
+			}
+			r0, c0, r1, c1 := grid.SelectionBounds()
+			if grid.SelectedRowCount() != 1 || r0 != r1 || c0 != c1 || grid.SelectedCellsText() != "13" {
+				t.Fatal("old block or row marks selected replacement rows")
+			}
+			if grid.OverlayActive() || grid.Data().Rows != counted || !grid.Data().FillLastColumn {
+				t.Fatal("prepared refresh retained an old popup or lost its native binding/options")
+			}
+			for row, source := range permutation {
+				if grid.SourceRow(row) != source || &grid.Row(row)[0] != &updated[source][0] {
+					t.Fatal("prepared refresh changed the supplied order or copied borrowed cells")
+				}
+			}
+			var requests []bool
+			grid.OnSourceChanging = nil
+			grid.OnSortRequest = func(_ int, desc bool) { requests = append(requests, desc) }
+			grid.SortByColumn(1)
+			if !slices.Equal(requests, []bool{true}) {
+				t.Fatal("refresh retained a pending direction instead of the accepted order")
+			}
+		})
+	}
+}
+
+func TestDataGridPreparedRefreshUsesExistingPreservationBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		rows        SliceRowSource
+		columns     []string
+		permutation []int
+		unkeyed     bool
+		retired     bool
+		cursor      int
+		wantRow     int
+		wantWidth   int
+	}{
+		{name: "source-order", rows: SliceRowSource{{"B"}, {"C"}, {"A"}}, wantRow: 1, wantWidth: 23},
+		{name: "missing-key", rows: SliceRowSource{{"A"}, {"C"}}, permutation: []int{1, 0}, cursor: 2, wantRow: 1, wantWidth: 23},
+		{name: "unkeyed", rows: SliceRowSource{{"A"}, {"C"}, {"B"}}, unkeyed: true, cursor: 1, wantRow: 1, wantWidth: 23},
+		{name: "changed-headers", rows: SliceRowSource{{"C"}, {"A"}}, columns: []string{"Changed"}, cursor: 2},
+		{name: "retired-binding", rows: SliceRowSource{{"C"}, {"A"}}, retired: true},
+		{name: "empty", wantRow: -1, wantWidth: 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grid := newTestDataGrid()
+			grid.SetCellCursor(true)
+			old := SliceRowSource{{"A"}, {"B"}, {"C"}}
+			data := GridData{Columns: []string{"Name"}, Rows: old, Sortable: true}
+			if !tc.unkeyed {
+				data.RowKey = func(i int) any { return old[i][0] }
+			}
+			grid.SetSortedView(data, 0, true, []int{2, 0, 1})
+			grid.SetCursorCell(tc.cursor, 0)
+			if tc.retired {
+				grid.SetError(errors.New("unavailable"))
+			}
+			grid.SetColumnWidth(0, 23)
+			data.Columns, data.Rows = tc.columns, tc.rows
+			if data.Columns == nil {
+				data.Columns = []string{"Name"}
+			}
+			if !tc.unkeyed {
+				data.RowKey = func(i int) any { return tc.rows[i][0] }
+			}
+			if tc.name == "empty" {
+				data.Rows = nil
+			}
+			grid.SetSortedViewPreservingView(data, -1, false, tc.permutation)
+			if grid.SelectedRow() != tc.wantRow || grid.ColumnWidthOverrides()[0] != tc.wantWidth {
+				t.Fatalf("cursor/width = %d/%d, want %d/%d", grid.SelectedRow(),
+					grid.ColumnWidthOverrides()[0], tc.wantRow, tc.wantWidth)
+			}
+			if column, _ := grid.SortIndicator(); column != -1 || grid.Sort() != (GridSort{}) {
+				t.Fatal("source-order refresh retained an obsolete sort")
+			}
+			if tc.name == "empty" && grid.SourceRow(0) != -1 {
+				t.Fatal("nil rows retained a previous source")
+			}
+		})
+	}
+}
+
+func TestDataGridPreparedRefreshPreservesSourceDecorations(t *testing.T) {
+	grid := newTestDataGrid()
+	foreground := tcell.NewRGBColor(180, 190, 200)
+	source := permTestRows{
+		rows:       [][]string{{"A"}, {"NULL"}, {"C"}},
+		null:       map[[2]int]bool{{1, 0}: true},
+		marked:     map[int]bool{2: true},
+		emphasis:   map[[2]int]bool{{0, 0}: true},
+		foreground: map[[2]int]tcell.Color{{0, 0}: foreground},
+	}
+	data := GridData{Columns: []string{"Name"}, Rows: source, Sortable: true}
+	grid.SetSortedView(data, 0, false, nil)
+	grid.SetSortedViewPreservingView(data, 0, true, []int{2, 1, 0})
+	if grid.Row(0)[0] != "C" || grid.RowKindAt(0) != RowMarked ||
+		!grid.rows.(NullSource).IsNull(1, 0) || !grid.rows.(CellEmphasisSource).CellEmphasis(2, 0) ||
+		grid.rows.(CellForegroundSource).CellForeground(2, 0) != foreground {
+		t.Fatal("prepared refresh detached row/cell decorations from their source indices")
+	}
+}
+
 func TestDataGridNativeSortAcceptsUnnamedHeaders(t *testing.T) {
 	grid := NewDataGrid()
 	data := GridData{Columns: []string{"", ""},
