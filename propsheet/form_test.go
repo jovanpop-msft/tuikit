@@ -23,6 +23,36 @@ func columnCount(s *tuikittest.Screen, x int, r rune) int {
 	return n
 }
 
+func TestFormChangedBoundsRevealFocusedRowWithoutUndoingWheel(t *testing.T) {
+	last := Static("Last", "FOCUSED_VALUE")
+	f := NewForm(Static("First", "one"), Static("Second", "two"),
+		Static("Third", "three"), Static("Fourth", "four"), last)
+	f.SetAutoLabelWidth(true)
+	f.SetBounds(0, 0, 45, 10)
+	f.Focus(true)
+	f.FocusLast()
+	f.SetBounds(0, 0, 45, 2)
+	screen := tuikittest.NewScreen(50, 12)
+	f.Draw(screen)
+	if f.FocusedRow() != last {
+		t.Fatal("resizing changed the focused property identity")
+	}
+	if _, _, visible := screen.Find("FOCUSED_VALUE"); !visible {
+		t.Fatal("shrinking hid the focused property")
+	}
+	f.HandleMouse(tcell.NewEventMouse(1, 0, tcell.WheelUp, 0))
+	scrolled := f.scroll
+	f.SetBounds(0, 0, 45, 2)
+	if f.scroll != scrolled {
+		t.Fatal("unchanged bounds undid intentional wheel scrolling")
+	}
+	f.Focus(false)
+	f.SetBounds(0, 0, 44, 2)
+	if f.scroll != scrolled {
+		t.Fatal("unfocused resize chased the remembered property")
+	}
+}
+
 func TestFormAutoLabelWidthSharesMeasuredColumns(t *testing.T) {
 	first := Static("e\u0301", "ABCDEFGHIJKL")
 	second := Static("\u754c\u754c", "Z")
