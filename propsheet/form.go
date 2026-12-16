@@ -222,7 +222,7 @@ func (f *Form) SetBounds(x, y, w, h int) {
 	if f.scroll > 0 {
 		f.scroll = core.Clamp(f.scroll, 0, f.maxScroll(f.contentWidth()))
 	}
-	if f.formFocused && f.FocusedRow() != nil {
+	if f.formFocused && f.FocusedRow() != nil && f.focusableAt(f.focus) {
 		f.ensureVisible(f.focus)
 	}
 }
