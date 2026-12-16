@@ -216,6 +216,10 @@ func TestDataGridRightClickShowsContextMenu(t *testing.T) {
 	if row, col := g.SelectedCell(); row != 1 || col != 1 {
 		t.Fatalf("right-click should select the cell = (%d,%d), want (1,1)", row, col)
 	}
+	// The pointer, not the menu, chooses: nothing is highlighted yet.
+	if h := g.ctxMenu.menu.root().hover; h != -1 {
+		t.Errorf("hover = %d after a right-click, want none (-1)", h)
+	}
 	if len(g.ctxMenu.Items()) != 1 || g.ctxMenu.Items()[0].Label != Strings.ShowValue {
 		t.Fatalf("context menu items = %+v, want a single %q item", g.ctxMenu.Items(), Strings.ShowValue)
 	}
@@ -241,30 +245,49 @@ func TestDataGridRightClickShowsContextMenu(t *testing.T) {
 	}
 }
 
-// TestDataGridCtrlSpaceShowsContextMenu confirms Ctrl+Space is a keyboard
-// equivalent of TestDataGridRightClickShowsContextMenu's mouse right-click —
-// same menu, positioned at the keyboard-selected cell instead — and that,
-// like the mouse path, an editable grid gets no menu from it either.
+// TestDataGridCtrlSpaceShowsContextMenu confirms Ctrl+Space, Shift+F10 and
+// the Menu key are keyboard equivalents of
+// TestDataGridRightClickShowsContextMenu's mouse right-click — same menu,
+// positioned at the keyboard-selected cell instead, starting on its first
+// item — and that, like the mouse path, an editable grid gets no menu from
+// them either.
 func TestDataGridCtrlSpaceShowsContextMenu(t *testing.T) {
+	for _, key := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl),
+		tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift),
+		tcell.NewEventKey(tcell.KeyMenu, "", tcell.ModNone),
+	} {
+		g := newCellCursorGrid()
+		g.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone)) // col 1
+		g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))  // row 1
+
+		if !g.HandleKey(key) {
+			t.Fatalf("%s should be consumed", key.Name())
+		}
+		if !g.ctxMenu.OverlayActive() {
+			t.Fatalf("%s on a read-only cell should show a context menu", key.Name())
+		}
+		if len(g.ctxMenu.Items()) != 1 || g.ctxMenu.Items()[0].Label != Strings.ShowValue {
+			t.Fatalf("%s: context menu items = %+v, want a single %q item", key.Name(), g.ctxMenu.Items(), Strings.ShowValue)
+		}
+		// Opened from the keyboard, it starts on its first item: Enter acts at once.
+		if h := g.ctxMenu.menu.root().hover; h != 0 {
+			t.Errorf("%s: hover = %d, want the first item (0)", key.Name(), h)
+		}
+
+		g2 := newCellCursorGrid()
+		g2.OnActivateCell = func(row, col int) {}
+		g2.HandleKey(key)
+		if g2.ctxMenu.OverlayActive() {
+			t.Errorf("an editable grid should not show a \"Show Value\" context menu from %s", key.Name())
+		}
+	}
+
+	// Plain F10 is not one of them: it is the host's (a menu bar).
 	g := newCellCursorGrid()
-	g.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone)) // col 1
-	g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))  // row 1
-
-	if !g.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl)) {
-		t.Fatal("Ctrl+Space should be consumed")
-	}
-	if !g.ctxMenu.OverlayActive() {
-		t.Fatal("Ctrl+Space on a read-only cell should show a context menu")
-	}
-	if len(g.ctxMenu.Items()) != 1 || g.ctxMenu.Items()[0].Label != Strings.ShowValue {
-		t.Fatalf("context menu items = %+v, want a single %q item", g.ctxMenu.Items(), Strings.ShowValue)
-	}
-
-	g2 := newCellCursorGrid()
-	g2.OnActivateCell = func(row, col int) {}
-	g2.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
-	if g2.ctxMenu.OverlayActive() {
-		t.Error("an editable grid should not show a \"Show Value\" context menu from Ctrl+Space")
+	g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModNone))
+	if g.ctxMenu.OverlayActive() {
+		t.Error("plain F10 opened the context menu")
 	}
 }
 

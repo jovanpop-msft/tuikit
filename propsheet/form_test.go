@@ -23,6 +23,37 @@ func columnCount(s *tuikittest.Screen, x int, r rune) int {
 	return n
 }
 
+func TestFormAutoLabelWidthSharesMeasuredColumns(t *testing.T) {
+	first := Static("e\u0301", "ABCDEFGHIJKL")
+	second := Static("\u754c\u754c", "Z")
+	f := NewForm(first, second)
+	f.SetAutoLabelWidth(true)
+	f.SetBounds(2, 1, 13, 5)
+	screen := tuikittest.NewScreen(50, 12)
+	f.Draw(screen)
+	if screen.RuneAt(7, 1) != 'A' || screen.RuneAt(7, 2) != 'I' ||
+		screen.RuneAt(7, 3) != 'Z' {
+		t.Fatal("auto label display width, one-space gap and wrapped row heights disagree")
+	}
+	f.HandleMouse(tcell.NewEventMouse(7, 3, tcell.Button1, 0))
+	f.HandleMouse(tcell.NewEventMouse(7, 3, tcell.ButtonNone, 0))
+	if f.FocusedRow() != second || second.CopyText() != "Z" {
+		t.Fatal("mouse bands do not match auto-width rendering")
+	}
+	f.Add(Static("Long label", "Q"))
+	f.SetBounds(2, 1, 30, 8)
+	f.Draw(screen)
+	if screen.RuneAt(13, 1) != 'A' || screen.RuneAt(13, 3) != 'Q' {
+		t.Fatal("auto width did not include a newly added label on resize")
+	}
+	f.SetAutoLabelWidth(false)
+	f.SetBounds(2, 1, 45, 8)
+	f.Draw(screen)
+	if screen.RuneAt(34, 1) != 'A' {
+		t.Fatal("disabling auto width did not restore default label width and gap")
+	}
+}
+
 func TestFormFocusNextSkipsNonFocusableAndDisabled(t *testing.T) {
 	disabled := Text("Disabled", "x", 10)
 	disabled.SetEnabled(false)

@@ -179,9 +179,10 @@ func (r *HintRow) Draw(s tcell.Screen, focused bool) {
 // Tab land on it, Ctrl+C copies its value); only editing is unavailable. A long
 // value wraps — see drawFlat.
 type StaticRow struct {
-	label, value string
-	x, y, w      int
-	drawHeight   int // see flatHeight
+	label, value         string
+	x, y, w              int
+	drawHeight           int // see flatHeight
+	labelWidth, valueGap int
 }
 
 // Static returns a read-only label/value row.
@@ -197,7 +198,10 @@ func (r *StaticRow) SetValue(v string) { r.value = v }
 // Value returns the current displayed value.
 func (r *StaticRow) Value() string { return r.value }
 
-func (r *StaticRow) Height(w int) int   { return flatHeight(r.value, w) }
+func (r *StaticRow) Height(w int) int {
+	label, gap := r.columns()
+	return len(flatLinesAt(r.value, w, label+gap))
+}
 func (r *StaticRow) Layout(x, y, w int) { r.x, r.y, r.w = x, y, w }
 func (r *StaticRow) Focusable() bool    { return true }
 func (r *StaticRow) CopyText() string   { return r.value }
@@ -207,7 +211,15 @@ func (r *StaticRow) CopyText() string   { return r.value }
 func (r *StaticRow) Browsable() bool { return true }
 
 func (r *StaticRow) Draw(s tcell.Screen, focused bool) {
-	drawFlat(s, r.x, r.y, r.w, r.label, r.value, r.drawHeight, focused)
+	label, gap := r.columns()
+	drawFlatColumns(s, r.x, r.y, r.w, r.label, r.value, r.drawHeight, focused, label, gap)
+}
+
+func (r *StaticRow) columns() (int, int) {
+	if r.valueGap == 0 {
+		return LabelWidth, 2
+	}
+	return r.labelWidth, r.valueGap
 }
 
 // MinDrawHeight and SetDrawHeight implement Shrinkable — see flatHeight.
@@ -230,9 +242,13 @@ func (r *StaticRow) SetDrawHeight(h int) { r.drawHeight = h }
 // focused row is highlighted across every line it draws: flat rows still take
 // focus, so Ctrl+C can copy them.
 func drawFlat(s tcell.Screen, x, y, w int, label, value string, drawHeight int, focused bool) {
+	drawFlatColumns(s, x, y, w, label, value, drawHeight, focused, LabelWidth, 2)
+}
+
+func drawFlatColumns(s tcell.Screen, x, y, w int, label, value string, drawHeight int, focused bool, labelWidth, gap int) {
 	lst := theme.StyleDialogDim()
 	vst := theme.StyleDialog()
-	lines := flatLines(value, w)
+	lines := flatLinesAt(value, w, labelWidth+gap)
 	if drawHeight >= 1 && drawHeight < len(lines) {
 		lines = lines[:drawHeight]
 	}
@@ -240,8 +256,8 @@ func drawFlat(s tcell.Screen, x, y, w int, label, value string, drawHeight int, 
 		lst, vst = theme.StyleSelected(), theme.StyleSelected()
 		core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: len(lines)}, ' ', vst)
 	}
-	core.DrawTextClipped(s, x, y, LabelWidth, lst, label)
-	valX := flatValueX(x)
+	core.DrawTextClipped(s, x, y, labelWidth, lst, label)
+	valX := x + labelWidth + gap
 	for i, line := range lines {
 		core.DrawTextClipped(s, valX, y+i, max(0, x+w-valX), vst, line)
 	}
@@ -250,7 +266,11 @@ func drawFlat(s tcell.Screen, x, y, w int, label, value string, drawHeight int, 
 // flatLines is value wrapped to a flat row's value column at row width w; never
 // empty, so an empty value still takes its line.
 func flatLines(value string, w int) []string {
-	lines := core.WrapText(value, max(1, w-flatValueX(0)))
+	return flatLinesAt(value, w, flatValueX(0))
+}
+
+func flatLinesAt(value string, w, valueColumn int) []string {
+	lines := core.WrapText(value, max(1, w-valueColumn))
 	if len(lines) == 0 {
 		return []string{""}
 	}
