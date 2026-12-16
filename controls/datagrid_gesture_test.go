@@ -1,10 +1,13 @@
 package controls
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -45,6 +48,173 @@ func newTallWideGrid() *DataGrid {
 
 func mouse(g *DataGrid, x, y int, b tcell.ButtonMask) bool {
 	return g.HandleMouse(tcell.NewEventMouse(x, y, b, tcell.ModNone))
+}
+
+func cancelGridMouse(t *testing.T, g *DataGrid) {
+	t.Helper()
+	cancel, ok := any(g).(core.DragCanceller)
+	if !ok {
+		t.Fatal("DataGrid does not implement core.DragCanceller")
+	}
+	cancel.CancelMouseDrag()
+}
+
+func TestDataGridCancelMouseDragPreservesViewAndTakesFreshPress(t *testing.T) {
+	for _, zone := range []string{"cells", "row-header", "marks", "resize", "vertical", "horizontal"} {
+		t.Run(zone, func(t *testing.T) {
+			g := newTallWideGrid()
+			switch zone {
+			case "cells":
+				mouse(g, 2, 2, tcell.Button1)
+				mouse(g, 12, 4, tcell.Button1)
+			case "row-header":
+				g.SetRowNumbers(true)
+				mouse(g, 0, 2, tcell.Button1)
+				mouse(g, 0, 4, tcell.Button1)
+			case "marks":
+				g.HandleMouse(tcell.NewEventMouse(2, 4, tcell.Button1, tcell.ModCtrl))
+			case "resize":
+				mouse(g, g.colWidths[0]-1, 0, tcell.Button1)
+				mouse(g, 15, 0, tcell.Button1)
+			case "vertical":
+				mouse(g, 39, 5, tcell.Button1)
+			case "horizontal":
+				_, y, _, _, _, _, ok := g.hScrollbar()
+				if !ok {
+					t.Fatal("fixture has no horizontal scrollbar")
+				}
+				mouse(g, 30, y, tcell.Button1)
+			}
+			if g.gestureZone() == nil {
+				t.Fatal("fixture did not capture a gesture")
+			}
+			state := func() string {
+				r0, c0, r1, c1 := g.SelectionBounds()
+				return fmt.Sprint(g.selRow, g.selCol, g.scrollRow, g.scrollCol,
+					r0, c0, r1, c1, g.colWidths, g.SelectedCellsText())
+			}
+			before := state()
+			cancelGridMouse(t, g)
+			cancelGridMouse(t, g)
+			if got := state(); got != before {
+				t.Fatalf("cancellation changed view:\n%s\nwant:\n%s", got, before)
+			}
+			if g.gestureZone() != nil {
+				t.Fatal("cancelled grid still owns a gesture")
+			}
+			x := g.rect.X + g.gutterWidth() + 1
+			mouse(g, x, 3, tcell.Button1)
+			row, col := g.SelectedCell()
+			r0, c0, r1, c1 := g.SelectionBounds()
+			if r0 != row || r1 != row || c0 != col || c1 != col || g.marking {
+				t.Fatal("first press without the old release continued the cancelled selection")
+			}
+		})
+	}
+}
+
+func TestDataGridCancelMouseDragInsideCallbacksDoesNotResumeInput(t *testing.T) {
+	for _, callback := range []string{"select", "activate", "select-before-activate", "drag-select", "right-select", "header"} {
+		t.Run(callback, func(t *testing.T) {
+			g := newTallWideGrid()
+			calls := 0
+			cancel := func() {
+				calls++
+				cancelGridMouse(t, g)
+			}
+			x, y := 2, 3
+			button := tcell.Button1
+			switch callback {
+			case "select":
+				g.OnSelectRow = func(int) { cancel() }
+			case "activate":
+				g.OnActivateCell = func(int, int) { cancel() }
+			case "select-before-activate":
+				g.OnSelectRow = func(int) { cancel() }
+				g.OnActivateCell = func(int, int) {
+					t.Error("cancelled selection still activated a cell")
+				}
+			case "drag-select":
+				g.OnActivateCell = func(int, int) {}
+				mouse(g, 2, 2, tcell.Button1)
+				g.OnSelectRow = func(int) { cancel() }
+				g.OnActivateCell = func(int, int) {
+					t.Error("cancelled drag still activated a cell")
+				}
+			case "right-select":
+				button = tcell.Button2
+				g.OnSelectRow = func(int) { cancel() }
+			case "header":
+				y = 0
+				g.OnHeaderClick = func(int) { cancel() }
+			}
+			mouse(g, x, y, button)
+			if calls != 1 || g.gestureZone() != nil || g.OverlayActive() {
+				t.Fatalf("calls=%d, gesture=%v after cancellation in %s", calls, g.gestureZone(), callback)
+			}
+			g.OnSelectRow, g.OnActivateCell, g.OnHeaderClick = nil, nil, nil
+			mouse(g, 2, 5, tcell.Button1)
+			r0, c0, r1, c1 := g.SelectionBounds()
+			if r0 != r1 || c0 != c1 || g.SelectedRow() != 3 {
+				t.Fatal("a fresh press resumed the callback's old gesture")
+			}
+		})
+	}
+}
+
+func TestDataGridCancelMouseDragResetsParentClickPair(t *testing.T) {
+	parentPalette(t, theme.MCRetro)
+	g := newTallWideGrid()
+	calls := 0
+	g.OnParentClick = func() { calls++ }
+	mouse(g, 1, 1, tcell.Button1)
+	cancelGridMouse(t, g)
+	mouse(g, 1, 1, tcell.Button1)
+	if calls != 0 {
+		t.Fatal("press after cancellation completed the old parent double-click")
+	}
+	mouse(g, 1, 1, tcell.ButtonNone)
+	mouse(g, 1, 1, tcell.Button1)
+	if calls != 1 {
+		t.Fatal("new parent click pair did not activate")
+	}
+}
+
+func TestDataGridCancelMouseDragRetainsOverlayAndReleasesItsChild(t *testing.T) {
+	t.Run("viewer", func(t *testing.T) {
+		g := newTallWideGrid()
+		g.ShowText("Value", "one two three four five")
+		g.DrawOverlay(tuikittest.NewScreen(80, 24))
+		r := g.viewer.editor.Bounds()
+		mouse(g, r.X+1, r.Y, tcell.Button1)
+		mouse(g, r.X+8, r.Y, tcell.Button1)
+		before := g.SelectedText()
+		if before == "" {
+			t.Fatal("fixture did not select viewer text")
+		}
+		cancelGridMouse(t, g)
+		if !g.OverlayActive() || g.SelectedText() != before {
+			t.Fatal("cancellation dismissed the viewer or changed selected text")
+		}
+		mouse(g, r.X+15, r.Y, tcell.Button1)
+		if g.HasSelection() {
+			t.Fatal("first viewer press extended the cancelled text selection")
+		}
+	})
+	t.Run("menu", func(t *testing.T) {
+		g := newTallWideGrid()
+		calls := 0
+		g.ctxMenu.Show(10, 10, []MenuItem{{Label: "Again", KeepOpen: true, Action: func() { calls++ }}})
+		mouse(g, 12, 11, tcell.Button1)
+		if calls != 1 || !g.OverlayActive() {
+			t.Fatal("fixture did not keep its menu open")
+		}
+		cancelGridMouse(t, g)
+		mouse(g, 12, 11, tcell.Button1)
+		if calls != 2 || !g.OverlayActive() {
+			t.Fatal("cancellation hid the menu or retained its old press")
+		}
+	})
 }
 
 func TestDataGridZeroWidthScrollbarRetainsOffsetAndGesture(t *testing.T) {

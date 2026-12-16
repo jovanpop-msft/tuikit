@@ -144,6 +144,15 @@ func (v *ValueViewer) HandleKey(ev *tcell.EventKey) bool {
 	return true
 }
 
+// CancelMouseDrag releases the popup and editor gestures without closing it
+// or changing the text selection and scroll.
+func (v *ValueViewer) CancelMouseDrag() {
+	v.gesture.Release()
+	if v.editor != nil {
+		v.editor.CancelMouseDrag()
+	}
+}
+
 // HandleMouse takes every mouse event while the popup is showing, and the rest
 // of the gesture whose press closed it (see gesture). A click outside the
 // Editor and Close is swallowed and the popup stays open; only a fresh press
