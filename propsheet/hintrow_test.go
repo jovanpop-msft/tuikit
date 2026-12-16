@@ -1,6 +1,7 @@
 package propsheet
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,16 +146,16 @@ func TestHintRowSetScrollsItIntoView(t *testing.T) {
 	scr := tuikittest.NewScreen(60, 10)
 
 	f.Draw(scr)
-	if f.onScreen(10) {
+	if slices.ContainsFunc(f.bands, func(b band) bool { return b.row == 10 }) {
 		t.Fatal("the hint is on screen before it is set; the test needs it below the fold")
 	}
 
 	hint.Set("x is deleted on Apply")
 	f.Draw(scr)
-	if !f.onScreen(10) {
+	if !slices.ContainsFunc(f.bands, func(b band) bool { return b.row == 10 }) {
 		t.Fatalf("hint not on screen after Set (scroll %d)", f.scroll)
 	}
-	if !f.onScreen(f.focus) {
+	if !slices.ContainsFunc(f.bands, func(b band) bool { return b.row == f.focus }) {
 		t.Error("revealing the hint scrolled the focused row out of view")
 	}
 
