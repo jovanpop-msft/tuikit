@@ -21,6 +21,139 @@ func newTestToolRow(labels ...string) *ToolRow {
 	return tr
 }
 
+func TestToolRowKeyboardCursorAndActivationFollowOverflow(t *testing.T) {
+	tr := newTestToolRow("Properties", "Find", "Warning", "Open Source")
+	var menu recordingMenu
+	tr.Menu = &menu
+	ran := -1
+	for i := range tr.Cells {
+		tr.Cells[i].Action = func() { ran = i }
+	}
+	r := core.Rect{X: 2, Y: 1, W: 100, H: 1}
+	tr.Layout(r, "")
+	tr.Focus(true)
+	tr.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
+	r.W = 24
+	tr.Layout(r, "")
+	s := tuikittest.NewScreen(110, 4)
+	tr.Draw(s, r, nil, false)
+	x, y, visible := s.Cursor()
+	if !visible || tr.More.Rect.IsZero() || !tr.More.Rect.Contains(x, y) {
+		t.Fatal("hidden keyboard cell did not move its cursor to More")
+	}
+	if !tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) ||
+		ran != -1 || len(menu.items) != len(tr.Hidden) || len(menu.items) == 0 {
+		t.Fatal("Enter did not open the overflow shown by the cursor")
+	}
+	hidden := tr.Hidden[0]
+	menu.items[0].Action()
+	if ran != hidden {
+		t.Fatal("overflow did not run its hidden cell")
+	}
+	r.W = 0
+	tr.Layout(r, "")
+	if tr.HasVisibleCells() || tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) {
+		t.Fatal("invisible toolbar accepted keyboard input")
+	}
+	r.W = 100
+	tr.Layout(r, "")
+	if !tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) || ran != 0 {
+		t.Fatal("restored toolbar did not recover a visible keyboard cell")
+	}
+}
+
+func TestToolRowKeyboardUsesSpatialOrderAndSharedGate(t *testing.T) {
+	tr := newTestToolRow("First", "Second long", "Third long", "Kept")
+	tr.KeepFirst, tr.Cells[3].KeepVisible = true, true
+	r := core.Rect{X: 2, Y: 1, W: 28, H: 1}
+	tr.Layout(r, "")
+	if tr.Cells[0].Rect.IsZero() || tr.More.Rect.IsZero() ||
+		tr.Cells[3].Rect.X <= tr.More.Rect.X {
+		t.Fatal("fixture did not place First, More, Kept")
+	}
+	var menu recordingMenu
+	tr.Menu = &menu
+	tr.Focus(true)
+	tr.FocusFirst()
+	tr.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+	if i, ok := tr.FocusedCell(); !ok || i != -1 {
+		t.Fatal("Right did not follow actual placement through More")
+	}
+	tr.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+	if i, ok := tr.FocusedCell(); !ok || i != 3 {
+		t.Fatal("Right skipped the cell placed after More")
+	}
+	ran, said := false, ""
+	tr.Cells[3].Action = func() { ran = true }
+	tr.Disabled = func(i int) bool { return i == 3 }
+	tr.Reason = func(int) string { return "not available" }
+	tr.Status = func(text string) { said = text }
+	if !tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) ||
+		ran || said != "Kept: not available" {
+		t.Fatal("keyboard activation bypassed the row's shared gate")
+	}
+	if tr.HandleKey(tcell.NewEventKey(tcell.KeyHome, "", tcell.ModCtrl)) ||
+		tr.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) {
+		t.Fatal("toolbar stole modified navigation or parent focus traversal")
+	}
+	tr.Focus(false)
+	if tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) {
+		t.Fatal("unfocused toolbar accepted a key")
+	}
+}
+
+func TestToolRowCommitsFocusBeforeCallbacks(t *testing.T) {
+	for _, mouse := range []bool{false, true} {
+		tr := newTestToolRow("First", "Second")
+		r := core.Rect{W: 40, H: 1}
+		tr.Layout(r, "")
+		tr.Focus(true)
+		tr.Cells[1].Action = func() { tr.FocusFirst() }
+		tr.FocusLast()
+		if mouse {
+			tr.Press(r, tr.Cells[1].Rect.X, 0, nil, r)
+		} else {
+			tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+		}
+		if i, ok := tr.FocusedCell(); !ok || i != 0 {
+			t.Fatal("old dispatch overwrote the callback's focus change")
+		}
+	}
+}
+
+func TestToolRowOverflowRetainsItsActionSnapshotAfterRebinding(t *testing.T) {
+	for _, rebind := range []string{"new-slice", "reused-slice", "in-place"} {
+		t.Run(rebind, func(t *testing.T) {
+			tr := newTestToolRow("First action", "Original action")
+			original, replacement := false, false
+			tr.Cells[1].Action = func() { original = true }
+			r := core.Rect{W: 12, H: 1}
+			tr.Layout(r, "")
+			var menu recordingMenu
+			tr.OverflowMenu(&menu, r)
+			if len(menu.items) != 2 {
+				t.Fatal("fixture did not overflow both actions")
+			}
+			cell := ToolCell{Label: "Replacement", Action: func() { replacement = true }}
+			switch rebind {
+			case "new-slice":
+				tr.Cells = []ToolCell{cell}
+			case "reused-slice":
+				tr.Cells = append(tr.Cells[:0], cell, cell)
+			case "in-place":
+				tr.Cells[1] = cell
+			}
+			if !menu.items[1].enabled() {
+				t.Fatal("rebinding changed the captured action's gate")
+			}
+			menu.items[1].Action()
+			if !original || replacement {
+				t.Fatal("old popup activated a replacement action")
+			}
+		})
+	}
+}
+
 func TestToolRowSharedTextFittingPreservesKeptAction(t *testing.T) {
 	for _, width := range []int{19, 28, 65} {
 		tr := newTestToolRow("Pause", "Rate", "Clear", "Save")
@@ -358,6 +491,9 @@ func TestNumberedStatusOverflowOpensAboveAndKeepsLiveGates(t *testing.T) {
 	tr.Numbered, tr.OverflowAbove = true, true
 	r := core.Rect{Y: 24, W: 22, H: 1}
 	tr.Layout(r, "")
+	ran := false
+	i := tr.Hidden[0]
+	tr.Cells[i].Action = func() { ran = true }
 	var m recordingMenu
 	if !tr.Press(r, tr.More.Rect.X, r.Y, &m, r) || len(m.items) == 0 {
 		t.Fatal("numbered More did not open its overflow")
@@ -365,9 +501,6 @@ func TestNumberedStatusOverflowOpensAboveAndKeepsLiveGates(t *testing.T) {
 	if m.y < 0 || m.y+len(m.items)+2 > r.Y {
 		t.Fatal("overflow did not fit above the bottom action row")
 	}
-	ran := false
-	i := tr.Hidden[0]
-	tr.Cells[i].Action = func() { ran = true }
 	tr.Cells[i].Disabled = true
 	if m.items[0].Enabled() {
 		t.Fatal("overflow lost its live disabled gate")

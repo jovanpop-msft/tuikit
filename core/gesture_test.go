@@ -24,6 +24,35 @@ func TestGestureArmsOnlyOnButton1(t *testing.T) {
 	}
 }
 
+func TestGestureExplicitRightButtonKeepsOwnerUntilRelease(t *testing.T) {
+	var g Gesture[string]
+	press := tcell.NewEventMouse(2, 3, tcell.Button2, 0)
+	g.ArmButton(press, "original", tcell.Button2)
+	delivered := false
+	if !g.Route(press, func(_ *tcell.EventMouse, owner string) {
+		delivered = owner == "original"
+	}) || !delivered {
+		t.Fatal("explicit right-button capture did not route to its owner")
+	}
+	g.Cancel()
+	g.ArmButton(press, "replacement", tcell.Button2)
+	if owner, held := g.Owner(); !held || owner != "original" {
+		t.Fatal("cancelled right-button capture transferred ownership")
+	}
+	if !g.Route(press, func(*tcell.EventMouse, string) {
+		t.Fatal("cancelled right-button event reached a child")
+	}) {
+		t.Fatal("cancelled right-button event escaped capture")
+	}
+	g.Release()
+	for _, button := range []tcell.ButtonMask{tcell.ButtonNone, tcell.WheelDown} {
+		g.ArmButton(tcell.NewEventMouse(2, 3, button, 0), "invalid", button)
+		if _, held := g.Owner(); held {
+			t.Fatal("a release or wheel event claimed a physical-button capture")
+		}
+	}
+}
+
 // Route is the mid-gesture branch every host shares: a held Button1 reaches
 // the owner, and a wheel tick is swallowed rather than handed back to
 // positional routing.

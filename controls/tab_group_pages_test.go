@@ -42,7 +42,7 @@ func TestTabGroupForwardsUncapturedOffContentReleases(t *testing.T) {
 			group.Layout = TabGroupLayout{FooterRows: 1}
 			group.SetBounds(2, 2, 60, 16)
 			r := group.Rects()
-			group.HandleMouse(tcell.NewEventMouse(r.Content.X+1, r.Content.Y+1, tcell.Button2, 0))
+			group.HandleMouse(tcell.NewEventMouse(r.Content.X+1, r.Content.Y+1, tcell.Button3, 0))
 			if group.MouseCaptured() || group.OverlayActive() {
 				t.Fatal("fixture unexpectedly captured Button1 or opened a child overlay")
 			}
@@ -669,6 +669,7 @@ func TestTabGroupPageLearnsHoverLeaveAndNonButton1Release(t *testing.T) {
 	if rects.Tabs.H == 0 || rects.Footer.H == 0 {
 		t.Fatal("fixture lacks a strip or footer")
 	}
+
 	for _, leave := range []struct {
 		name string
 		x, y int
@@ -692,5 +693,31 @@ func TestTabGroupPageLearnsHoverLeaveAndNonButton1Release(t *testing.T) {
 		if page.latched || page.menus != i {
 			t.Fatalf("right-click %d: latched=%v menus=%d", i, page.latched, page.menus)
 		}
+	}
+}
+
+func TestTabGroupRightPressRetiresUntilReleaseAcrossPageSwitch(t *testing.T) {
+	first := &hoverPage{DataGrid: NewDataGrid()}
+	second := &hoverPage{DataGrid: NewDataGrid()}
+	group := NewTabGroupWithPages([]TabPage{
+		{Label: "First", Content: first}, {Label: "Second", Content: second},
+	}, nil)
+	group.SetBounds(2, 1, 50, 12)
+	r := group.Rects().Content
+	press := tcell.NewEventMouse(r.X+1, r.Y+1, tcell.Button2, 0)
+	group.HandleMouse(press)
+	if first.menus != 1 || !group.MouseCaptured() {
+		t.Fatal("fixture did not capture the first page's right press")
+	}
+	group.SetActiveIndex(1)
+	group.HandleMouse(press)
+	if second.menus != 0 {
+		t.Fatal("retired right press transferred to a replacement page")
+	}
+	group.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+1, tcell.ButtonNone, 0))
+	group.SetActiveIndex(0)
+	group.HandleMouse(press)
+	if first.menus != 2 {
+		t.Fatal("fresh right press after release on another page was ignored")
 	}
 }

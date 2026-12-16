@@ -608,10 +608,14 @@ func (f *Form) OverlayActive() bool {
 	return ok && oa.OverlayActive()
 }
 
+// DismissPreview clears the passive value tooltip without changing focus,
+// scroll, active row popups or mouse capture. Hosts call it for external keys.
+func (f *Form) DismissPreview() { f.staticTip.row = nil }
+
 // HandleKey forwards to the focused row first; if it doesn't consume the
 // event, Tab/Backtab/Up/Down move focus and PgUp/PgDn scroll.
 func (f *Form) HandleKey(ev *tcell.EventKey) bool {
-	f.staticTip.row = nil
+	f.DismissPreview()
 	if row := f.FocusedRow(); row != nil {
 		if kh, ok := row.(core.KeyHandler); ok && kh.HandleKey(ev) {
 			return true

@@ -33,6 +33,9 @@ func (p *PropertySheet) HandleKey(ev *tcell.EventKey) bool {
 	if !p.Visible() {
 		return false
 	}
+	if f := p.PageForm(p.current); f != nil {
+		f.DismissPreview()
+	}
 	if p.formLocked() && (ev.Key() == tcell.KeyF5 || ev.Key() == tcell.KeyCtrlZ) {
 		return true
 	}

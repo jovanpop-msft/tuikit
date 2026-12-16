@@ -157,11 +157,16 @@ Consequences:
   `ButtonNone` too, so the real position would light hover behind the
   overlay.
 - A container owes its child **every** release and hover-leave, not only the
-  end of a `Button1` gesture it armed: `Gesture` latches `Button1` alone, so a
+  end of a `Button1` gesture it armed: `Gesture.Arm` latches `Button1` alone, so a
   right-press latch or a hover outlives a pointer that left. `TabGroup` gives
   its page `ReleaseNowhere` for any un-owned `ButtonNone` outside Content (a
   plan view's right-click menu once opened only every other time, and its
   Details preview stayed drawn).
+
+`Gesture.ArmButton` explicitly captures another physical button without changing
+`Arm`'s left-button contract. PanelManager and hosted TabGroup pages capture
+right presses too. Switching or replacing their child retires held input until
+release, so a release on another page cannot strand the original child's latch.
 
 ### One owner per press inside a widget
 
@@ -549,6 +554,18 @@ without opening a popup, and ordinary actions still run. TabGroup delegates
 without inspecting More's rectangle. Existing local rectangles are reused for
 header/tool visibility, strip hit-testing and content clipping; no persistent
 layout cache or equal-bounds child-placement shortcut is involved.
+
+Persistent ToolRows also own keyboard cell focus, spatial navigation, cursor
+drawing and activation through the existing gates. Layout moves a hidden
+keyboard cell to More, or to the first placed cell when More is absent.
+`Menu` supplies the existing popup host, which retains overlay routing/lifetime.
+FocusFirst/FocusLast select entry cells without taking the parent's focus slot.
+Overflow callbacks retain the row's cell binding when the host rebinds its Cells.
+Selection styling remains action state, not a second keyboard focus authority.
+
+Form.DismissPreview clears only passive value previews when a composition handles
+a key outside the Form. It preserves row focus, scroll, popups and capture.
+PropertySheet applies it before routing keys to its page list or footer too.
 
 `TabBar` owns only strip rendering/hit-testing and selection notification.
 `TabBar.SummaryView` supplies the optional narrow ordinal display copy. It keeps

@@ -3,7 +3,7 @@ package core
 import "github.com/gdamore/tcell/v3"
 
 // Gesture records which zone of a host widget claimed the Button1 press being
-// held, so every event until the release goes back to that zone instead of
+// held (ArmButton opts into another button), so every event until the release goes back to that zone instead of
 // being hit-tested again. tcell's all-motion tracking resends the held button
 // on every motion, and positional routing hands a drag to whatever it drifts
 // over: a text selection crossing a splitter resizes the panes, and a release
@@ -23,6 +23,7 @@ import "github.com/gdamore/tcell/v3"
 // zone sees the repeats.
 type Gesture[Z comparable] struct {
 	zone      Z
+	button    tcell.ButtonMask
 	held      bool
 	cancelled bool
 }
@@ -32,8 +33,15 @@ type Gesture[Z comparable] struct {
 // branch that consumed an event without checking the button. A cancelled
 // gesture cannot be rearmed before Release.
 func (g *Gesture[Z]) Arm(ev *tcell.EventMouse, z Z) {
-	if ev.Buttons() == tcell.Button1 && !g.cancelled {
-		g.zone, g.held = z, true
+	g.ArmButton(ev, z, tcell.Button1)
+}
+
+// ArmButton is Arm for an explicitly chosen physical button mask.
+// Wheel events and ButtonNone cannot claim a gesture.
+func (g *Gesture[Z]) ArmButton(ev *tcell.EventMouse, z Z, button tcell.ButtonMask) {
+	const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
+	if button != tcell.ButtonNone && button&wheels == 0 && ev.Buttons() == button && !g.cancelled {
+		g.zone, g.button, g.held = z, button, true
 	}
 }
 
@@ -59,7 +67,7 @@ func (g *Gesture[Z]) Cancelled() bool { return g.cancelled }
 // Release ends the gesture.
 func (g *Gesture[Z]) Release() { *g = Gesture[Z]{} }
 
-// Route delivers a mid-gesture event: a held Button1 goes to route with the
+// Route delivers a mid-gesture event: the captured button goes to route with the
 // owning zone (a host passes its routeDrag method value), and anything else (a
 // wheel tick) is swallowed, since it is not part of the gesture and routing it
 // by position would scroll whatever the pointer drifted over. It reports
@@ -71,7 +79,7 @@ func (g *Gesture[Z]) Route(ev *tcell.EventMouse, route func(*tcell.EventMouse, Z
 	if !g.held {
 		return false
 	}
-	if ev.Buttons() == tcell.Button1 && !g.cancelled {
+	if ev.Buttons() == g.button && !g.cancelled {
 		route(ev, g.zone)
 	}
 	return true

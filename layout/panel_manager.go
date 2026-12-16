@@ -673,11 +673,17 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.Button1 && !wasHeld {
 		pm.gesture.Arm(ev, pm.ActivePanel())
 	}
+	if ev.Buttons() == tcell.Button2 && !wasHeld {
+		mx, my := ev.Position()
+		if pm.contentRect().Contains(mx, my) || panelOverlayActive(pm.ActivePanel()) {
+			pm.gesture.ArmButton(ev, pm.ActivePanel(), tcell.Button2)
+		}
+	}
 	// A Button1 event with a press already down that the chrome's latch does
 	// not hold: the press began in a panel (or was stranded with one), so this
 	// is its drag, never a fresh press on the tab row, arrow or drop-down.
-	foreign := ev.Buttons() == tcell.Button1 && wasHeld && !pm.press.Held() &&
-		!pm.comboSbDragging
+	foreign := wasHeld && (ev.Buttons() == tcell.Button2 && pm.gesture.Cancelled() ||
+		ev.Buttons() == tcell.Button1 && !pm.press.Held() && !pm.comboSbDragging)
 
 	if pm.mouseComboScrollbar(ev, !wasHeld) {
 		return true
