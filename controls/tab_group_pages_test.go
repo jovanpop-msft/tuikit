@@ -30,6 +30,37 @@ func pageGroupFixture() (*TabGroup, *DataGrid, *DataGrid) {
 	return group, first, second
 }
 
+func TestTabGroupForwardsUncapturedOffContentReleases(t *testing.T) {
+	for _, target := range []string{"outside", "strip", "footer"} {
+		t.Run(target, func(t *testing.T) {
+			active := &countedPage{DataGrid: NewDataGrid()}
+			inactive := &countedPage{DataGrid: NewDataGrid()}
+			group := NewTabGroupWithPages([]TabPage{
+				{Label: "First", Content: active},
+				{Label: "Second", Content: inactive},
+			}, nil)
+			group.Layout = TabGroupLayout{FooterRows: 1}
+			group.SetBounds(2, 2, 60, 16)
+			r := group.Rects()
+			group.HandleMouse(tcell.NewEventMouse(r.Content.X+1, r.Content.Y+1, tcell.Button2, 0))
+			if group.MouseCaptured() || group.OverlayActive() {
+				t.Fatal("fixture unexpectedly captured Button1 or opened a child overlay")
+			}
+			x, y := -1, -1
+			switch target {
+			case "strip":
+				x, y = r.Tabs.X, r.Tabs.Y
+			case "footer":
+				x, y = r.Footer.X, r.Footer.Y
+			}
+			group.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if active.releases != 1 || inactive.releases != 0 {
+				t.Fatal("off-content release did not reach only the active child")
+			}
+		})
+	}
+}
+
 func TestTabGroupReplacingSharedContentRetiresOriginalChild(t *testing.T) {
 	first := &countedPage{DataGrid: NewDataGrid()}
 	second := NewDataGrid()
