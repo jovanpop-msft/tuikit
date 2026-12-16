@@ -56,6 +56,9 @@ func TestFormStaticTooltipLimitAndInvalidation(t *testing.T) {
 		name string
 		act  func(*Form, *StaticRow, *tuikittest.Screen)
 	}{
+		{"external key", func(f *Form, _ *StaticRow, _ *tuikittest.Screen) {
+			f.DismissPreview()
+		}},
 		{"key", func(f *Form, _ *StaticRow, _ *tuikittest.Screen) {
 			f.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
 		}},
@@ -106,6 +109,53 @@ func TestFormStaticTooltipLimitAndInvalidation(t *testing.T) {
 				t.Fatalf("stale tooltip after %s", tc.name)
 			}
 		})
+	}
+}
+
+func TestFormDismissPreviewPreservesFocusedRowAndScrolling(t *testing.T) {
+	rows := []Row{Static("First", "one"), Static("Second", "two"),
+		Static("Third", strings.Repeat("clipped value ", 20))}
+	f := NewForm(rows...)
+	f.SetBounds(2, 2, 40, 1)
+	f.Focus(true)
+	f.FocusLast()
+	s := tuikittest.NewScreen(80, 20)
+	f.Draw(s)
+	r := rows[2].(*StaticRow)
+	f.HandleMouse(tcell.NewEventMouse(35, r.y, tcell.ButtonNone, 0))
+	if f.staticTooltipText() == "" {
+		t.Fatal("fixture did not expose a preview")
+	}
+	scroll, row := f.scroll, f.FocusedRow()
+	f.DismissPreview()
+	before := s.Snapshot()
+	f.DrawOverlay(s)
+	if s.Snapshot() != before || f.scroll != scroll || f.FocusedRow() != row || !f.Focused() {
+		t.Fatal("dismissing a preview changed retained form state")
+	}
+	f.HandleMouse(tcell.NewEventMouse(35, r.y, tcell.ButtonNone, 0))
+	if f.staticTooltipText() == "" {
+		t.Fatal("dismissal prevented a later ordinary hover")
+	}
+}
+
+func TestSheetExternalKeyDismissesUnfocusedFormPreview(t *testing.T) {
+	p := newTestSheet("General")
+	s := tuikittest.NewScreen(100, 35)
+	p.SetScreen(s)
+	p.Show()
+	r := Static("N", strings.Repeat("long value ", 100))
+	f := NewForm(r)
+	p.SetPageForm(0, p.pages[0].seq, f)
+	p.Draw(s)
+	p.setZone(zonePages)
+	p.HandleMouse(tcell.NewEventMouse(r.x+LabelWidth+2, r.y, tcell.ButtonNone, 0))
+	if f.staticTooltipText() == "" || f.Focused() {
+		t.Fatal("fixture did not show an unfocused Form preview")
+	}
+	p.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+	if f.staticTooltipText() != "" || p.zone != zoneButtons {
+		t.Fatal("page-list key left the passive Form preview visible")
 	}
 }
 

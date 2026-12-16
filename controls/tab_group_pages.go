@@ -293,8 +293,9 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 		return true
 	}
 	if g.OverlayActive() {
-		if ev.Buttons() == tcell.Button1 {
-			g.gesture.Arm(ev, g.Active)
+		switch ev.Buttons() {
+		case tcell.Button1, tcell.Button2:
+			g.gesture.ArmButton(ev, g.Active, ev.Buttons())
 		}
 		child, _ := g.ActiveContent().(core.MouseHandler)
 		handled := child != nil && child.HandleMouse(ev)
@@ -304,9 +305,8 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 	}
 	x, y := ev.Position()
 	// An un-owned release or plain motion outside Content still belongs to the
-	// page: Gesture latches Button1 only, so without this a page never learns
-	// that a right-press ended (its latch swallows the next one) or that the
-	// pointer left (its hover stays drawn). ReleaseNowhere, not the real
+	// page: without this it never learns that an uncaptured press ended or
+	// that the pointer left (its hover stays drawn). ReleaseNowhere, not the real
 	// position, so nothing under the pointer lights up.
 	if ev.Buttons() == tcell.ButtonNone && g.pageVisible() && !g.Rects().Content.Contains(x, y) {
 		if child, ok := g.ActiveContent().(core.MouseHandler); ok {
@@ -320,7 +320,10 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
 			g.FocusContent(true)
 		}
-		g.gesture.Arm(ev, g.Active)
+		switch ev.Buttons() {
+		case tcell.Button1, tcell.Button2:
+			g.gesture.ArmButton(ev, g.Active, ev.Buttons())
+		}
 		if child, ok := g.ActiveContent().(core.MouseHandler); ok {
 			return child.HandleMouse(ev)
 		}

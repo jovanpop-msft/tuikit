@@ -124,6 +124,9 @@ dialogs.FieldGesture.
 `GridTabs` composes owned DataGrids with their optional native sorting/keyed refresh.
 Usage and input/reset contracts: [Tabbed children](ARCHITECTURE.md#tabbed-children).
 
+`ToolRow` owns placed-cell keyboard focus, cursor and overflow activation.
+Set its `Menu`, then use `Focus` and `HandleKey` with the existing layout/draw API.
+
 ## Adding a control
 
 1. Pick the package: leaf input → `widgets`; layout → `layout`; modal → `dialogs`; stateful/scrolling → `controls`.

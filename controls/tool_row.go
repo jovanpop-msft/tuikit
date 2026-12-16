@@ -124,6 +124,10 @@ type ToolRow struct {
 	// nil status, RunCell and OverflowMenu included. Nil says nothing.
 	Status func(string)
 
+	// Menu receives keyboard-opened overflow using the same geometry and gates
+	// as Press. The host retains popup routing and lifetime.
+	Menu MenuShower
+
 	// ReasonOnly makes Run's refusal the reason alone, without "Label: ", for
 	// a row whose reasons are whole sentences and whose labels carry a value
 	// ("Metric: Duration ▾"), where the prefix reads as a second colon clause.
@@ -132,6 +136,107 @@ type ToolRow struct {
 	prefixHidden bool
 	uniformed    bool
 	textEnd      int
+	rect         core.Rect
+	focused      bool
+	focus        int
+}
+
+// Focus sets keyboard ownership without changing the retained cell.
+func (tr *ToolRow) Focus(focused bool) { tr.focused = focused }
+
+// Focused reports whether the row owns keyboard focus.
+func (tr *ToolRow) Focused() bool { return tr.focused }
+
+// HasVisibleCells reports whether the last layout placed a cell or More.
+func (tr *ToolRow) HasVisibleCells() bool { return len(tr.focusPositions()) > 0 }
+
+// FocusedCell returns the placed keyboard cell, with -1 meaning More.
+func (tr *ToolRow) FocusedCell() (int, bool) {
+	tr.normalizeFocus()
+	return tr.focus, tr.HasVisibleCells()
+}
+
+// FocusFirst selects the leftmost placed cell without taking keyboard ownership.
+func (tr *ToolRow) FocusFirst() bool { return tr.focusEdge(false) }
+
+// FocusLast selects the rightmost placed cell without taking keyboard ownership.
+func (tr *ToolRow) FocusLast() bool { return tr.focusEdge(true) }
+
+func (tr *ToolRow) focusEdge(last bool) bool {
+	positions := tr.focusPositions()
+	if len(positions) == 0 {
+		return false
+	}
+	i := 0
+	if last {
+		i = len(positions) - 1
+	}
+	tr.focus = positions[i]
+	return true
+}
+
+func (tr *ToolRow) focusPositions() []int {
+	var positions []int
+	for i, c := range tr.Cells {
+		if !c.Rect.IsZero() {
+			positions = append(positions, i)
+		}
+	}
+	if !tr.More.Rect.IsZero() {
+		positions = append(positions, -1)
+	}
+	slices.SortFunc(positions, func(a, b int) int { return tr.cell(a).Rect.X - tr.cell(b).Rect.X })
+	return positions
+}
+
+func (tr *ToolRow) normalizeFocus() {
+	positions := tr.focusPositions()
+	if len(positions) > 0 && !slices.Contains(positions, tr.focus) {
+		tr.focus = positions[0]
+		if !tr.More.Rect.IsZero() {
+			tr.focus = -1
+		}
+	}
+}
+
+// HandleKey navigates placed cells and activates through RunCell or Menu.
+// Arrow boundaries are consumed; Tab and modified keys remain with the host.
+func (tr *ToolRow) HandleKey(ev *tcell.EventKey) bool {
+	if !tr.focused || ev.Modifiers() != tcell.ModNone {
+		return false
+	}
+	tr.normalizeFocus()
+	positions := tr.focusPositions()
+	if len(positions) == 0 {
+		return false
+	}
+	index := slices.Index(positions, tr.focus)
+	switch ev.Key() {
+	case tcell.KeyLeft:
+		tr.focus = positions[max(0, index-1)]
+	case tcell.KeyRight:
+		tr.focus = positions[min(len(positions)-1, index+1)]
+	case tcell.KeyHome:
+		tr.FocusFirst()
+	case tcell.KeyEnd:
+		tr.FocusLast()
+	case tcell.KeyEnter:
+		tr.activateFocused()
+	default:
+		if core.EvRune(ev) != ' ' {
+			return false
+		}
+		tr.activateFocused()
+	}
+	return true
+}
+
+func (tr *ToolRow) activateFocused() {
+	if tr.focus == -1 {
+		tr.OverflowMenu(tr.Menu, tr.rect)
+	} else {
+		tr.RunCell(tr.focus)
+	}
 }
 
 // LayoutWithText fits a prefix and right-hand text around the existing cells.
@@ -315,13 +420,19 @@ func (tr *ToolRow) RunPosition(position int, menu MenuShower, fallback core.Rect
 
 // OverflowMenu shows the More menu (OverflowItems through the row's own gate,
 // each item running through RunCell) on menu, anchored under More or at
-// fallback's top-left (MenuAnchor). A nil menu is ignored.
+// fallback's top-left (MenuAnchor). Actions are captured when opened; disabled
+// and reason gates stay live. A nil menu is ignored.
 func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 	if menu == nil {
 		return
 	}
 	x, y := tr.MenuAnchor(-1, fallback)
-	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	binding := *tr
+	snapshot := binding
+	snapshot.Cells = slices.Clone(binding.Cells)
+	// Keep live gates without letting reused cell storage replace menu actions.
+	snapshot.Disabled, snapshot.Reason = binding.disabledFn(nil), binding.reasonFn(nil)
+	items := snapshot.OverflowItems(nil, nil, snapshot.RunCell)
 	if tr.OverflowAbove {
 		y = max(0, y-len(items)-3)
 	}
@@ -334,8 +445,8 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 // the columns a host draws after the row — does nothing. It reports whether
 // the press fell on the row at all, so the host claims it (arms its gesture
 // zone) either way: a dimmed cell or a gap swallows the press rather than
-// passing it to whatever lies under the row. r is not stored because Layout
-// does not keep it; pass the same rect. A host with its own control on the
+// passing it to whatever lies under the row. Pass the same rect as Layout.
+// A host with its own control on the
 // row (a filter field) tests that first.
 //
 // More is tested before the cells. Layout never overlaps them, but a press
@@ -346,8 +457,10 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 		return false
 	}
 	if !tr.More.Rect.IsZero() && tr.More.Rect.Contains(mx, my) {
+		tr.focus = -1
 		tr.OverflowMenu(menu, fallback)
 	} else if i := tr.CellAt(mx, my); i >= 0 {
+		tr.focus = i
 		tr.RunCell(i)
 	}
 	return true
@@ -371,6 +484,8 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 // that has Shorts drawn as the last of them, keeping whichever hides fewer
 // cells — ties go to the Labels. Run's refusal and the More menu still name a cell by Label.
 func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
+	tr.rect = r
+	defer tr.normalizeFocus()
 	tr.uniformed = false
 	tr.clearLayout()
 	if r.H != 1 {
@@ -685,7 +800,7 @@ func (tr *ToolRow) drawStyled(s tcell.Screen, r core.Rect, barStyle, cellStyle, 
 		switch {
 		case disabled(i):
 			style = dim
-		case c.Selected:
+		case c.Selected || tr.focused && tr.focus == i:
 			style = selectedStyle
 		}
 		tr.drawCell(s, i, style, barStyle)
@@ -694,8 +809,16 @@ func (tr *ToolRow) drawStyled(s tcell.Screen, r core.Rect, barStyle, cellStyle, 
 		style := cellStyle
 		if moreDim {
 			style = dim
+		} else if tr.focused && tr.focus == -1 {
+			style = selectedStyle
 		}
 		tr.drawCell(s, -1, style, barStyle)
+	}
+	if tr.focused {
+		if i, ok := tr.FocusedCell(); ok {
+			r := tr.cell(i).Rect
+			s.ShowCursor(r.X, r.Y)
+		}
 	}
 }
 

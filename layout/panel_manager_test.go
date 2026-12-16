@@ -1036,6 +1036,34 @@ func TestPanelManagerRepeatedSwitchKeepsRemovedGestureOwner(t *testing.T) {
 	}
 }
 
+func TestPanelManagerRightPressKeepsReleaseAcrossPanelSwitch(t *testing.T) {
+	for _, remove := range []bool{false, true} {
+		pm := NewPanelManager()
+		first, second := &fakePanel{title: "First"}, &fakePanel{title: "Second"}
+		pm.AddPanel(first)
+		pm.AddPanel(second)
+		pm.SetBounds(0, 0, 80, 24)
+		pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.Button2, 0))
+		pm.SetActiveIndex(1)
+		if remove {
+			pm.RemovePanel(0)
+		}
+		pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.Button2, 0))
+		if len(first.mouse) != 1 || len(second.mouse) != 0 {
+			t.Fatal("held right press transferred to the replacement panel")
+		}
+		pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.ButtonNone, 0))
+		if !slices.Equal(first.mouse, []tcell.ButtonMask{tcell.Button2, tcell.ButtonNone}) ||
+			!slices.Equal(second.mouse, []tcell.ButtonMask{tcell.ButtonNone}) {
+			t.Fatal("right-button release did not reach its hidden original owner")
+		}
+		pm.HandleMouse(tcell.NewEventMouse(5, 5, tcell.Button2, 0))
+		if len(second.mouse) != 2 || second.mouse[1] != tcell.Button2 {
+			t.Fatal("physical release did not restore fresh right input")
+		}
+	}
+}
+
 // tabLabelX finds an x on row 0 whose click switches to panel i, by sweeping
 // with release/press pairs on a throwaway manager laid out like pm.
 func tabLabelX(t *testing.T, mk func() *PanelManager, i int) int {
