@@ -603,3 +603,63 @@ func TestTabGroupTitleSpacerAndTabsShareTinyLayout(t *testing.T) {
 		}
 	}
 }
+
+// hoverPage stands in for a page with hover state and a non-Button1 latch
+// (goSSMS's plan view: a Details preview, a right-click menu latch).
+type hoverPage struct {
+	*DataGrid
+	hovered, latched bool
+	menus            int
+}
+
+func (p *hoverPage) HandleMouse(ev *tcell.EventMouse) bool {
+	x, y := ev.Position()
+	switch ev.Buttons() {
+	case tcell.ButtonNone:
+		p.latched = false
+		p.hovered = p.Bounds().Contains(x, y)
+	case tcell.Button2:
+		if !p.latched {
+			p.latched = true
+			p.menus++
+		}
+	}
+	return true
+}
+
+func TestTabGroupPageLearnsHoverLeaveAndNonButton1Release(t *testing.T) {
+	page := &hoverPage{DataGrid: NewDataGrid()}
+	group := NewTabGroupWithPages([]TabPage{{Label: "Plan", Content: page}, {Label: "Other"}}, nil)
+	group.Layout = TabGroupLayout{FooterRows: 1, MinHeight: 2}
+	group.FooterText = "footer"
+	group.SetBounds(2, 1, 50, 12)
+	rects := group.Rects()
+	content := rects.Content
+	if rects.Tabs.H == 0 || rects.Footer.H == 0 {
+		t.Fatal("fixture lacks a strip or footer")
+	}
+	for _, leave := range []struct {
+		name string
+		x, y int
+	}{
+		{"strip", rects.Tabs.X + 1, rects.Tabs.Y},
+		{"footer", rects.Footer.X + 1, rects.Footer.Y},
+		{"outside", 0, 0},
+	} {
+		group.HandleMouse(tuikittest.Release(content.X+1, content.Y+1))
+		if !page.hovered {
+			t.Fatalf("%s: motion inside content did not hover", leave.name)
+		}
+		group.HandleMouse(tuikittest.Release(leave.x, leave.y))
+		if page.hovered {
+			t.Fatalf("%s: page kept its hover after the pointer left", leave.name)
+		}
+	}
+	for i := 1; i <= 2; i++ {
+		group.HandleMouse(tuikittest.Mouse(content.X+1, content.Y+1, tcell.Button2))
+		group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+		if page.latched || page.menus != i {
+			t.Fatalf("right-click %d: latched=%v menus=%d", i, page.latched, page.menus)
+		}
+	}
+}

@@ -136,7 +136,7 @@ mid-gesture reads `Owner()` instead. Regions that already acted swallow
 repeats. `layout.Splitter` starts a resize only from a press on its bar, so a
 selection drag crossing it doesn't grab it.
 
-Two consequences:
+Consequences:
 
 - A host with an early `return` in `HandleMouse` forwards `ButtonNone` to its
   latch-bearing children first, or a drag ending outside leaves a child
@@ -156,6 +156,12 @@ Two consequences:
   gets `core.ReleaseNowhere(ev)` instead: `ButtonNone` at (-1, -1). Motion is
   `ButtonNone` too, so the real position would light hover behind the
   overlay.
+- A container owes its child **every** release and hover-leave, not only the
+  end of a `Button1` gesture it armed: `Gesture` latches `Button1` alone, so a
+  right-press latch or a hover outlives a pointer that left. `TabGroup` gives
+  its page `ReleaseNowhere` for any un-owned `ButtonNone` outside Content (a
+  plan view's right-click menu once opened only every other time, and its
+  Details preview stayed drawn).
 
 ### One owner per press inside a widget
 
