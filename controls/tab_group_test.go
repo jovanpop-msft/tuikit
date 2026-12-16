@@ -381,7 +381,8 @@ func TestTabGroupLetsHeaderOwnItsRow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			group := tc.group
-			group.Header = &HeaderBar{Left: "Principal", Title: true, Active: true, ActionLabel: "[ Go ]"}
+			group.Header = &HeaderBar{Left: "Principal", Title: true, ActionLabel: "[ Go ]"}
+			group.Focus(true)
 			group.Layout = TabGroupLayout{HeaderRows: 1, SpacerRows: 1}
 			group.SetBounds(2, 1, 24, 6)
 			screen := &headerDrawScreen{Screen: tuikittest.NewScreen(30, 8), action: group.Header.ActionRect()}
@@ -390,10 +391,67 @@ func TestTabGroupLetsHeaderOwnItsRow(t *testing.T) {
 				t.Fatalf("container repainted the owned header row: %d fills", screen.fillsOverAction)
 			}
 			if screen.StyleAt(2, 1) != theme.StyleTitleActive() ||
-				screen.StyleAt(2, 2) != theme.StyleMenuBar() || screen.RuneAt(2, 2) != ' ' {
+				screen.StyleAt(2, 2) != theme.StyleChartSectionText() || screen.RuneAt(2, 2) != ' ' {
 				t.Fatal("removing header overdraw changed its style or the spacer background")
 			}
 		})
+	}
+}
+
+func TestTabGroupTitleAndSelectedTabShareFocus(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, newGroup := range []func() *TabGroup{
+		func() *TabGroup { return NewTabGroup("Explanation", []string{"First", "Second"}, nil) },
+		func() *TabGroup {
+			return NewTabGroupWithPages([]TabPage{{Label: "First"}, {Label: "Second"}}, nil)
+		},
+		func() *TabGroup {
+			return NewGridTabs([]GridTab{{Label: "First"}, {Label: "Second"}}, GridTabsOptions{}).TabGroup
+		},
+	} {
+		group := newGroup()
+		group.ActiveSummary = true
+		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+			theme.SetPalette(palette)
+			for _, focused := range []bool{false, true, false} {
+				group.Focus(focused)
+				// Replacing a header must not replace the group's focus authority.
+				group.Header = &HeaderBar{Left: "Account", Title: true, Active: !focused}
+				for _, width := range []int{50, 12} {
+					group.SetBounds(2, 1, width, 10)
+					for selected := range 2 {
+						if group.pages == nil {
+							group.Active = selected
+						} else {
+							group.SetActiveIndex(selected)
+						}
+						screen := tuikittest.NewScreen(width+4, 12)
+						group.DrawContent(screen)
+						want := theme.StyleTitleInactive()
+						if focused {
+							want = theme.StyleTitleActive()
+						}
+						if screen.StyleAt(3, 1) != want {
+							t.Fatalf("width=%d focused=%v: title does not follow group focus", width, focused)
+						}
+						bar := group.BarView()
+						drawn := 0
+						for i, segments := range bar.Segments() {
+							if i == bar.Active {
+								drawn++
+								if screen.StyleAt(segments[0].X, bar.Bounds().Y) != want {
+									t.Fatalf("width=%d focused=%v: selected tab and title differ", width, focused)
+								}
+							}
+						}
+						if drawn != 1 || group.Active != selected {
+							t.Fatal("focus styling hid the selected tab or changed logical selection")
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

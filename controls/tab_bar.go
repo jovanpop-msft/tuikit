@@ -41,7 +41,8 @@ type TabBar struct {
 	// Active is set to it.
 	OnSelect func(i int)
 
-	rect core.Rect
+	rect          core.Rect
+	selectedStyle tcell.Style
 }
 
 // SetBounds places the bar at (x, y), w columns wide, one row tall.
@@ -139,6 +140,9 @@ func (t *TabBar) Draw(s tcell.Screen) {
 		st := bar
 		if i == t.Active {
 			st = activeTabStyle()
+			if t.selectedStyle != (tcell.Style{}) {
+				st = t.selectedStyle
+			}
 		}
 		core.DrawText(s, seg[0].X, t.rect.Y, st, " "+t.Labels[i]+" ")
 	}

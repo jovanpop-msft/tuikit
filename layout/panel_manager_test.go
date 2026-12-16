@@ -600,6 +600,44 @@ func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *test
 	}
 }
 
+func TestPanelManagerSelectedCaptionTracksFramedFocus(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, framed := range []bool{false, true} {
+			pm := NewPanelManager()
+			pm.AddPanel(&fakePanel{title: "A", closable: true})
+			pm.AddPanel(&fakePanel{title: "B", closable: true})
+			pm.SetFramed(framed)
+			pm.SetBounds(2, 2, 60, 8)
+			s := tuikittest.NewScreen(66, 12)
+			for _, focused := range []bool{true, false, true} {
+				pm.Focus(focused)
+				for selected := range 2 {
+					pm.SetActiveIndex(selected)
+					pm.Draw(s)
+					first, segments := pm.tabStrip()
+					segment := segments[selected-first]
+					want := theme.StyleTitleActive()
+					if framed && !focused {
+						want = theme.StyleTitleInactive()
+					}
+					if s.RuneAt(segment[0].X+1, 2) != rune('A'+selected) {
+						t.Fatal("selected caption was not rendered at its tab")
+					}
+					for _, x := range []int{segment[0].X + 1, segment[1].X} {
+						if s.StyleAt(x, 2) != want {
+							t.Fatalf("framed=%v focused=%v selected=%d: caption/close style = %v, want %v",
+								framed, focused, selected, s.StyleAt(x, 2), want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestPanelManagerFramedTinySizesNeverPaintOrRouteOutside(t *testing.T) {
 	for w := -1; w <= 7; w++ {
 		for h := -1; h <= 5; h++ {
@@ -875,6 +913,40 @@ type activatablePanel struct {
 }
 
 func (p *activatablePanel) SetActive(v bool) { p.active = v }
+
+func TestPanelManagerFramedChildSharesFocusAcrossSelection(t *testing.T) {
+	for _, framed := range []bool{false, true} {
+		pm := NewPanelManager()
+		pm.SetFramed(framed)
+		a := &activatablePanel{fakePanel: fakePanel{title: "A"}}
+		b := &activatablePanel{fakePanel: fakePanel{title: "B"}}
+		pm.AddPanel(a)
+		pm.AddPanel(b)
+		check := func(want Panel, active bool) {
+			t.Helper()
+			if pm.ActivePanel() != want || pm.ActivePanel().(*activatablePanel).active != active {
+				t.Fatalf("framed=%v focused=%v: selected child has inconsistent focus", framed, pm.Focused())
+			}
+		}
+		check(a, !framed)
+		pm.Focus(true)
+		check(a, true)
+		pm.Focus(false)
+		check(a, !framed)
+		pm.SetActiveIndex(1)
+		check(b, !framed)
+		if a.active {
+			t.Fatal("previous child remained active")
+		}
+		pm.RemovePanel(1)
+		check(a, !framed)
+		pm.Focus(true)
+		check(a, true)
+		pm.Focus(false)
+		pm.SetFramed(!framed)
+		check(a, framed)
+	}
+}
 
 // TestPanelManagerRemovePanelKeepsSamePanelActiveWhenRemovingBeforeIt
 // removes a panel to the left of the active one: the active panel's index

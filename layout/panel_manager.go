@@ -109,12 +109,14 @@ func (pm *PanelManager) switchTo(i int) {
 		}
 	}
 	pm.active = i
-	if cur := pm.ActivePanel(); cur != nil {
-		if a, ok := cur.(Activatable); ok {
-			a.SetActive(true)
-		}
-	}
+	pm.syncActiveFocus()
 	pm.relayout()
+}
+
+func (pm *PanelManager) syncActiveFocus() {
+	if panel, ok := pm.ActivePanel().(Activatable); ok {
+		panel.SetActive(!pm.framed || pm.focused)
+	}
 }
 
 // AddPanel appends a panel and returns its index.
@@ -145,11 +147,7 @@ func (pm *PanelManager) RemovePanel(i int) {
 	pm.active = core.Clamp(pm.active, 0, len(pm.panels)-1)
 	// If the removed panel was active, fire the new occupant's Activatable hook.
 	if wasActive {
-		if cur := pm.ActivePanel(); cur != nil {
-			if a, ok := cur.(Activatable); ok {
-				a.SetActive(true)
-			}
-		}
+		pm.syncActiveFocus()
 	}
 	// Removing the last panel while the drop-down is open (OnCloseTab, a host
 	// command) would leave it open over nothing; see setComboOpen.
@@ -241,14 +239,19 @@ func (pm *PanelManager) SetFramed(v bool) {
 		pm.framed = v
 		pm.SetBounds(pm.rect.X, pm.rect.Y, pm.rect.W, pm.rect.H)
 		pm.scrollComboToActive()
+		pm.syncActiveFocus()
 	}
 }
 
-// Focus sets the frame's focus and dismisses its combo on blur, without changing tabs.
+// Focus sets the framed workspace's focus and dismisses its combo on blur,
+// without changing tabs.
 func (pm *PanelManager) Focus(v bool) {
 	pm.focused = v
 	if !v {
 		pm.setComboOpen(false)
+	}
+	if pm.framed {
+		pm.syncActiveFocus()
 	}
 }
 
@@ -527,6 +530,9 @@ func (pm *PanelManager) DrawContent(s tcell.Screen) {
 			tabStyle := barStyle
 			if i == pm.active {
 				tabStyle = theme.StyleTitleActive()
+				if pm.framed && !pm.focused {
+					tabStyle = theme.StyleTitleInactive()
+				}
 			}
 			label := " " + tabLabelText(panel, pm.tabLimit) + " "
 			core.DrawText(s, seg[0].X, pm.rect.Y, tabStyle, label)

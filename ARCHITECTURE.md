@@ -471,6 +471,12 @@ A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 
 ## Tabbed children
 
+With a title HeaderBar, TabGroup derives the header and selected-tab styles
+from group focus. Header.Active is ignored within that composition. The host
+supplies the title and calls Focus, without separate palette or active-state
+bindings. An unset BarStyle uses the chart-section role for the remaining strip.
+Explicit overrides, non-title headers and standalone TabBar retain their styles.
+
 `TabGroup.SharedContent` optionally hosts one persistent child for pages without
 their own Content. Configure it before the first layout; OnSelect rebinds its
 data without replacing the control. SetSharedContent retires the previous
@@ -630,6 +636,10 @@ TabGroup is neither a specialization of PanelManager nor its owner; neither
 container embeds the other. PanelManager owns document close/dirty/combo/frame
 policy and requires Panel.Title; TabGroup owns inner-page caption/navigation
 and strip/content focus over ordinary controls. Applications may nest them.
+A framed PanelManager synchronizes its selected caption and active child's
+Activatable state with workspace focus, including first insertion and selection
+changes while blurred. Focus does not change the selected document. Unframed
+managers retain selection-based activation.
 Both reuse core.Gesture.Cancel: cancellation retains the first owner, cannot
 rearm before Release, and is idempotent. TabGroup immediately releases the old
 child once and swallows the remaining held input, including wheel. PanelManager
@@ -1066,8 +1076,8 @@ share one display width, or a narrower frame leaves the previous one's tail
 shows them all.
 **Optional capability interfaces.** `layout.Panel` requires only `SetBounds`,
 `Draw`, `HandleKey`, `HandleMouse`, `Title`. `layout.Activatable`
-(`SetActive(bool)`) is called by `PanelManager` on every switch if
-implemented; `layout.Disposable` (`Close()`) is called by the host before
+(`SetActive(bool)`) follows selection in unframed managers and workspace focus
+in framed managers; `layout.Disposable` (`Close()`) is called by the host before
 `RemovePanel` for panels owning a read or connection. `layout.LayeredPanel`
 (`DrawContent`/`DrawOverlay`) lets frame composition finish before floating
 overlays; its ordinary `Draw` still renders both phases for standalone callers.

@@ -19,7 +19,8 @@ type Panel interface {
 
 // Activatable is an optional interface a Panel may implement to be told when it
 // becomes (true) or stops being (false) the active panel. PanelManager calls
-// SetActive on every implementer whenever the active panel changes.
+// SetActive on every implementer whenever the active panel changes. A framed
+// manager also synchronizes the visible child's state with its workspace focus.
 type Activatable interface {
 	SetActive(active bool)
 }

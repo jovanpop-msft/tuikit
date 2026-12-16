@@ -612,18 +612,19 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 	}
 
 	if len(tv.nodes) > inner.H {
-		sbStyle := theme.StyleBorder()
+		sbStyle := borderStyle
 		sbThumb := theme.StyleScrollThumb()
 		track := '│'
 		if tv.vbarX() != tv.rect.Right()-1 {
 			track = '░' // inset: a │ beside the border would double it
+			sbStyle = theme.StyleBorder()
 		}
 		core.DrawScrollbarTrack(s, tv.vbarX(), inner.Y, inner.H,
 			len(tv.nodes), inner.H, tv.scroll, track, sbStyle, sbThumb)
 	}
 	if maxScroll := tv.maxScrollX(); maxScroll > 0 {
 		text := tv.textRect(1)
-		sbStyle := theme.StyleBorder()
+		sbStyle := borderStyle
 		sbThumb := theme.StyleScrollThumb()
 		core.DrawScrollbarH(s, text.X, tv.rect.Bottom()-1, text.W,
 			text.W+maxScroll, text.W, tv.scrollX, sbStyle, sbThumb)

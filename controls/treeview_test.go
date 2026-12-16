@@ -516,6 +516,77 @@ func TestShiftWheelUpDownScrollsHorizontally(t *testing.T) {
 	}
 }
 
+func TestTreeViewScrollbarTracksFollowFrameFocus(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, palette := range []struct {
+		name string
+		p    theme.Palette
+	}{{"dark", theme.Default}, {"light", theme.Light}, {"mc", theme.MC}, {"mc-retro", theme.MCRetro}} {
+		for _, focused := range []bool{false, true} {
+			for _, inset := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/focused=%t/inset=%t", palette.name, focused, inset), func(t *testing.T) {
+					theme.SetPalette(palette.p)
+					tv := NewTreeView()
+					tv.SetBounds(0, 0, 24, 8)
+					tv.SetInsetScrollbar(inset)
+					nodes := make([]TreeNode, 20)
+					for i := range nodes {
+						nodes[i] = TreeNode{ID: TreeNodeID(i + 1), Depth: 1, Label: strings.Repeat("long label ", 8)}
+					}
+					tv.SetNodes(nodes)
+					tv.Focus(focused)
+					if tv.maxScrollX() == 0 || len(nodes) <= tv.rect.Inner(1).H {
+						t.Fatal("fixture does not show both scrollbars")
+					}
+					s := tuikittest.NewScreen(24, 8)
+					tv.Draw(s)
+					border := theme.StyleBorder()
+					if focused {
+						border = theme.StyleActiveBorder()
+					}
+					if s.StyleAt(0, 3) != border {
+						t.Fatal("left frame does not reflect focus")
+					}
+					text := tv.textRect(1)
+					hTrack := 0
+					for x := text.X; x < text.Right(); x++ {
+						if s.RuneAt(x, tv.rect.Bottom()-1) != '─' {
+							continue
+						}
+						hTrack++
+						if s.StyleAt(x, tv.rect.Bottom()-1) != border {
+							t.Error("horizontal track overwrote the bottom frame's focus style")
+							break
+						}
+					}
+					vStyle := border
+					track := '│'
+					if inset {
+						vStyle = theme.StyleBorder()
+						track = '░'
+					}
+					vTrack := 0
+					inner := tv.rect.Inner(1)
+					for y := inner.Y; y < inner.Bottom(); y++ {
+						if s.RuneAt(tv.vbarX(), y) != track {
+							continue
+						}
+						vTrack++
+						if s.StyleAt(tv.vbarX(), y) != vStyle {
+							t.Error("vertical track does not respect frame/inset styling")
+							break
+						}
+					}
+					if hTrack == 0 || vTrack == 0 {
+						t.Fatal("no rendered scrollbar tracks were inspected")
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestHorizontalScrollbarDragMovesScrollX checks a Button1 press on the
 // horizontal scrollbar's track — drawn over the bottom border row, outside
 // the row range HandleMouse's row-based hit-testing otherwise assumes —
