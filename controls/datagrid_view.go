@@ -104,14 +104,19 @@ func (g *DataGrid) SetView(data GridData) {
 	if data.Rows == nil {
 		data.Rows = SliceRowSource(nil)
 	}
+	shown, perm := g.ordered(data)
+	g.setView(data, shown, perm, true)
+	g.setViewData(data, perm)
+}
+
+func (g *DataGrid) setView(data GridData, shown RowSource, perm []int, preserve bool) {
 	row, col := g.CursorCell()
-	preserve := g.baseRows != nil && slices.Equal(g.columns, data.Columns)
+	preserve = preserve && g.baseRows != nil && slices.Equal(g.columns, data.Columns)
 	keyed := preserve && g.rowKey != nil && data.RowKey != nil && row >= 0 && row < g.rows.Len()
 	var key any
 	if keyed {
 		key = g.rowKey(sourceIndex(g.perm, row))
 	}
-	shown, perm := g.ordered(data)
 	g.fillLastColumn = data.FillLastColumn
 	if preserve {
 		g.SetSourcePreservingView(data.Columns, shown)
@@ -126,7 +131,6 @@ func (g *DataGrid) SetView(data GridData) {
 	} else {
 		g.SetSource(data.Columns, shown)
 	}
-	g.setViewData(data, perm)
 }
 
 // SetSortedView installs a fresh native view with a host-computed order, without
@@ -135,12 +139,25 @@ func (g *DataGrid) SetView(data GridData) {
 // The permutation is borrowed and must contain each data.Rows index exactly
 // once; nil means source order.
 func (g *DataGrid) SetSortedView(data GridData, column int, descending bool, permutation []int) {
+	g.setSortedView(data, column, descending, permutation, false)
+}
+
+// SetSortedViewPreservingView installs a prepared order without comparing cells
+// as text. Like SetView, matching headers preserve widths, scroll and the
+// cursor's stable key (or clamped index when absent); other bindings reset.
+// Blocks and marks collapse. Pending sorts and old overlays are retired, and
+// OnSourceChanging runs once before replacement without sort notifications.
+// The permutation is borrowed and complete, as with SetSortedView; nil means
+// source order. column=-1 clears the remembered sort.
+func (g *DataGrid) SetSortedViewPreservingView(data GridData, column int, descending bool, permutation []int) {
+	g.setSortedView(data, column, descending, permutation, true)
+}
+
+func (g *DataGrid) setSortedView(data GridData, column int, descending bool, permutation []int, preserve bool) {
 	if data.Rows == nil {
 		data.Rows = SliceRowSource(nil)
 	}
-	g.fillLastColumn = data.FillLastColumn
-	shown := permutedRows(data.Rows, permutation)
-	g.SetSource(data.Columns, shown)
+	g.setView(data, permutedRows(data.Rows, permutation), permutation, preserve)
 	g.order = GridSort{}
 	if column >= 0 && column < len(data.Columns) {
 		g.order = g.sortForColumn(column)

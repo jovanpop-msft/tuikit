@@ -191,6 +191,14 @@ view onto a canvas scrolled in both axes uses `core.Viewport`, whose
 `HandleScrollbars` latches one bar on a fresh press and gives it every later
 `Button1` until `Release`, so a drag crossing the other bar stays on its own.
 
+`DataGrid.CancelMouseDrag` releases grid and actual viewer/menu child capture
+without changing cursor, selection, scroll or widths, or dismissing overlays.
+It also clears passive tooltip and interrupted click-pairing state. A cancellation
+inside a callback retires the remainder of that dispatch: it cannot rearm the
+gesture, activate another cell or open a stale menu. The host still discards
+continued held input until physical release; ordinary release and hover-leave
+events keep their normal routing.
+
 A selection drag (DataGrid cells and row header, Editor text, both wrap
 modes) that leaves the content clamps the pointer to the row or column just
 beyond the view and scrolls one toward it per motion event: tuikit has no
@@ -519,11 +527,15 @@ setters use identity indices into their supplied source, not a recursive unwrap
 of a host-provided PermutedSource.
 OnSortRequest optionally replaces user-requested text comparison with a
 host-computed order. SetView/SetSort still compute their default text order;
-custom-order refreshes use SetSortedView.
-SetSortedView installs a fresh prepared view; ApplySort installs a completed
-permutation while preserving cursor, marks, scroll, widths and decorations.
-Both setters are silent. Permutations are borrowed, complete source-row indices;
-nil means source order. The host rejects obsolete source/request completions
+SetSortedView installs a fresh prepared view, while
+SetSortedViewPreservingView refreshes one without text comparison. With matching
+headers and a native binding, it restores the cursor by stable key (or clamped
+index), widths and scroll; changed headers or a retired binding reset the view.
+Blocks/marks collapse, pending requests retire, and OnSourceChanging runs once
+before replacement. ApplySort installs a completed permutation on the same
+source while preserving cursor, marks, scroll, widths and decorations.
+These setters do not notify sort callbacks. Permutations are borrowed, complete
+source-row indices; nil means source order. The host rejects obsolete source/request completions
 and posts them to the UI goroutine; DataGrid starts no workers. SetPendingSort
 restores an in-flight direction after view reinstallation without changing the
 applied order, indicator or source. Header toggling includes that pending
