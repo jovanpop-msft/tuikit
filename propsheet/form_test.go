@@ -296,6 +296,185 @@ func TestFormEnsureVisibleScrollsToKeepFocusInView(t *testing.T) {
 	}
 }
 
+func TestFormResizeRevealsFocusWithoutResettingOrdinaryScroll(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  Row
+	}{
+		{"property", Static("Last", "focused value")},
+		{"borrowed field", NewFieldRow(widgets.NewInputField("Last: ", 20, false))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := NewForm(Static("A", "1"), Static("B", "2"), Static("C", "3"), tc.row)
+			f.SetBounds(0, 0, 60, 8)
+			f.Focus(true)
+			f.FocusLast()
+			s := tuikittest.NewScreen(80, 20)
+			f.Draw(s)
+
+			f.SetBounds(0, 0, 40, 2)
+			f.Draw(s)
+			if f.FocusedRow() != tc.row || !f.rowFits(f.focus, f.contentWidth()) {
+				t.Fatal("resizing hid the focused row")
+			}
+			if len(f.bands) == 0 || f.bands[len(f.bands)-1].row != 3 {
+				t.Fatal("the focused row was not drawn after resizing")
+			}
+
+			beforeWheel := f.scroll
+			f.HandleMouse(tcell.NewEventMouse(1, 0, tcell.WheelUp, tcell.ModNone))
+			scrolled := f.scroll
+			if scrolled >= beforeWheel {
+				t.Fatal("wheel did not scroll away from the focused row")
+			}
+			f.SetBounds(0, 0, 40, 2)
+			f.Draw(s)
+			if f.scroll != scrolled || f.FocusedRow() != tc.row {
+				t.Fatal("unchanged bounds reset wheel scrolling or row focus")
+			}
+
+			f.Focus(false)
+			f.SetBounds(0, 0, 40, 1)
+			f.Draw(s)
+			if f.scroll != scrolled || f.FocusedRow() != tc.row {
+				t.Fatal("resizing an unfocused form forced its retained row into view")
+			}
+		})
+	}
+}
+
+func TestFormResetClosesAnOffscreenPropertyDropdown(t *testing.T) {
+	drop := Select("Mode", []string{"One", "Two"}, 0)
+	f := NewForm(Text("Name", "preserved", 20), Note("Intervening content"), drop)
+	f.SetBounds(0, 0, 60, 2)
+	f.Focus(true)
+	f.FocusLast()
+	s := tuikittest.NewScreen(80, 12)
+	f.Draw(s)
+	f.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", 0))
+	if !drop.OverlayActive() {
+		t.Fatal("fixture did not open the ordinary property dropdown")
+	}
+	f.Reset()
+	if drop.OverlayActive() || drop.dd.Focused() {
+		t.Fatal("reset left the property dropdown or its native focus active")
+	}
+	f.Focus(true)
+	f.Draw(s)
+	if f.FocusedRow() != f.rows[0] || drop.OverlayActive() {
+		t.Fatal("reopening retained an offscreen property overlay")
+	}
+}
+
+func TestFormResetClosesAnOffscreenGridViewer(t *testing.T) {
+	grid := controls.NewDataGrid()
+	f := NewForm(Text("Name", "preserved", 20), NewGridRow(grid, 4))
+	f.SetBounds(0, 0, 60, 2)
+	f.Focus(true)
+	f.FocusLast()
+	f.Draw(tuikittest.NewScreen(80, 12))
+	grid.ShowText("Old value", "stale contents")
+	f.Reset()
+	if grid.OverlayActive() {
+		t.Fatal("reset retained an offscreen grid overlay")
+	}
+}
+
+func TestFormResetReleasesRowsAfterTheirGatesChange(t *testing.T) {
+	t.Run("flat checkbox", func(t *testing.T) {
+		box := Check("Enabled", false)
+		f := NewForm(box)
+		f.SetBounds(0, 0, 60, 2)
+		f.Focus(true)
+		s := tuikittest.NewScreen(80, 12)
+		f.Draw(s)
+		f.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+		box.SetReadOnly(true)
+		f.Reset()
+		box.SetReadOnly(false)
+		f.Focus(true)
+		f.Draw(s)
+		f.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+		if box.box.Checked() {
+			t.Fatal("reset left the flat checkbox's native press latch armed")
+		}
+	})
+	t.Run("disabled input", func(t *testing.T) {
+		input := Text("Name", "preserved", 20)
+		f := NewForm(input)
+		f.SetBounds(0, 0, 60, 2)
+		f.Focus(true)
+		f.Draw(tuikittest.NewScreen(80, 12))
+		f.HandleMouse(tcell.NewEventMouse(input.field.InputX()+1, 0, tcell.Button1, 0))
+		input.SetEnabled(false)
+		f.Reset()
+		input.SetEnabled(true)
+		if input.field.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.Button1, 0)) {
+			t.Fatal("reset left the disabled native input dragging")
+		}
+	})
+}
+
+func TestFormResetDuringRowCallbackRetiresOriginalPress(t *testing.T) {
+	for _, reopen := range []bool{false, true} {
+		t.Run(fmt.Sprint(reopen), func(t *testing.T) {
+			first, box := Text("Name", "", 20), Check("Reset", false)
+			f := NewForm(first, box)
+			f.SetBounds(0, 0, 60, 4)
+			f.Focus(true)
+			s := tuikittest.NewScreen(80, 12)
+			f.Draw(s)
+			calls := 0
+			box.SetOnChange(func(bool) {
+				calls++
+				f.Reset()
+				if reopen {
+					f.Focus(true)
+				}
+			})
+			f.HandleMouse(tcell.NewEventMouse(1, 1, tcell.Button1, 0))
+			want := Row(nil)
+			if reopen {
+				want = first
+			}
+			if f.FocusedRow() != want {
+				t.Fatal("the old mouse dispatch restored focus after Reset")
+			}
+			f.Draw(s)
+			f.HandleMouse(tcell.NewEventMouse(1, 1, tcell.Button1, 0))
+			if calls != 1 {
+				t.Fatal("held motion retriggered the callback after Reset")
+			}
+			f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			f.Focus(true)
+			f.Draw(s)
+			f.HandleMouse(tcell.NewEventMouse(1, 1, tcell.Button1, 0))
+			if calls != 2 {
+				t.Fatal("the checkbox refused a fresh press after release")
+			}
+		})
+	}
+}
+
+func TestFormResetDuringRightClickPreservesNewFocus(t *testing.T) {
+	grid := controls.NewDataGrid()
+	grid.SetData([]string{"Value"}, [][]string{{"one"}, {"two"}})
+	grid.SetCellCursor(true)
+	first, row := Text("Name", "", 20), NewGridRow(grid, 6)
+	f := NewForm(first, row)
+	f.SetBounds(0, 0, 60, 10)
+	f.Focus(true)
+	f.Draw(tuikittest.NewScreen(80, 14))
+	grid.OnSelectRow = func(int) {
+		f.Reset()
+		f.Focus(true)
+	}
+	f.HandleMouse(tcell.NewEventMouse(grid.Bounds().X+1, grid.Bounds().Y+3, tcell.Button2, 0))
+	if f.FocusedRow() != first || grid.OverlayActive() {
+		t.Fatal("the old right-click dispatch restored grid focus or opened a stale menu")
+	}
+}
+
 func TestFormDirtyRevert(t *testing.T) {
 	text := Text("Name", "orig", 10)
 	check := Check("Enable", false)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -17,6 +18,49 @@ func newTestSheet(pages ...string) *PropertySheet {
 	p.SetSize(90, 28)
 	p.SetPages(pages)
 	return p
+}
+
+func TestSheetFirstPressFocusesFormBeforeOpeningOverlay(t *testing.T) {
+	for _, control := range []string{"dropdown", "grid"} {
+		for _, zone := range []struct {
+			name string
+			zone focusZone
+		}{{"pages", zonePages}, {"buttons", zoneButtons}} {
+			t.Run(control+"/"+zone.name, func(t *testing.T) {
+				s := tuikittest.NewScreen(100, 40)
+				p := withScreen(newTestSheet("General"), s)
+				drop := Select("Mode", []string{"One", "Two"}, 0)
+				grid := controls.NewDataGrid()
+				grid.SetData([]string{"Value"}, [][]string{{"one"}})
+				grid.SetCellCursor(true)
+				var row Row = drop
+				if control == "grid" {
+					row = NewGridRow(grid, 6)
+				}
+				p.Show()
+				f := NewForm(row)
+				p.SetPageForm(0, 1, f)
+				p.setZone(zone.zone)
+				p.Draw(s)
+				x, y, button := drop.dd.Bounds().Right()-3, drop.dd.Bounds().Y, tcell.Button1
+				if control == "grid" {
+					x, y, button = grid.Bounds().X+1, grid.Bounds().Y+2, tcell.Button2
+				}
+				if f.Focused() {
+					t.Fatal("fixture did not start outside the Form")
+				}
+				p.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
+				p.Draw(s)
+				if !f.Focused() || !f.OverlayActive() {
+					t.Fatal("the first press focused the Form but closed its new overlay")
+				}
+				p.setZone(zoneButtons)
+				if f.OverlayActive() {
+					t.Fatal("genuine focus departure did not close the native overlay")
+				}
+			})
+		}
+	}
 }
 
 func TestSheetLoadLifecycle(t *testing.T) {

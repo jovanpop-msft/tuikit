@@ -26,9 +26,16 @@ var (
 		core.MouseHandler
 		core.Overlay
 	} = (*Form)(nil)
-	_ core.Overlay = (*SelectRow)(nil)
-	_ core.Overlay = (*EditorRow)(nil)
-	_ core.Overlay = (*GridRow)(nil)
+	_ core.Overlay   = (*SelectRow)(nil)
+	_ core.Overlay   = (*EditorRow)(nil)
+	_ core.Overlay   = (*GridRow)(nil)
+	_ core.Focusable = (*TextRow)(nil)
+	_ core.Focusable = (*CheckRow)(nil)
+	_ core.Focusable = (*SelectRow)(nil)
+	_ core.Focusable = (*RadioRow)(nil)
+	_ core.Focusable = (*EditorRow)(nil)
+	_ core.Focusable = (*GridRow)(nil)
+	_ core.Focusable = (*ButtonsRow)(nil)
 )
 
 // A SelectRow hears a key or click through its DropDown's OnChange, given the

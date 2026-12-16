@@ -67,6 +67,21 @@ func (r *ButtonsRow) Layout(x, y, w int) {
 }
 func (r *ButtonsRow) Focusable() bool { return len(r.buttons) > 0 }
 
+func (r *ButtonsRow) Focus(v bool) {
+	for i, b := range r.buttons {
+		b.Focus(v && !r.drawReadOnly && i == r.focus)
+	}
+}
+
+func (r *ButtonsRow) Focused() bool {
+	for _, b := range r.buttons {
+		if b.Focused() {
+			return true
+		}
+	}
+	return false
+}
+
 // Buttons returns the row's buttons, for a host reaching one by label.
 func (r *ButtonsRow) Buttons() []*widgets.Button { return r.buttons }
 
@@ -77,6 +92,7 @@ func (r *ButtonsRow) Buttons() []*widgets.Button { return r.buttons }
 func (r *ButtonsRow) SetDrawReadOnly(v bool) { r.drawReadOnly = v }
 
 func (r *ButtonsRow) Draw(s tcell.Screen, focused bool) {
+	r.Focus(focused)
 	if r.drawReadOnly {
 		st := theme.StyleDialogDim()
 		for i, b := range r.buttons {
@@ -87,8 +103,7 @@ func (r *ButtonsRow) Draw(s tcell.Screen, focused bool) {
 		}
 		return
 	}
-	for i, b := range r.buttons {
-		b.Focus(focused && i == r.focus)
+	for _, b := range r.buttons {
 		b.Draw(s)
 	}
 }
