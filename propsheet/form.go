@@ -106,6 +106,7 @@ func (f *Form) SetReadOnly(v bool) {
 		f.focus = -1
 	}
 	f.applyReadOnlyDraw(f.rows)
+	f.focusFields()
 }
 
 // applyReadOnlyDraw pushes the read-only state into the given rows. Called from
@@ -203,16 +204,17 @@ func (f *Form) SetBounds(x, y, w, h int) {
 func (f *Form) Bounds() core.Rect { return f.rect }
 
 // Focus sets whether the form as a whole holds focus, which drives whether the
-// current row draws highlighted. The first focusable row is focused the first
-// time this is called with true.
+// current row draws highlighted. Entering chooses the first focusable row
+// when the previous row is absent or no longer eligible.
 func (f *Form) Focus(v bool) {
 	if f.formFocused && !v {
 		f.staticTip.row = nil
 	}
 	f.formFocused = v
-	if v && f.focus < 0 {
+	if v && (f.FocusedRow() == nil || !f.focusableAt(f.focus)) {
 		f.FocusFirst()
 	}
+	f.focusFields()
 }
 
 // Focused reports whether the form as a whole holds focus (Focus); FocusedRow
@@ -235,6 +237,7 @@ func (f *Form) FocusNext() bool {
 			return true
 		}
 	}
+	f.focusFields()
 	return false
 }
 
@@ -246,12 +249,31 @@ func (f *Form) FocusPrev() bool {
 			return true
 		}
 	}
+	f.focusFields()
 	return false
 }
 
 func (f *Form) setFocus(i int) {
 	f.focus = i
 	f.ensureVisible(i)
+	f.focusFields()
+}
+
+func (f *Form) focusFields() {
+	for i, row := range f.rows {
+		if field, ok := row.(core.Focusable); ok {
+			field.Focus(f.formFocused && i == f.focus && f.focusableAt(i))
+		}
+	}
+}
+
+// FocusRow selects an enabled row by index without changing the Form's focus.
+func (f *Form) FocusRow(i int) bool {
+	if i < 0 || i >= len(f.rows) || !f.focusableAt(i) {
+		return false
+	}
+	f.setFocus(i)
+	return true
 }
 
 // FocusCopyableAt focuses the row drawn at screen cell (x, y) when it has text
@@ -274,7 +296,11 @@ func (f *Form) FocusCopyableAt(x, y int) bool {
 		if _, grid := row.(*GridRow); grid {
 			return false
 		}
-		if _, ok := row.(Copyable); !ok || !f.focusableAt(b.row) {
+		_, copyable := row.(Copyable)
+		if (!copyable && rowClipboardTarget(row) == nil) || !f.focusableAt(b.row) {
+			return false
+		}
+		if hit, ok := row.(interface{ HitTest(int, int) bool }); ok && !hit.HitTest(x, y) {
 			return false
 		}
 		f.setFocus(b.row)
@@ -289,6 +315,22 @@ func (f *Form) FocusedRow() Row {
 		return nil
 	}
 	return f.rows[f.focus]
+}
+
+// FocusedClipboardTarget returns the actual focused row or its borrowed field.
+func (f *Form) FocusedClipboardTarget() core.ClipboardTarget {
+	if !f.formFocused {
+		return nil
+	}
+	return rowClipboardTarget(f.FocusedRow())
+}
+
+func rowClipboardTarget(row Row) core.ClipboardTarget {
+	if host, ok := row.(core.ClipboardHost); ok {
+		return host.FocusedClipboardTarget()
+	}
+	target, _ := row.(core.ClipboardTarget)
+	return target
 }
 
 // contentWidth returns the width available to rows, reserving a column for the
@@ -557,7 +599,7 @@ func (f *Form) HandleKey(ev *tcell.EventKey) bool {
 
 // HandleMouse gives the row under the pointer first refusal on wheel scroll (a
 // GridRow's DataGrid has its own rows), then scrolls the form. For other buttons
-// the focused row gets first refusal, so a click on its open dropdown overlay
+// the focused overlay gets first refusal, so a click on its open dropdown
 // (below its band) still reaches it, then the row whose band contains the click.
 func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 	f.trackStaticTooltip(ev)
@@ -605,13 +647,13 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 	if f.gesture.Route(ev, f.routeDrag) {
 		return true
 	}
-	// A press goes to the focused row first only while that row is on screen or has
-	// its overlay open. Scrolled out of view it keeps its last-drawn rect, and a
-	// DataGrid claims any press inside it: a grid scrolled off-screen would swallow
-	// clicks on whatever row now sits there.
-	if f.FocusedRow() != nil && (f.OverlayActive() || f.onScreen(f.focus)) && f.rowMouse(f.focus, ev) {
+	// Arm before dispatch: an overlay callback can detach the form.
+	if f.OverlayActive() {
 		f.gesture.Arm(ev, f.focus)
-		return true
+		if f.rowMouse(f.focus, ev) || f.gesture.Cancelled() {
+			return true
+		}
+		f.gesture.Release()
 	}
 	mx, my := ev.Position()
 	w := f.contentWidth()
@@ -634,19 +676,19 @@ func (f *Form) HandleMouse(ev *tcell.EventMouse) bool {
 			f.gesture.Arm(ev, formInert)
 			return true
 		}
-		if f.rowMouse(b.row, ev) {
-			if f.focusableAt(b.row) {
-				f.setFocus(b.row)
-			}
-			f.gesture.Arm(ev, b.row)
+		f.gesture.Arm(ev, b.row)
+		claimed := f.rowMouse(b.row, ev)
+		if f.gesture.Cancelled() {
 			return true
 		}
 		if f.focusableAt(b.row) {
 			f.setFocus(b.row)
-			f.gesture.Arm(ev, b.row)
 			return true
 		}
-		return false
+		if !claimed {
+			f.gesture.Release()
+		}
+		return claimed
 	}
 	return false
 }
@@ -709,12 +751,6 @@ func (f *Form) rowFromLine(n, w int) int {
 		y += f.rowHeight(i, w)
 	}
 	return max(0, len(f.rows)-1)
-}
-
-// onScreen reports whether row i has a band — some of it drawn — in the last
-// Draw.
-func (f *Form) onScreen(i int) bool {
-	return slices.ContainsFunc(f.bands, func(b band) bool { return b.row == i })
 }
 
 // rowAt returns the row whose band contains ev's position, if any.

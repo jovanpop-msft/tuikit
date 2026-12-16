@@ -1061,12 +1061,18 @@ sheet-wide, monotonic, never reset by `SetPages`; a stale `seq` is ignored
 (`SetPageForm` returns false). **Both must be called on the UI goroutine** —
 no locking. Rows share a small `Row` interface plus optional capabilities
 (`Editable`, `Copyable`, `KeyHandler`, … — `propsheet/common.go`), so a new
-row kind never touches `Form`. **A row that draws a control also implements
+row kind never touches `Form`. **A PropertySheet row that draws a control also implements
 `ReadOnlyDrawer`**: under `Form.SetReadOnly`, a row still drawing `[value]` or
 `[ ]` looks like a field refusing input. **A read-only form still lets its
 `Browsable` rows (grids) take focus and clicks** — they go browse-only
 (`DataGrid.SetBrowseOnly`: select, scroll, copy, never `OnActivateCell`), so
 detail rows that follow a selection stay readable; the form is never `Dirty()`.
+Ordinary Forms can borrow native single-line widgets through `FieldRow`.
+The adapter preserves widget values, callbacks, clipboard identity and hit
+testing; Form supplies immediate native focus, row scrolling and capture.
+Field drawing is clipped, while overlays retain their separate drawing pass.
+Use property rows for PropertySheet dirty tracking and read-only value presentation;
+FieldRow deliberately supplies neither.
 **Package-level settings belong to the UI goroutine.** None has a lock; set
 each before the first Draw (or, for a runtime change, between frames):
 
