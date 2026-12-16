@@ -314,6 +314,9 @@ func (p *PropertySheet) SelectPage(i int) {
 	if i < 0 || i >= len(p.pages) {
 		return
 	}
+	if f := p.PageForm(p.current); f != nil {
+		f.staticTip.row = nil
+	}
 	p.current = i
 	p.pageList.SetSelected(i)
 	p.message = ""

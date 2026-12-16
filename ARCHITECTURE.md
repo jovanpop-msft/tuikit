@@ -834,7 +834,9 @@ tuikit/
 │               view over a grid's list — rows map through it; its
 │               FilterRow's onFilter is where the host clears the detail
 │               on an empty result), staticblock.go (StaticBlock: detail rows filled
-│               from a selection, cleared as one), form.go; sheet.go
+│               from a selection, cleared as one), form.go,
+│               form_tooltip.go (default passive previews for clipped static values,
+│               limited to 300 characters; fully visible wrapping needs no preview); sheet.go
 │               (state/pages), sheet_draw.go, sheet_input.go, sheet_clipboard.go
 └── examples/   Runnable programs, not library packages (nothing imports them)
     └── spindemo/  every widgets.Spinner animated side by side, for picking
