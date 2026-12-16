@@ -10,6 +10,44 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
+type countedFocusField struct {
+	*widgets.InputField
+	focusCalls int
+}
+
+func (f *countedFocusField) Focus(v bool) {
+	f.focusCalls++
+	f.InputField.Focus(v)
+}
+
+func TestFormBorrowedFocusAvoidsDuplicateDispatch(t *testing.T) {
+	for i, name := range []string{"initial", "disabled-current", "all-disabled"} {
+		t.Run(name, func(t *testing.T) {
+			fields := []*countedFocusField{
+				{InputField: widgets.NewInputField("First", 20, false)},
+				{InputField: widgets.NewInputField("Second", 20, false)},
+			}
+			form := NewForm(NewFieldRow(fields[0]), NewFieldRow(fields[1]))
+			for previous := range i {
+				form.Focus(true)
+				fields[previous].SetEnabled(false)
+			}
+			for _, field := range fields {
+				field.focusCalls = 0
+			}
+			form.Focus(true)
+			for j, field := range fields {
+				if field.focusCalls != 1 {
+					t.Errorf("field %d received %d focus calls, want one", j, field.focusCalls)
+				}
+				if field.Focused() != (j == i) {
+					t.Errorf("field %d focused = %v, want %v", j, field.Focused(), j == i)
+				}
+			}
+		})
+	}
+}
+
 func TestFormBorrowedRefocusSkipsDisabledField(t *testing.T) {
 	first := widgets.NewInputField("First", 20, false)
 	second := widgets.NewInputField("Second", 20, false)
