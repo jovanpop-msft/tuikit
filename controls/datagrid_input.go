@@ -211,8 +211,24 @@ const (
 	gridResize
 )
 
+// CancelMouseDrag releases mouse capture without changing the view or closing
+// overlays. A host replacing the grid still discards held input until release.
+func (g *DataGrid) CancelMouseDrag() {
+	g.mouseGeneration++
+	g.gesture.Release()
+	g.parentPress.Release()
+	g.parentMousePress.Clear()
+	g.rowClicks.Reset()
+	g.sepClicks.Reset()
+	g.parentClicks.Reset()
+	g.viewer.CancelMouseDrag()
+	g.ctxMenu.CancelMouseDrag()
+	g.ClearCellTooltip()
+}
+
 // HandleMouse handles mouse events.
 func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
+	generation := g.mouseGeneration
 	g.trackCellTooltip(ev)
 	g.parentMousePress.Release(ev)
 	primary := ev
@@ -291,6 +307,9 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 		z, doubleRow := g.press(ev)
+		if generation != g.mouseGeneration {
+			return true
+		}
 		g.gesture.Arm(ev, z)
 		// Header sorting can replace the source. Arm first so reset/cancellation
 		// cannot be undone by rearming after its callback returns.
@@ -341,6 +360,9 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 						g.OnSelectRow(g.selRow)
 					}
 				}
+				if generation != g.mouseGeneration {
+					return true
+				}
 				if !g.editable() {
 					g.ctxMenu.Show(mx, my, g.cellContextMenuItems())
 				}
@@ -376,6 +398,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 // separators sit on the header row, and the vertical bar is drawn over the
 // rightmost column, where it would read as a click on that column's cell.
 func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
+	generation := g.mouseGeneration
 	doubleRow = -1
 	mx, my := ev.Position()
 	if col, ok := g.sepColAt(mx, my); ok {
@@ -465,7 +488,9 @@ func (g *DataGrid) press(ev *tcell.EventMouse) (z gridZone, doubleRow int) {
 			if row != prevRow && g.OnSelectRow != nil {
 				g.OnSelectRow(row)
 			}
-			g.activateCell()
+			if generation == g.mouseGeneration {
+				g.activateCell()
+			}
 			return gridCells, doubleRow
 		}
 		// A press on the gutter of an editable grid selects the row and paints
@@ -523,6 +548,7 @@ func (g *DataGrid) dragHScrollbar(mx int) {
 // cells actually under the pointer, never scrolling onto ones the user cannot
 // see.
 func (g *DataGrid) dragCells(mx, my int) {
+	generation := g.mouseGeneration
 	if g.rows.Len() == 0 {
 		return
 	}
@@ -541,7 +567,9 @@ func (g *DataGrid) dragCells(mx, my int) {
 			if row != prevRow && g.OnSelectRow != nil {
 				g.OnSelectRow(row)
 			}
-			g.activateCell()
+			if generation == g.mouseGeneration {
+				g.activateCell()
+			}
 			return
 		}
 	} else {

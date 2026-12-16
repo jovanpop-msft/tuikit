@@ -191,6 +191,14 @@ view onto a canvas scrolled in both axes uses `core.Viewport`, whose
 `HandleScrollbars` latches one bar on a fresh press and gives it every later
 `Button1` until `Release`, so a drag crossing the other bar stays on its own.
 
+`DataGrid.CancelMouseDrag` releases grid and actual viewer/menu child capture
+without changing cursor, selection, scroll or widths, or dismissing overlays.
+It also clears passive tooltip and interrupted click-pairing state. A cancellation
+inside a callback retires the remainder of that dispatch: it cannot rearm the
+gesture, activate another cell or open a stale menu. The host still discards
+continued held input until physical release; ordinary release and hover-leave
+events keep their normal routing.
+
 A selection drag (DataGrid cells and row header, Editor text, both wrap
 modes) that leaves the content clamps the pointer to the row or column just
 beyond the view and scrolls one toward it per motion event: tuikit has no

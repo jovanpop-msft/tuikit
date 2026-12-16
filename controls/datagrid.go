@@ -180,6 +180,8 @@ type DataGrid struct {
 	// cell-selection drag crossing a separator resized the column, reaching the
 	// right edge grabbed the scrollbar, and crossing a sortable header re-sorted.
 	gesture core.Gesture[gridZone]
+	// Cancellation in a callback must also retire the rest of that dispatch.
+	mouseGeneration uint64
 	// Parent presses survive source resets until the physical release.
 	parentPress  core.Gesture[gridZone]
 	parentLayout bool

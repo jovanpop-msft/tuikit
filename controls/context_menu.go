@@ -49,6 +49,9 @@ func (cm *ContextMenu) Show(x, y int, items []MenuItem) {
 	cm.shows++
 }
 
+// CancelMouseDrag forgets the held press without dismissing the menu.
+func (cm *ContextMenu) CancelMouseDrag() { cm.press.Clear() }
+
 // SetRefresh gives the menu just shown a way to rebuild its items: after a
 // KeepOpen item's action runs, the menu replaces its items with build()'s and
 // redraws in place, the highlight and scroll kept — so a checklist's ☑/☐
