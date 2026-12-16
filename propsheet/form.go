@@ -213,6 +213,7 @@ func (f *Form) Focus(v bool) {
 	f.formFocused = v
 	if v && (f.FocusedRow() == nil || !f.focusableAt(f.focus)) {
 		f.FocusFirst()
+		return
 	}
 	f.focusFields()
 }
