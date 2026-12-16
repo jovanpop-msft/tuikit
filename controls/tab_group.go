@@ -102,9 +102,14 @@ type TabGroup struct {
 	Navigation     TabNavigation
 	Caption        string
 	CaptionStyle   tcell.Style
+	FooterText     string // right-aligned on the last reserved footer row
+	FooterStyle    tcell.Style
 	ActiveSummary  bool
 	Separator      bool
 	SeparatorStyle tcell.Style
+	// ContentFocusOnly leaves traversal to the child/parent and keeps strip
+	// presses at the content stop, without changing who owns the group's Focus.
+	ContentFocusOnly bool
 	// OnFocus runs on a fresh strip press, including the active tab or blank
 	// strip. Pages focus the strip first; the callback may choose content
 	// instead. OnSelect remains TabBar's changed-selection callback.
@@ -116,6 +121,7 @@ type TabGroup struct {
 	Menu                   MenuShower
 	// SharedContent is the persistent child of pages without their own Content.
 	// OnSelect may bind that child to the newly selected page's data.
+	// Use SetSharedContent to replace it after layout/input has started.
 	SharedContent TabContent
 
 	rect           core.Rect
@@ -177,6 +183,9 @@ func (g *TabGroup) Focused() bool { return g.focused }
 // Rects computes layout from the current settings and bounds.
 func (g *TabGroup) Rects() TabGroupRects {
 	layout := g.Layout
+	if index := g.ActiveIndex(); index >= 0 && g.pages[index].HideFooter {
+		layout.FooterRows = 0
+	}
 	if g.Separator {
 		layout.RuleRows = 1
 	}
@@ -295,6 +304,14 @@ func (g *TabGroup) DrawContent(s tcell.Screen) {
 		g.LayoutTools()
 	}
 	g.drawPage(s, r.Content)
+	if r.Footer.H > 0 && g.FooterText != "" {
+		style := g.FooterStyle
+		if style == (tcell.Style{}) {
+			style = theme.StyleGridStatus()
+		}
+		core.FillRect(s, r.Footer, ' ', style)
+		core.DrawTextRight(s, r.Footer.X+1, r.Footer.Bottom()-1, r.Footer.W-2, style, g.FooterText)
+	}
 }
 
 func (g *TabGroup) selectTab(index int) {
@@ -356,7 +373,17 @@ func (g *TabGroup) HandleKey(ev *tcell.EventKey) bool {
 	if g.pages != nil {
 		return g.handlePageKey(ev)
 	}
-	return g.Navigation.HandleKey(ev, g.Active, len(g.Labels), g.focused, g.selectTab)
+	return g.HandleNavigation(ev)
+}
+
+// HandleNavigation applies only group navigation, leaving child input untouched.
+// A parent may offer paging while a sibling control holds keyboard focus.
+func (g *TabGroup) HandleNavigation(ev *tcell.EventKey) bool {
+	focused := g.focused
+	if g.pages != nil {
+		focused = !g.ContentFocused() && g.Rects().Tabs.H > 0
+	}
+	return g.Navigation.HandleKey(ev, g.Active, len(g.Labels), focused, g.selectTab)
 }
 
 // HandleKey applies the policy to indices without constructing tab labels.

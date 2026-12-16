@@ -19,6 +19,7 @@ type TabContent interface {
 type TabPage struct {
 	Label, Text string
 	Content     TabContent
+	HideFooter  bool // the child supplies its own footer/status row
 }
 
 // NewTabGroupWithPages hosts persistent controls directly, including DataGrid.
@@ -43,6 +44,9 @@ func (g *TabGroup) SetPages(pages []TabPage) {
 		if child, ok := page.Content.(core.Focusable); ok {
 			child.Focus(false)
 		}
+		if page.Content != nil {
+			page.Content.SetBounds(0, 0, 0, 0)
+		}
 	}
 	g.pages = slices.Clone(pages)
 	if g.pages == nil {
@@ -57,6 +61,20 @@ func (g *TabGroup) SetPages(pages []TabPage) {
 	if len(pages) > 0 {
 		g.Caption = pages[0].Text
 	}
+	g.layoutPage()
+}
+
+// SetSharedContent retires the previous borrowed child's input, focus and bounds.
+// Rebinding also ends a held gesture when the same control is supplied again.
+func (g *TabGroup) SetSharedContent(content TabContent) {
+	g.cancelPageGesture()
+	if child, ok := g.SharedContent.(core.Focusable); ok {
+		child.Focus(false)
+	}
+	if g.SharedContent != nil {
+		g.SharedContent.SetBounds(0, 0, 0, 0)
+	}
+	g.SharedContent = content
 	g.layoutPage()
 }
 
@@ -130,23 +148,25 @@ func (g *TabGroup) layoutPage() {
 func (g *TabGroup) focusPage() {
 	for i, page := range g.pages {
 		if child, ok := page.Content.(core.Focusable); ok {
-			child.Focus(g.focused && g.contentFocused && i == g.Active && g.pageVisible())
+			child.Focus(g.focused && g.ContentFocused() && i == g.Active)
 		}
 	}
 	if child, ok := g.SharedContent.(core.Focusable); ok {
-		child.Focus(g.focused && g.contentFocused && g.pageVisible() &&
+		child.Focus(g.focused && g.ContentFocused() &&
 			g.ActiveIndex() >= 0 && g.pages[g.Active].Content == nil)
 	}
 }
 
 // FocusContent chooses the inner focus stop; the parent still owns Focus.
 func (g *TabGroup) FocusContent(content bool) {
-	g.contentFocused = content && g.pageVisible()
+	g.contentFocused = (content || g.ContentFocusOnly) && g.pageVisible()
 	g.focusPage()
 }
 
 // ContentFocused reports the visible inner focus stop independently of Focus.
-func (g *TabGroup) ContentFocused() bool { return g.contentFocused && g.pageVisible() }
+func (g *TabGroup) ContentFocused() bool {
+	return (g.contentFocused || g.ContentFocusOnly) && g.pageVisible()
+}
 
 // FocusEntry enters at the first (strip) or last (content) visible stop.
 func (g *TabGroup) FocusEntry(reverse bool) { g.FocusContent(reverse) }
@@ -200,11 +220,11 @@ func (g *TabGroup) handlePageKey(ev *tcell.EventKey) bool {
 		handled := child != nil && child.HandleKey(ev)
 		return handled || g.OverlayActive()
 	}
-	if g.Navigation.HandleKey(ev, g.Active, len(g.pages), !g.ContentFocused() && g.Rects().Tabs.H > 0, g.selectTab) {
+	if g.HandleNavigation(ev) {
 		return true
 	}
 	reverse := ev.Key() == tcell.KeyBacktab || ev.Key() == tcell.KeyTab && ev.Modifiers()&tcell.ModShift != 0
-	if (ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab) && ev.Modifiers()&^(tcell.ModShift) == 0 {
+	if !g.ContentFocusOnly && (ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab) && ev.Modifiers()&^(tcell.ModShift) == 0 {
 		if reverse && g.ContentFocused() {
 			g.FocusContent(false)
 			return true
