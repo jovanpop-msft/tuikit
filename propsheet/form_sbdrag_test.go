@@ -1,12 +1,80 @@
 package propsheet
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/tuikittest"
+	"github.com/radix29/tuikit/widgets"
 )
+
+func TestFormCancelMouseDragPreservesStateAndAcceptsANewPress(t *testing.T) {
+	var rows []Row
+	for range 20 {
+		rows = append(rows, Static("Label", "unchanged"))
+	}
+	f := NewForm(rows...)
+	f.SetBounds(2, 1, 45, 5)
+	f.Focus(true)
+	f.Draw(tuikittest.NewScreen(80, 20))
+	x, bottom := f.Bounds().Right()-1, f.Bounds().Bottom()-1
+	f.HandleMouse(tcell.NewEventMouse(x, bottom, tcell.Button1, 0))
+	f.FocusRow(f.scroll)
+	f.Draw(tuikittest.NewScreen(80, 20))
+	before, focused := f.scroll, f.FocusedRow()
+	if before == 0 {
+		t.Fatal("the test did not start a scrollbar drag")
+	}
+	f.CancelMouseDrag()
+	value, _ := f.CopyText()
+	if f.scroll != before || f.FocusedRow() != focused || !f.Focused() || value != "unchanged" {
+		t.Fatal("cancellation reset the retained form state")
+	}
+	f.HandleMouse(tcell.NewEventMouse(f.Bounds().X+1, f.Bounds().Y+1, tcell.Button1, 0))
+	if f.scroll != before || f.FocusedRow() != rows[before+1] {
+		t.Fatal("a fresh press without the missing old release was refused or treated as a scrollbar drag")
+	}
+	f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	f.HandleMouse(tcell.NewEventMouse(x, f.Bounds().Y, tcell.Button1, 0))
+	if f.scroll != 0 {
+		t.Fatal("a fresh scrollbar press after release was refused")
+	}
+}
+
+func TestFormCancelMouseDragReleasesNativeFieldsWithoutMovingSelection(t *testing.T) {
+	for _, borrowed := range []bool{false, true} {
+		t.Run(fmt.Sprint(borrowed), func(t *testing.T) {
+			text := Text("Name", "abcdefghij", 16)
+			field := text.field
+			var row Row = text
+			if borrowed {
+				field = widgets.NewInputField("Name", 16, false)
+				field.SetValue("abcdefghij")
+				row = NewFieldRow(field)
+			}
+			f := NewForm(row)
+			f.SetBounds(2, 2, 60, 3)
+			f.Focus(true)
+			f.Draw(tuikittest.NewScreen(80, 12))
+			x, y := field.InputX(), field.Bounds().Y
+			f.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			f.HandleMouse(tcell.NewEventMouse(x+5, y, tcell.Button1, 0))
+			selected := field.SelectedText()
+			if selected == "" {
+				t.Fatal("the test did not start a native selection")
+			}
+			f.CancelMouseDrag()
+			if field.SelectedText() != selected || !field.Focused() {
+				t.Fatal("cancellation moved the selection or blurred the native field")
+			}
+			if field.HandleMouse(tcell.NewEventMouse(79, 10, tcell.Button1, 0)) {
+				t.Fatal("the native field still owns a drag after cancellation")
+			}
+		})
+	}
+}
 
 // newGridForm builds a form taller than its rect with a focused GridRow, so
 // a release can land on the grid rather than on the form's own bands.

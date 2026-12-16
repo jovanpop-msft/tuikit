@@ -3,6 +3,10 @@
 // right (OK/Cancel/Apply/Script Changes below), the pattern SSMS uses for
 // Server/Database/Login Properties.
 //
+// FormDialog hosts one persistent Form with a modal footer and optional status
+// line. It owns layout, focus, input and clipboard routing; the caller owns the
+// fields' values, validation and button actions.
+//
 // propsheet is presentation only. It never runs a query, spawns a goroutine, or
 // imports application code; like every tuikit package it communicates
 // outward only through callbacks (OnLoadPage, OnApply, OnOK, OnScript, OnClose,
