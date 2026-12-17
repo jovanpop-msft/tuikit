@@ -6,6 +6,31 @@ follow, and the rules that the code doesn't make obvious. Each rule is a bug
 that shipped in an application built on tuikit (goSSMS); the test named with
 it is the one that fails when the rule is broken.
 
+## Borrowed grid/detail composition
+
+`containers.GridDetailView` places, clips, draws and routes its persistent
+DataGrid, ToolRow, Splitter, InfoPane and optional InputField. Configure grid
+callbacks before constructing it: it chains selection notification and source
+cancellation, resets the readout on user selection, and guards reentrant presses.
+Releases reach every child before overlay dispatch. Source replacement, resize
+and deactivation retire captures until physical release; overlays do not acquire
+an earlier child's held press. Route the captured gesture before overlay dispatch,
+after transition guarding, so a held wheel cannot scroll a newly opened popup.
+The clipboard target is the visible focused field
+or explicit nil, never an inferred grid policy.
+
+InfoPane owns the LinePane viewport and text cache keyed by comparable record
+identity and width. Its pure line provider keeps domain formatting outside.
+Invalidate when a record changes in place; styles resolve on every Draw. Empty
+content for a present record is distinct from no record.
+
+`controls.HierarchyProjection` owns expansion, visible typed rows, ancestry and
+nearest-visible-ancestor resolution over a replayable borrowed forest. Capture a
+stable key before mutating a source, rebuild, then resolve; no hidden TreeView,
+lazy-load lifecycle or all-record identity index is introduced. DataGrid still
+owns rendering and keyed column refresh, and the host chooses selection collapse
+versus preservation, append/eviction and follow-tail policy.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
@@ -326,6 +351,10 @@ A widget whose open state floats outside its rect — `DropDown`'s list,
 
 A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 `OverlayActive` is always false: it draws last but takes no input.
+
+An open `ValueViewer` clamps its popup, editor and Close hit box to the terminal
+on every draw. Unusably small screens clear its geometry but retain text,
+selection and Escape. Hosts do not compensate with their own popup geometry.
 
 ## Dialogs
 
@@ -738,6 +767,10 @@ tuikit/
 │               splitter_join.go: Splitter.SetJoinedFrames, where two
 │               framed panes share the bar as one border and Draw (called
 │               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼.
+├── containers/ GridDetailView — grid_detail_view.go (borrowed toolbar, grid,
+│               field, readout and splitter; layout, focus, clipping and original
+│               gesture-owner routing), info_pane.go (InfoPane: LinePane control,
+│               identity/width cache, passive drawing and shared scroll bounds)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a
@@ -800,7 +833,11 @@ tuikit/
 │               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected
 │               branches),
 │               treemodel.go (TreeModel: a lazily loaded tree projected
-│               into a TreeView; host nodes embed TreeItem), listbox.go;
+│               into a TreeView; host nodes embed TreeItem),
+│               hierarchy_projection.go (borrowed forest projection, expansion,
+│               stable-key and visible-ancestor resolution),
+│               grid_group_binding.go (borrowed RowGroup disclosure labels,
+│               keyboard expansion and accepted-press hit testing), listbox.go;
 │               DataGrid: datagrid.go (state/source/widths), _draw, _input,
 │               _overlay (right-click menu, "Show Value"),
 │               _tooltip (opt-in passive clipped-cell previews), _parent (optional
@@ -881,7 +918,8 @@ tuikit/
 │               Select that shows a value its list lacks, with a stand-in
 │               for none that never reads back as a value), buttonsrow.go,
 │               gridrow.go, editorrow.go, togglegrid.go, griddetail.go
-│               (BindGridDetail: detail rows following a grid's selection),
+│               (BindGridDetail: detail rows following a grid's selection;
+│               BindGridMove: commit, bounded typed move and preserving reselect),
 │               listeditor.go (ListEditor: BindGridDetail + Add/Remove),
 │               pendingedits.go (PendingEdits: the rows as loaded and as
 │               edited behind a ListEditor — add/remove/restore/swap,
@@ -920,6 +958,9 @@ show their order through `PermutedSource`/`SetSourceReordered`, or opt into
 native text sorting and keyed refresh with `SetView` (see Tabbed children).
 Both retain source decoration and keep a reordered cursor on its row, not
 its index.
+
+`GridGroupBinding` uses supplied-source indices for labels, state and expansion.
+It maps displayed input through `SourceRow`; disclosure hit tests retain displayed geometry.
 
 `CellPrefixSource` adds display-only prefixes to ordinary data cells. Prefixes
 participate in column sizing, but `Row`, copy, Show Value and numeric

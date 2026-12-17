@@ -78,8 +78,8 @@ func (l *Latest) Done(token int) bool {
 }
 
 // Cancel stops the run in flight, if any, without superseding it: its token
-// stays current, so a result already on its way still lands. That is what a
-// panel's Close wants, and what Begin does before starting the replacement.
+// stays current, so a result already on its way still lands. A Stop action can
+// accept its final result; use Abandon when that result has nowhere to go.
 func (l *Latest) Cancel() {
 	if l.cancel != nil {
 		l.cancel()

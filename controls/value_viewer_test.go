@@ -1,10 +1,12 @@
 package controls
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -39,6 +41,57 @@ func TestValueViewerStandalone(t *testing.T) {
 	}
 	if v.HasSelection() || v.SelectedText() != "" {
 		t.Error("a hidden viewer still reports its selection")
+	}
+}
+
+func TestValueViewerResizeKeepsCloseReachable(t *testing.T) {
+	for _, size := range [][2]int{{40, 10}, {18, 5}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			v, _, _ := showDrawnViewer(t)
+			v.SelectAll()
+			text := v.SelectedText()
+			s := tuikittest.NewScreen(size[0], size[1])
+			v.DrawOverlay(s)
+			x, y, ok := s.Find(valueViewerCloseLabel())
+			if !ok {
+				t.Fatal("resizing put the Close button outside the screen")
+			}
+			if !v.OverlayActive() || v.SelectedText() != text {
+				t.Fatal("resizing lost the open value or its selection")
+			}
+			v.HandleMouse(tuikittest.Press(x, y))
+			if v.OverlayActive() {
+				t.Fatal("the rendered Close button did not dismiss the resized popup")
+			}
+		})
+	}
+}
+
+func TestValueViewerTinyResizeRestoresItsContent(t *testing.T) {
+	v, _, _ := showDrawnViewer(t)
+	v.SelectAll()
+	text := v.SelectedText()
+	for _, size := range [][2]int{{4, 3}, {1, 1}, {0, 0}, {80, 24}} {
+		s := tuikittest.NewScreen(size[0], size[1])
+		v.DrawOverlay(s)
+		for _, r := range []core.Rect{v.closeRect, v.editor.Bounds()} {
+			if r.X < 0 || r.Y < 0 || r.W < 0 || r.H < 0 ||
+				r.Right() > size[0] || r.Bottom() > size[1] {
+				t.Fatalf("size %v left popup geometry outside the screen: %v", size, r)
+			}
+		}
+		if !v.OverlayActive() || v.SelectedText() != text {
+			t.Fatalf("size %v lost the value or its selection", size)
+		}
+	}
+	s := tuikittest.NewScreen(80, 24)
+	v.DrawOverlay(s)
+	if _, _, ok := s.Find(valueViewerCloseLabel()); !ok {
+		t.Fatal("restoring the screen did not restore Close")
+	}
+	v.DrawOverlay(tuikittest.NewScreen(1, 1))
+	if !v.HandleKey(tuikittest.Key(tcell.KeyEscape)) || v.OverlayActive() {
+		t.Fatal("an extremely small popup trapped Escape")
 	}
 }
 

@@ -114,6 +114,7 @@ var tuikitLayers = map[string][]string{
 	"controls/editor": {"core", "theme"},
 	"controls":        {"core", "theme", "controls/editor"},
 	"layout":          {"core", "theme"},
+	"containers":      {"core", "theme", "widgets", "controls", "layout"},
 	"dialogs":         {"core", "theme", "widgets", "controls/editor", "loop"},
 	"propsheet":       {"core", "theme", "widgets", "dialogs", "controls", "controls/editor"},
 	"tuikittest":      {"core"},
