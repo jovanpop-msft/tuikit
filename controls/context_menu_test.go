@@ -1,11 +1,64 @@
 package controls
 
 import (
+	"runtime"
 	"testing"
+	"weak"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestContextMenuReplacedCascadeReleasesCapturedData(t *testing.T) {
+	for _, mode := range []string{"show", "refresh", "hide"} {
+		t.Run(mode, func(t *testing.T) {
+			cm := &ContextMenu{}
+			calls := 0
+			replacement := []MenuItem{{Label: "Replacement", Action: func() { calls++ }}}
+			retained := func() weak.Pointer[[1024]byte] {
+				payload := new([1024]byte{1})
+				cm.Show(0, 0, []MenuItem{{Label: "Parent", Sub: []MenuItem{{
+					Label: "Child", KeepOpen: true, Action: func() { payload[0]++ },
+				}}}})
+				cm.SetHover(0)
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+				switch mode {
+				case "show":
+					cm.Show(0, 0, replacement)
+				case "refresh":
+					cm.SetRefresh(func() []MenuItem { return replacement })
+					cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+				case "hide":
+					cm.Hide()
+				}
+				return weak.Make(payload)
+			}()
+			runtime.GC()
+			if mode == "hide" {
+				if retained.Value() == nil {
+					t.Fatal("Hide discarded the reusable menu's source")
+				}
+				cm.Show(0, 0, cm.Items())
+				cm.SetHover(0)
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+				if got := retained.Value(); got == nil || got[0] != 2 {
+					t.Fatal("the hidden menu's original action could not be reused")
+				}
+			} else {
+				if retained.Value() != nil {
+					t.Error("replaced submenu still retains its action's data")
+				}
+				cm.SetHover(0)
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+				if calls != 1 {
+					t.Error("the replacement menu's first action did not run")
+				}
+			}
+			runtime.KeepAlive(cm)
+		})
+	}
+}
 
 func TestContextMenuClickNearRightEdgeHitsClampedItem(t *testing.T) {
 	var calls int

@@ -6,6 +6,31 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
+func TestTabDirectionPreservesOuterChords(t *testing.T) {
+	for _, tc := range []struct {
+		key tcell.Key
+		mod tcell.ModMask
+		dir int
+	}{
+		{tcell.KeyTab, 0, 1},
+		{tcell.KeyTab, tcell.ModShift, -1},
+		{tcell.KeyBacktab, 0, -1},
+		{tcell.KeyTab, tcell.ModCtrl, 0},
+		{tcell.KeyTab, tcell.ModAlt | tcell.ModShift, 0},
+		{tcell.KeyUp, 0, 0},
+	} {
+		for _, advanced := range []bool{false, true} {
+			ev := tcell.NewEventKey(tc.key, "", tc.mod)
+			if advanced {
+				ev = tcell.NewEventKeyEx(tc.key, "", tc.mod, true, 0, 1)
+			}
+			if got := TabDirection(ev); got != tc.dir {
+				t.Fatalf("key=%v mod=%v advanced=%v: direction=%d, want %d", tc.key, tc.mod, advanced, got, tc.dir)
+			}
+		}
+	}
+}
+
 // Ctrl+Shift+<letter> never reaches a widget as KeyCtrlX: tcell folds a
 // Ctrl-modified rune into KeyCtrlA..KeyCtrlZ only when Ctrl is the sole
 // modifier. The two Ctrl+Shift+O forms below are what Kitty (CSI 111;6u,

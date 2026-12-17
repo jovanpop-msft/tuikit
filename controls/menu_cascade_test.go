@@ -1,13 +1,58 @@
 package controls
 
 import (
+	"runtime"
 	"testing"
+	"weak"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestMenuBarCloseReleasesReplacedCascadeData(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(map[bool]string{false: "reuse", true: "replace"}[replace], func(t *testing.T) {
+			mb := NewMenuBar()
+			calls := 0
+			retained := func() weak.Pointer[[1024]byte] {
+				payload := new([1024]byte{1})
+				mb.SetMenus([]Menu{{Label: "Original", Items: []MenuItem{{
+					Label: "Parent", Sub: []MenuItem{{
+						Label: "Child", Action: func() { payload[0]++ },
+					}},
+				}}}})
+				mb.Open()
+				mb.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+				mb.Close()
+				return weak.Make(payload)
+			}()
+			if replace {
+				mb.SetMenus([]Menu{{Label: "Replacement", Items: []MenuItem{{
+					Label: "Run", Action: func() { calls++ },
+				}}}})
+			}
+			runtime.GC()
+			if replace && retained.Value() != nil {
+				t.Error("closed dropdown still retains its replaced action's data")
+			}
+			mb.Open()
+			if !replace {
+				mb.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+			}
+			mb.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+			if replace {
+				if calls != 1 {
+					t.Error("the replacement menu's first action did not run")
+				}
+			} else if got := retained.Value(); got == nil || got[0] != 2 {
+				t.Error("closing the menu discarded its reusable action")
+			}
+			runtime.KeepAlive(mb)
+		})
+	}
+}
 
 // scriptMenu is a two-level cascade in the shape Object Explorer's
 // "Script … as ▸" uses: a submenu item, a leaf, and a disabled leaf.

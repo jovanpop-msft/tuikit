@@ -172,6 +172,8 @@ type menuCascade struct {
 
 // setRoot shows items as the root with nothing open under it.
 func (c *menuCascade) setRoot(items []MenuItem, hover int) {
+	// Retired submenu callbacks must not survive in spare capacity.
+	clear(c.boxes)
 	c.boxes = append(c.boxes[:0], menuBox{items: items, hover: hover})
 }
 
@@ -188,6 +190,7 @@ func (c *menuCascade) reset() { c.popTo(0) }
 func (c *menuCascade) popTo(level int) {
 	level = max(level, 0)
 	if level+1 < len(c.boxes) {
+		clear(c.boxes[level+1:])
 		c.boxes = c.boxes[:level+1]
 	}
 }
@@ -223,7 +226,7 @@ func (c *menuCascade) sync(reselect bool) {
 	for i := 1; i < len(c.boxes); i++ {
 		p := &c.boxes[i-1]
 		if p.hover < 0 || p.hover >= len(p.items) || len(p.items[p.hover].Sub) == 0 || menuItemSkippable(p.items[p.hover]) {
-			c.boxes = c.boxes[:i]
+			c.popTo(i - 1)
 			return
 		}
 		c.boxes[i].items = p.items[p.hover].Sub
@@ -246,7 +249,7 @@ func (c *menuCascade) draw(s tcell.Screen) bool {
 		// Parent rows were measured in this draw; don't re-run Enabled.
 		if parent.hover < 0 || parent.hover >= len(parent.items) || len(parent.items[parent.hover].Sub) == 0 ||
 			!parent.rows[parent.hover].enabled || parent.items[parent.hover].Divider {
-			c.boxes = c.boxes[:i]
+			c.popTo(i - 1)
 			return moved
 		}
 		b.items = parent.items[parent.hover].Sub

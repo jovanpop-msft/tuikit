@@ -13,6 +13,30 @@ import (
 // returned. The two can disagree — that is the bug worth catching.
 type fakeFocusable struct{ focused bool }
 
+func TestFocusHandlersReverseTabEncodings(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyBacktab, "", 0),
+		tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1),
+	} {
+		dir := 0
+		move := func(v int) { dir = v }
+		FieldRingKey(ev, nil, func() {}, func() {}, move)
+		if dir != -1 {
+			t.Errorf("field %v: direction=%d", ev, dir)
+		}
+		dir = 0
+		button := 1
+		ButtonRowKey(ev, &button, 3, nil, func() {}, func() {}, move)
+		if dir != -1 {
+			t.Errorf("button row %v: direction=%d", ev, dir)
+		}
+		ButtonsKey(ev, &button, 3, nil, func() {}, func() {})
+		if button != 0 {
+			t.Errorf("buttons %v: selected=%d", ev, button)
+		}
+	}
+}
+
 func (f *fakeFocusable) Focus(on bool) { f.focused = on }
 func (f *fakeFocusable) Focused() bool { return f.focused }
 

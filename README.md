@@ -22,7 +22,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | Package | Purpose |
 |---|---|
 | `theme` | Colour palette (Default, Light, MC, MCRetro) and `tcell.Style` helpers |
-| `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `Buffer`, gesture/drag/click helpers |
+| `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`, `RadioBox`, `Spinner`, progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar |
 | `containers` | `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane` |
@@ -133,6 +133,9 @@ Usage and input/reset contracts: [Tabbed children](ARCHITECTURE.md#tabbed-childr
 
 `ToolRow` owns placed-cell keyboard focus, cursor and overflow activation.
 Set its `Menu`, then use `Focus` and `HandleKey` with the existing layout/draw API.
+
+`core.FocusGroup` owns nonmodal child traversal and immediate focus/blur;
+binding and boundary policy: [Nonmodal child focus](ARCHITECTURE.md#nonmodal-child-focus).
 
 ## Adding a control
 

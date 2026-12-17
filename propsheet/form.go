@@ -267,6 +267,15 @@ func (f *Form) FocusFirst() bool { f.focus = -1; return f.FocusNext() }
 // FocusLast focuses the last focusable row, if any.
 func (f *Form) FocusLast() bool { f.focus = len(f.rows); return f.FocusPrev() }
 
+// FocusEntry enters at the first or last browsable row of a surrounding group.
+func (f *Form) FocusEntry(reverse bool) {
+	if reverse {
+		f.FocusLast()
+	} else {
+		f.FocusFirst()
+	}
+}
+
 // FocusNext moves focus to the next focusable row, returning false and leaving
 // focus unchanged if there isn't one (PropertySheet then moves to the button
 // zone).
@@ -621,10 +630,16 @@ func (f *Form) HandleKey(ev *tcell.EventKey) bool {
 			return true
 		}
 	}
-	switch ev.Key() {
-	case tcell.KeyTab, tcell.KeyDown:
+	if dir := core.TabDirection(ev); dir != 0 {
+		if dir < 0 {
+			return f.FocusPrev()
+		}
 		return f.FocusNext()
-	case tcell.KeyBacktab, tcell.KeyUp:
+	}
+	switch ev.Key() {
+	case tcell.KeyDown:
+		return f.FocusNext()
+	case tcell.KeyUp:
 		return f.FocusPrev()
 	case tcell.KeyPgDn:
 		if f.OverlayActive() {

@@ -30,6 +30,96 @@ func pageGroupFixture() (*TabGroup, *DataGrid, *DataGrid) {
 	return group, first, second
 }
 
+func TestTabGroupHiddenStripHasNoFocusStop(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyBacktab, "", 0),
+		tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1),
+	} {
+		group, grid, _ := pageGroupFixture()
+		group.Layout.Hidden = true
+		group.SetBounds(0, 0, 50, 12)
+		group.FocusEntry(false)
+		if !grid.Focused() || group.FocusedClipboardTarget() != grid {
+			t.Fatal("hidden strip retained focus instead of the visible grid")
+		}
+		if group.HandleKey(ev) || !grid.Focused() {
+			t.Fatal("reverse Tab did not leave the group directly from its content")
+		}
+		group.Layout.Hidden = false
+		group.SetBounds(0, 0, 50, 12)
+		group.FocusEntry(false)
+		if grid.Focused() {
+			t.Fatal("visible strip lost its ordinary focus stop")
+		}
+	}
+}
+
+func TestTabGroupRetirementInterruptsParentClickPair(t *testing.T) {
+	parentPalette(t, theme.MCRetro)
+	for _, action := range []string{"page", "blur"} {
+		for _, held := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/held=%t", action, held), func(t *testing.T) {
+				group, grid, _ := pageGroupFixture()
+				group.SetPages([]TabPage{{Label: "First"}, {Label: "Second"}})
+				group.SetSharedContent(grid)
+				calls := 0
+				grid.OnParentClick = func() { calls++ }
+				group.FocusContent(true)
+				r := grid.Bounds()
+				x, y := r.X+grid.gutterWidth()+1, r.Y+1
+				group.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				if !held {
+					group.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				}
+				switch action {
+				case "page":
+					group.SetActiveIndex(1)
+					group.SetActiveIndex(0)
+				case "blur":
+					group.Focus(false)
+					group.Focus(true)
+				}
+				if held {
+					group.HandleMouse(tcell.NewEventMouse(x, y+3, tcell.Button1, 0))
+					group.HandleMouse(tcell.NewEventMouse(x, y+3, tcell.WheelDown, 0))
+					if row, _ := grid.CursorCell(); row != 0 {
+						t.Fatal("retired held input reached the reused child")
+					}
+				}
+				group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+				group.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				group.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				if calls != 0 {
+					t.Fatal("a fresh parent press paired with the retired page's press")
+				}
+				group.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				group.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				if calls != 1 {
+					t.Fatal("fresh parent double-click did not resume after release")
+				}
+			})
+		}
+	}
+}
+
+func TestTabGroupResetReleasesTheFreshChildAfterRetirement(t *testing.T) {
+	group, first, second := pageGroupFixture()
+	group.FocusContent(true)
+	r := first.Bounds()
+	group.HandleMouse(tuikittest.Press(r.X+3, r.Y+2))
+	group.SetActiveIndex(1)
+	group.CancelMouseDrag()
+	r = second.Bounds()
+	for _, row := range []int{0, 2} {
+		group.HandleMouse(tuikittest.Press(r.X+3, r.Y+2+row))
+		group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	}
+	text, ok := core.ClipboardCopyText(second)
+	if !ok || text != "page-1-row-02" {
+		t.Fatalf("the fresh child's release was swallowed; Copy = %q, %t", text, ok)
+	}
+}
+
 func TestTabGroupForwardsUncapturedOffContentReleases(t *testing.T) {
 	for _, target := range []string{"outside", "strip", "footer"} {
 		t.Run(target, func(t *testing.T) {
@@ -74,10 +164,11 @@ func TestTabGroupReplacingSharedContentRetiresOriginalChild(t *testing.T) {
 	group.Focus(true)
 	group.FocusContent(true)
 	rect := first.Bounds()
+	cancels := first.cancels
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
 	group.SetSharedContent(first)
-	if first.releases != 1 {
-		t.Fatal("rebinding the same child did not release its held input")
+	if first.cancels != cancels+1 || first.releases != 0 {
+		t.Fatal("rebinding the same child did not cancel its held input")
 	}
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+4))
 	group.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
@@ -86,7 +177,7 @@ func TestTabGroupReplacingSharedContentRetiresOriginalChild(t *testing.T) {
 	}
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
 	group.SetSharedContent(second)
-	if first.Bounds() != (core.Rect{}) || first.Focused() || first.releases != 2 ||
+	if first.Bounds() != (core.Rect{}) || first.Focused() || first.cancels != cancels+2 || first.releases != 1 ||
 		group.ActiveContent() != second || second.Bounds() != group.Rects().Content || !second.Focused() {
 		t.Fatal("shared-child replacement did not retire the original and host the replacement")
 	}
@@ -203,10 +294,11 @@ func TestTabGroupHostsOneSharedChildAcrossDataBoundPages(t *testing.T) {
 		}
 	}
 	rect := page.Bounds()
+	cancels := page.cancels
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
 	group.SetActiveIndex(1)
 	if group.ActiveContent() != page || page.Bounds() != group.Rects().Content ||
-		!page.Focused() || page.releases != 1 || calls != 1 {
+		!page.Focused() || page.cancels != cancels+1 || page.releases != 0 || calls != 1 {
 		t.Fatal("data-bound activation replaced, hid or failed to release the shared child")
 	}
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+3))
@@ -336,6 +428,7 @@ func TestTabGroupEffectiveLayoutRetiresCapturedInput(t *testing.T) {
 			group.FocusContent(true)
 			screen := tuikittest.NewScreen(80, 24)
 			before := page.Bounds()
+			cancels := page.cancels
 			x, y := before.X+3, before.Y+2
 			group.HandleMouse(tuikittest.Press(x, y))
 			group.Layout.CaptionRows = 0
@@ -351,7 +444,7 @@ func TestTabGroupEffectiveLayoutRetiresCapturedInput(t *testing.T) {
 				group.HandleKey(tcell.NewEventKey(tcell.KeyF1, "", 0))
 			}
 			if page.Bounds() != group.Rects().Content || page.Bounds().Y != before.Y-2 ||
-				page.SelectedRow() != 0 || page.releases != 1 {
+				page.SelectedRow() != 0 || page.cancels != cancels+1 || page.releases != 0 {
 				t.Fatal("effective layout did not place the child and retire its original gesture")
 			}
 			group.DrawContent(screen)
@@ -402,11 +495,12 @@ func TestTabGroupUnavailableContentRetiresCapturedInput(t *testing.T) {
 	group.Focus(true)
 	group.FocusContent(true)
 	rect := page.Bounds()
+	cancels := page.cancels
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+2))
 	group.Layout.MinContentRows = rect.H + 1
 	group.DrawContent(tuikittest.NewScreen(80, 24))
 	group.HandleMouse(tuikittest.Press(rect.X+3, rect.Y+3))
-	if page.Bounds() != rect || page.Focused() || page.SelectedRow() != 0 || page.releases != 1 {
+	if page.Bounds() != rect || page.Focused() || page.SelectedRow() != 0 || page.cancels != cancels+1 || page.releases != 0 {
 		t.Fatal("unavailable content retained focus or its captured input")
 	}
 	group.Layout.MinContentRows = 1
@@ -543,8 +637,10 @@ func TestTabGroupDataResetDiscardsHeldPress(t *testing.T) {
 
 type countedPage struct {
 	*DataGrid
-	overlays, releases int
+	overlays, releases, cancels int
 }
+
+func (p *countedPage) CancelMouseDrag() { p.cancels++; p.DataGrid.CancelMouseDrag() }
 
 func (p *countedPage) DrawContent(s tcell.Screen) { p.DataGrid.Draw(s) }
 func (p *countedPage) DrawOverlay(s tcell.Screen) { p.overlays++; p.DataGrid.DrawOverlay(s) }

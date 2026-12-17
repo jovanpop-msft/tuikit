@@ -136,6 +136,7 @@ func (mb *MenuBar) Bounds() core.Rect { return mb.rect }
 func (mb *MenuBar) Close() {
 	mb.cancelMouse()
 	mb.openMenu = -1
+	clear(mb.menu.boxes)
 	mb.menu.boxes = mb.menu.boxes[:0]
 }
 

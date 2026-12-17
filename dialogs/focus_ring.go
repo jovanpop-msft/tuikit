@@ -152,6 +152,10 @@ func ScrollToShow(sel, scroll, dataH int) int {
 // propsheet.Form's button zone is. disabled is the same slice the dialog
 // hands DrawButtonsGated; it may be nil or shorter than the row.
 func ButtonRowKey(ev *tcell.EventKey, btnFocus *int, n int, disabled []bool, fire, hide func(), leave func(dir int)) bool {
+	if dir := core.TabDirection(ev); dir != 0 {
+		leave(dir)
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyLeft:
 		*btnFocus = StepButton(*btnFocus, -1, n, disabled)
@@ -163,9 +167,9 @@ func ButtonRowKey(ev *tcell.EventKey, btnFocus *int, n int, disabled []bool, fir
 		}
 	case tcell.KeyEscape:
 		hide()
-	case tcell.KeyTab, tcell.KeyDown:
+	case tcell.KeyDown:
 		leave(+1)
-	case tcell.KeyBacktab, tcell.KeyUp:
+	case tcell.KeyUp:
 		leave(-1)
 	}
 	return true
@@ -191,10 +195,14 @@ func ButtonsKey(ev *tcell.EventKey, btnFocus *int, n int, disabled []bool, fire,
 		return true
 	}
 	*btnFocus = core.Clamp(*btnFocus, 0, n-1)
+	if dir := core.TabDirection(ev); dir != 0 {
+		*btnFocus = StepButtonWrap(*btnFocus, dir, n, disabled)
+		return true
+	}
 	switch ev.Key() {
-	case tcell.KeyTab, tcell.KeyRight:
+	case tcell.KeyRight:
 		*btnFocus = StepButtonWrap(*btnFocus, +1, n, disabled)
-	case tcell.KeyBacktab, tcell.KeyLeft:
+	case tcell.KeyLeft:
 		*btnFocus = StepButtonWrap(*btnFocus, -1, n, disabled)
 	case tcell.KeyEnter:
 		if !buttonDisabled(disabled, *btnFocus) {
@@ -225,10 +233,14 @@ func FieldRingKey(ev *tcell.EventKey, focused core.Focusable, fire, hide func(),
 	if kh, ok := focused.(core.KeyHandler); ok && kh.HandleKey(ev) {
 		return true
 	}
+	if dir := core.TabDirection(ev); dir != 0 {
+		move(dir)
+		return true
+	}
 	switch ev.Key() {
-	case tcell.KeyTab, tcell.KeyDown:
+	case tcell.KeyDown:
 		move(+1)
-	case tcell.KeyBacktab, tcell.KeyUp:
+	case tcell.KeyUp:
 		move(-1)
 	case tcell.KeyEnter:
 		fire()

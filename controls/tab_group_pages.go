@@ -159,13 +159,18 @@ func (g *TabGroup) focusPage() {
 
 // FocusContent chooses the inner focus stop; the parent still owns Focus.
 func (g *TabGroup) FocusContent(content bool) {
-	g.contentFocused = (content || g.ContentFocusOnly) && g.pageVisible()
+	g.contentFocused = (content || g.ContentFocusOnly || !g.stripVisible()) && g.pageVisible()
 	g.focusPage()
 }
 
 // ContentFocused reports the visible inner focus stop independently of Focus.
 func (g *TabGroup) ContentFocused() bool {
-	return (g.contentFocused || g.ContentFocusOnly) && g.pageVisible()
+	return (g.contentFocused || g.ContentFocusOnly || !g.stripVisible()) && g.pageVisible()
+}
+
+func (g *TabGroup) stripVisible() bool {
+	r := g.Rects().Tabs
+	return r.W > 0 && r.H > 0
 }
 
 // FocusEntry enters at the first (strip) or last (content) visible stop.
@@ -223,8 +228,9 @@ func (g *TabGroup) handlePageKey(ev *tcell.EventKey) bool {
 	if g.HandleNavigation(ev) {
 		return true
 	}
-	reverse := ev.Key() == tcell.KeyBacktab || ev.Key() == tcell.KeyTab && ev.Modifiers()&tcell.ModShift != 0
-	if !g.ContentFocusOnly && (ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab) && ev.Modifiers()&^(tcell.ModShift) == 0 {
+	dir := core.TabDirection(ev)
+	reverse := dir < 0
+	if !g.ContentFocusOnly && g.stripVisible() && dir != 0 {
 		if reverse && g.ContentFocused() {
 			g.FocusContent(false)
 			return true
@@ -260,8 +266,20 @@ func (g *TabGroup) MouseCaptured() bool {
 }
 
 func (g *TabGroup) cancelPageGesture() {
+	if _, held := g.gesture.Owner(); !held {
+		if child, ok := g.ActiveContent().(core.DragCanceller); ok {
+			child.CancelMouseDrag()
+		}
+		return
+	}
 	if owner, cancelled := g.gesture.Cancel(); cancelled {
-		g.sendPageMouse(owner, core.ReleaseNowhere(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)))
+		child := g.pageContent(owner)
+		if cancel, ok := child.(core.DragCanceller); ok {
+			g.retiredPage, _ = child.(core.MouseHandler)
+			cancel.CancelMouseDrag()
+		} else {
+			g.sendPageMouse(owner, core.ReleaseNowhere(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)))
+		}
 	}
 }
 
@@ -275,6 +293,26 @@ func (g *TabGroup) sendPageMouse(index int, ev *tcell.EventMouse) {
 }
 
 func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
+	if ev.Buttons() == tcell.ButtonNone && g.retiredPage != nil {
+		child := g.retiredPage
+		var current core.MouseHandler
+		if owner, held := g.gesture.Owner(); held && !g.gesture.Cancelled() {
+			current, _ = g.pageContent(owner).(core.MouseHandler)
+		}
+		g.retiredPage = nil
+		g.gesture.Release()
+		// A hide/show reset can admit fresh input before the retired Form's
+		// release. Deliver to both actual owners without cancelling the new one.
+		if current == child {
+			current.HandleMouse(ev)
+		} else {
+			child.HandleMouse(core.ReleaseNowhere(ev))
+			if current != nil {
+				current.HandleMouse(ev)
+			}
+		}
+		return true
+	}
 	g.layoutPage()
 	if g.gesture.Cancelled() {
 		if ev.Buttons() == tcell.ButtonNone {
