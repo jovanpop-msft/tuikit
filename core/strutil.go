@@ -582,8 +582,13 @@ func FormatBytes(n int64) string {
 // live timer must never show a second that hasn't elapsed. A negative duration
 // (clock skew between two timestamps) reads as zero, never "-1:59:59".
 func FormatClock(d time.Duration) string {
-	sec := int(max(0, d) / time.Second)
-	return fmt.Sprintf("%02d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+	return FormatClockSeconds(int64(d / time.Second))
+}
+
+// FormatClockSeconds renders integer seconds without time.Duration's range limit.
+func FormatClockSeconds(seconds int64) string {
+	seconds = max(0, seconds)
+	return fmt.Sprintf("%02d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
 }
 
 // ParseClock reads a cell rendered as a clock-style duration, the inverse of

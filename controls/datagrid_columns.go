@@ -2,6 +2,7 @@ package controls
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/radix29/tuikit/core"
 )
@@ -82,6 +83,13 @@ func (g *DataGrid) displayCell(row, col int, text string, limit int) string {
 		}
 	}
 	return text
+}
+
+func (g *DataGrid) cellTextPadding(col int, cell string) int {
+	if g.columnAlign(col) != AlignRight || strings.ContainsAny(cell, "\t\r\n") {
+		return 0
+	}
+	return max(0, g.colWidths[col]-2-core.DisplayWidthAtMost(cell, g.colWidths[col]-1))
 }
 
 // reapplyColWidths is computeColWidths for a change that leaves the content

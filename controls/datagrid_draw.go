@@ -2,7 +2,6 @@ package controls
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
@@ -257,8 +256,8 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 		// were and clips them, rather than jumping as the view scrolls. Row -1
 		// is the header, which stays left-aligned.
 		pad := 0
-		if row >= 0 && g.columnAlign(i) == AlignRight && !strings.ContainsAny(cell, "\t\r\n") {
-			pad = max(0, cw-2-core.DisplayWidthAtMost(cell, cw-1))
+		if row >= 0 {
+			pad = g.cellTextPadding(i, cell)
 		}
 		core.DrawTextLine(s, col+1+pad, y, avail-2-pad, cellStyle, cell)
 		if g.leadingBar() && xOffset == 0 && i == g.scrollCol {

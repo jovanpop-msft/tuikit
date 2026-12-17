@@ -267,6 +267,184 @@ func (explainedTooltipRows) CellTooltip(row, col int) string {
 	return ""
 }
 
+type altTextTooltipRows struct {
+	explainedTooltipRows
+	hints map[[2]int]CellAltText
+}
+
+func (s altTextTooltipRows) CellAltText(row, col int) (CellAltText, bool) {
+	hint, ok := s.hints[[2]int{row, col}]
+	return hint, ok
+}
+
+type prefixedAltTextTooltipRows struct{ altTextTooltipRows }
+
+func (prefixedAltTextTooltipRows) CellPrefix(_, _ int) string { return "├─ " }
+
+func TestDataGridCellTooltipCountsRightAlignmentPadding(t *testing.T) {
+	for _, source := range []struct {
+		name string
+		rows RowSource
+	}{
+		{"raw", SliceRowSource{{"51"}}},
+		{"declared", altTextTooltipRows{
+			explainedTooltipRows: explainedTooltipRows{SliceRowSource{{"51"}}},
+			hints:                map[[2]int]CellAltText{{0, 0}: {IfClipped: true}},
+		}},
+	} {
+		for _, tc := range []struct {
+			name  string
+			width int
+			align ColumnAlign
+			want  string
+		}{
+			{"hidden right value", 30, AlignRight, "51"},
+			{"partially hidden right value", 21, AlignRight, "51"},
+			{"visible right value", 18, AlignRight, ""},
+			{"visible left value in clipped column", 30, AlignLeft, ""},
+		} {
+			t.Run(source.name+"/"+tc.name, func(t *testing.T) {
+				g := NewDataGrid()
+				g.SetBounds(100, 19, 20, 6)
+				g.SetCellCursor(true)
+				g.SetCellTooltips(true)
+				g.SetSource([]string{"number"}, source.rows)
+				g.SetColumnWidth(0, tc.width)
+				g.SetColumnAlignments([]ColumnAlign{tc.align})
+				s := tuikittest.NewScreen(120, 26)
+				g.Draw(s)
+				line := strings.Split(s.Snapshot(), "\n")[21]
+				if visible := strings.Contains(line, "51"); visible != (tc.want == "") {
+					t.Fatalf("fixture rendered unexpected cell visibility: %q", line)
+				}
+				g.HandleMouse(tcell.NewEventMouse(102, 21, tcell.ButtonNone, 0))
+				if got := g.cellTooltipText(); got != tc.want {
+					t.Fatalf("tooltip = %q, want %q; rendered cell: %q", got, tc.want, line)
+				}
+				g.DrawOverlay(s)
+				if shown := strings.Contains(s.Snapshot(), "│51│"); shown != (tc.want != "") {
+					t.Fatalf("tooltip rendering disagrees with clipping: %s", s.Snapshot())
+				}
+				if copied, ok := g.ClipboardCopyText(); !ok || copied != "51" {
+					t.Fatalf("clipping changed raw copy: %q, %v", copied, ok)
+				}
+			})
+		}
+	}
+}
+
+func TestDataGridCellAltTextCountsDisplayPrefix(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetCellTooltips(true)
+	g.SetSource([]string{"id"}, prefixedAltTextTooltipRows{altTextTooltipRows{
+		explainedTooltipRows: explainedTooltipRows{SliceRowSource{{"51"}}},
+		hints:                map[[2]int]CellAltText{{0, 0}: {IfClipped: true}},
+	}})
+	for _, tc := range []struct {
+		width int
+		want  string
+	}{{7, ""}, {6, "51"}} {
+		g.SetColumnWidth(0, tc.width)
+		g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+		if got := g.cellTooltipText(); got != tc.want {
+			t.Fatalf("width %d: tooltip = %q, want %q", tc.width, got, tc.want)
+		}
+	}
+	if got, ok := core.ClipboardCopyText(g); !ok || got != "51" {
+		t.Fatal("display-prefix clipping decorated the copied identity")
+	}
+}
+
+func TestDataGridCellAltText(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, want string
+		hint              CellAltText
+	}{
+		{"explanation fits", "S", "Waiting for a shared lock.", CellAltText{Text: "Waiting for a shared lock."}},
+		{"disabled overrides explanation", "S", "", CellAltText{}},
+		{"preview fits", "S", "", CellAltText{IfClipped: true}},
+		{"preview clipped", "a sufficiently long cell value", "a sufficiently long cell value", CellAltText{IfClipped: true}},
+		{"alternative fits", "S", "", CellAltText{Text: "alternative", IfClipped: true}},
+		{"alternative clipped", "a sufficiently long cell value", "alternative", CellAltText{Text: "alternative", IfClipped: true}},
+		{"default Unicode limit", strings.Repeat("界", 340), strings.Repeat("界", 300) + "…", CellAltText{IfClipped: true}},
+		{"custom limit", strings.Repeat("界", 30), strings.Repeat("界", 12) + "…", CellAltText{IfClipped: true, MaxChars: 12}},
+		{"extended limit", "S", strings.Repeat("x", 410) + "AFTER_400_END", CellAltText{Text: strings.Repeat("x", 410) + "AFTER_400_END", MaxChars: 450}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(2, 2, 40, 8)
+			g.SetMaxCellWidth(12)
+			g.SetCellCursor(true)
+			g.SetCellTooltips(true)
+			g.SetSource([]string{"value"}, altTextTooltipRows{
+				explainedTooltipRows: explainedTooltipRows{SliceRowSource{{tc.value}}},
+				hints:                map[[2]int]CellAltText{{0, 0}: tc.hint},
+			})
+			g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+			if got := g.cellTooltipText(); got != tc.want {
+				t.Fatalf("tooltip = %q, want %q", got, tc.want)
+			}
+			s := tuikittest.NewScreen(100, 25)
+			g.DrawOverlay(s)
+			if tc.name == "extended limit" && !strings.Contains(s.Snapshot(), "AFTER_400_END") {
+				t.Fatal("drawing silently reapplied the old preview limit")
+			}
+			if got, ok := core.ClipboardCopyText(g); !ok || got != tc.value || g.OverlayActive() || g.Focused() {
+				t.Fatal("alternate text changed the copied value, focus or input ownership")
+			}
+			g.ShowValue()
+			g.viewer.SelectAll()
+			if g.viewer.SelectedText() != tc.value || g.cellTooltipText() != "" {
+				t.Fatal("alternate text replaced the raw viewer value or leaked behind its overlay")
+			}
+			g.SetSource([]string{"value"}, SliceRowSource{{"replacement"}})
+			if g.cellTooltipText() != "" {
+				t.Fatal("source replacement retained alternate text under the old pointer")
+			}
+		})
+	}
+}
+
+func TestDataGridCellAltTextFollowsNativeSortAndFallsBack(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(2, 2, 40, 8)
+	g.SetMaxCellWidth(12)
+	g.SetCellTooltips(true)
+	g.SetView(GridData{
+		Columns: []string{"value"}, Sortable: true,
+		Rows: altTextTooltipRows{
+			explainedTooltipRows: explainedTooltipRows{SliceRowSource{{"z long cell value"}, {"a"}, {"m"}}},
+			hints: map[[2]int]CellAltText{
+				{0, 0}: {Text: "Z_HINT", IfClipped: true},
+				{1, 0}: {Text: "A_HINT"},
+				{2, 0}: {},
+			},
+		},
+	})
+	g.SortByColumn(0)
+	for row, want := range []string{"A_HINT", "", "Z_HINT"} {
+		g.HandleMouse(tcell.NewEventMouse(4, 4+row, tcell.ButtonNone, 0))
+		if got := g.cellTooltipText(); got != want {
+			t.Fatalf("sorted row %d hint = %q, want %q", row, got, want)
+		}
+	}
+	g.SortByColumn(0)
+	for row, want := range []string{"Z_HINT", "", "A_HINT"} {
+		g.HandleMouse(tcell.NewEventMouse(4, 4+row, tcell.ButtonNone, 0))
+		if got := g.cellTooltipText(); got != want {
+			t.Fatalf("descending row %d hint = %q, want %q", row, got, want)
+		}
+	}
+	g.SetSource([]string{"value"}, PermutedSource{
+		Src: explainedTooltipRows{SliceRowSource{{"S"}}}, Perm: []int{0},
+	})
+	g.HandleMouse(tcell.NewEventMouse(4, 4, tcell.ButtonNone, 0))
+	if got := g.cellTooltipText(); got != "Waiting for another transaction to finish." {
+		t.Fatalf("missing rich metadata blocked the existing text provider: %q", got)
+	}
+}
+
 func TestDataGridSemanticTooltipFitsAndFollowsPermutedRows(t *testing.T) {
 	g := NewDataGrid()
 	g.SetBounds(2, 2, 40, 8)

@@ -262,6 +262,25 @@ func TestFormatClock(t *testing.T) {
 	}
 }
 
+func TestFormatClockSeconds(t *testing.T) {
+	for _, tc := range []struct {
+		seconds int64
+		want    string
+	}{
+		{math.MinInt64, "00:00:00"},
+		{0, "00:00:00"},
+		{59, "00:00:59"},
+		{60, "00:01:00"},
+		{100 * 60 * 60, "100:00:00"},
+		{math.MaxInt64 / 1000, "2562047788015:12:55"},
+		{math.MaxInt64, "2562047788015215:30:07"},
+	} {
+		if got := FormatClockSeconds(tc.seconds); got != tc.want {
+			t.Errorf("FormatClockSeconds(%d) = %q, want %q", tc.seconds, got, tc.want)
+		}
+	}
+}
+
 func TestParseClock(t *testing.T) {
 	ok := map[string]time.Duration{
 		"00:00:00":         0,

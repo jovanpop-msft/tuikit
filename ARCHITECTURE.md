@@ -805,6 +805,10 @@ A framed PanelManager synchronizes its selected caption and active child's
 Activatable state with workspace focus, including first insertion and selection
 changes while blurred. Focus does not change the selected document. Unframed
 managers retain selection-based activation.
+PanelManager's ClipboardHost follows its keyboard owner: an open tab dropdown
+returns explicit nil; otherwise the active panel resolves its focused target.
+The host still decides workspace eligibility; OverlayActive alone does not grant
+clipboard access to a child hidden behind the container's own chrome.
 Both reuse core.Gesture.Cancel: cancellation retains the first owner, cannot
 rearm before Release, and is idempotent. TabGroup immediately releases the old
 child once and swallows the remaining held input, including wheel. PanelManager
