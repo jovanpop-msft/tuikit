@@ -145,6 +145,13 @@ func (sp *Splitter) JoinedFrames() bool { return sp.joined }
 // Dragging reports whether a mouse drag of the bar is in progress.
 func (sp *Splitter) Dragging() bool { return sp.dragging }
 
+// CancelMouseDrag retires a captured drag without moving the divider. The
+// enclosing router must discard held input until the physical release.
+func (sp *Splitter) CancelMouseDrag() {
+	sp.dragging = false
+	sp.press.Clear()
+}
+
 // Collapsed returns the pane SetCollapsed hid, or CollapseNone.
 func (sp *Splitter) Collapsed() SplitterCollapse { return sp.collapse }
 

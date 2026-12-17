@@ -25,8 +25,9 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `Buffer`, gesture/drag/click helpers |
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`, `RadioBox`, `Spinner`, progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar |
+| `containers` | `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane` |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
-| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `DataGrid`, `ListBox` |
+| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |
 | `charts` | Terminal charts (history, bar, stacked, KPI) |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
@@ -46,6 +47,7 @@ charts           —
 controls/editor  —
 controls         → controls/editor
 layout           —
+containers       → controls, layout, widgets
 dialogs          → widgets, controls/editor, loop
 propsheet        → dialogs, controls, controls/editor, widgets
 clipboard        imports no tuikit package, not even core/theme (tcell only)

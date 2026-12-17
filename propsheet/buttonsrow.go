@@ -18,6 +18,9 @@ type ButtonsRow struct {
 	buttons []*widgets.Button
 	focus   int
 
+	// Claim before callbacks: later buttons did not see an earlier child's press.
+	press core.PressLatch
+
 	// drawReadOnly dims the buttons — see SetDrawReadOnly.
 	drawReadOnly bool
 	x, y         int
@@ -126,6 +129,18 @@ func (r *ButtonsRow) HandleKey(ev *tcell.EventKey) bool {
 	return r.buttons[r.focus].HandleKey(ev)
 }
 func (r *ButtonsRow) HandleMouse(ev *tcell.EventMouse) bool {
+	if r.press.Release(ev) {
+		for _, b := range r.buttons {
+			b.HandleMouse(ev)
+		}
+		return false
+	}
+	if ev.Buttons() != tcell.Button1 {
+		return false
+	}
+	if !r.press.Fresh(ev) {
+		return true
+	}
 	for i, b := range r.buttons {
 		if b.HandleMouse(ev) {
 			r.focus = i
