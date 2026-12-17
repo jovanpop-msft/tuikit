@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -371,4 +372,259 @@ func submenuRect(s tcell.Screen, parent core.Rect, rowY int, items []MenuItem) c
 	c.openAt(0, row)
 	c.draw(s)
 	return c.boxes[1].rect
+}
+
+func TestMenuBarReplacedSubmenuRepairsSelection(t *testing.T) {
+	for _, replacement := range []string{"shorter", "disabled"} {
+		t.Run(replacement, func(t *testing.T) {
+			mb := NewMenuBar()
+			mb.SetBounds(0, 0, 80)
+			menus := func(items []MenuItem) []Menu {
+				return []Menu{{Label: "File", Items: []MenuItem{{Label: "Parent", Sub: items}}}}
+			}
+			mb.SetMenus(menus([]MenuItem{{Label: "First"}, {Label: "Last"}}))
+			mb.Open()
+			mb.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+			mb.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if mb.menu.depth() != 1 || mb.menu.boxes[1].hover != 1 {
+				t.Fatal("setup: last submenu item was not selected")
+			}
+			calls := 0
+			items := []MenuItem{{Label: "Replacement", Action: func() { calls++ }}}
+			if replacement == "disabled" {
+				items = append(items, MenuItem{Label: "Unavailable", Enabled: func() bool { return false }})
+			}
+			mb.SetMenus(menus(items))
+			s := tuikittest.NewScreen(80, 12)
+			mb.DrawOverlay(s)
+			x, y, found := s.Find("Replacement")
+			if !found || s.StyleAt(x, y) != theme.StyleMenuSelected() {
+				t.Fatal("replacement submenu's selectable row was not visibly selected")
+			}
+			mb.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if calls != 1 || mb.OverlayActive() {
+				t.Fatal("Enter did not activate the replacement's selectable row")
+			}
+		})
+	}
+}
+
+func TestKeepOpenMenuIgnoresHeldOutsidePress(t *testing.T) {
+	for _, host := range []string{"bar", "integrated bar", "context"} {
+		for _, outside := range []struct {
+			name string
+			y    int
+		}{{"toolbar row", 0}, {"content", 10}} {
+			t.Run(host+"/"+outside.name, func(t *testing.T) {
+				toggles, toolbarCalls := 0, 0
+				items := []MenuItem{{
+					Label: "Checklist toggle", KeepOpen: true, Action: func() { toggles++ },
+				}}
+				var mouse func(*tcell.EventMouse) bool
+				var draw func(tcell.Screen)
+				var active func() bool
+				var open func()
+				if host == "context" {
+					cm := new(ContextMenu)
+					mouse, draw, active = cm.HandleMouse, cm.DrawOverlay, cm.OverlayActive
+					open = func() { cm.Show(0, 1, items) }
+				} else {
+					mb := NewMenuBar()
+					tb := NewToolbar()
+					tb.SetButtons([]ToolbarButton{{Icon: "X", Action: func() { toolbarCalls++ }}})
+					mb.SetToolbar(tb)
+					mb.SetBounds(0, 0, 80)
+					mb.SetMenus([]Menu{{Label: "File", Items: items}})
+					mouse, draw, active, open = mb.HandleMouse, mb.DrawOverlay, mb.OverlayActive, mb.Open
+					if host == "integrated bar" {
+						var press core.PressLatch
+						mouse = func(ev *tcell.EventMouse) bool {
+							press.Release(ev)
+							return mb.HandleMouseWithFresh(ev, press.Fresh(ev))
+						}
+					}
+				}
+				open()
+				s := tuikittest.NewScreen(80, 12)
+				draw(s)
+				x, y, found := s.Find("Checklist toggle")
+				if !found {
+					t.Fatal("setup: actual keep-open item is not drawn")
+				}
+				mouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				if toggles != 1 || !active() {
+					t.Fatal("setup: checklist press did not act and keep the menu open")
+				}
+				if !mouse(tcell.NewEventMouse(78, outside.y, tcell.Button1, 0)) ||
+					!active() || toggles != 1 || toolbarCalls != 0 {
+					t.Fatal("held outside motion dismissed the menu, repeated or transferred its action")
+				}
+				mouse(tcell.NewEventMouse(78, outside.y, tcell.ButtonNone, 0))
+				if !active() {
+					t.Fatal("outside release dismissed the keep-open menu")
+				}
+				if !mouse(tcell.NewEventMouse(78, outside.y, tcell.Button1, 0)) ||
+					active() || toolbarCalls != 0 {
+					t.Fatal("fresh outside click did not only dismiss the menu")
+				}
+				mouse(tcell.NewEventMouse(78, outside.y, tcell.ButtonNone, 0))
+				if host != "context" && outside.y == 0 {
+					mouse(tcell.NewEventMouse(78, 0, tcell.Button1, 0))
+					mouse(tcell.NewEventMouse(78, 0, tcell.ButtonNone, 0))
+					if toolbarCalls != 1 {
+						t.Fatal("first fresh toolbar click after dismissal was lost")
+					}
+				}
+				open()
+				if mouse(tcell.NewEventMouse(78, outside.y, tcell.Button2, 0)) || active() {
+					t.Fatal("right-click did not dismiss and fall through")
+				}
+			})
+		}
+	}
+}
+
+func TestMenuBarReplacementSelectsPreviouslyUnavailableRows(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		child bool
+		items []MenuItem
+	}{
+		{name: "empty root"},
+		{name: "disabled root", items: []MenuItem{{Label: "Unavailable", Enabled: func() bool { return false }}}},
+		{name: "divider root", items: []MenuItem{{Divider: true}}},
+		{name: "disabled child", child: true, items: []MenuItem{{Label: "Unavailable", Enabled: func() bool { return false }}}},
+		{name: "divider child", child: true, items: []MenuItem{{Divider: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mb := NewMenuBar()
+			mb.SetBounds(0, 0, 80)
+			menus := func(items []MenuItem) []Menu {
+				if tc.child {
+					items = []MenuItem{{Label: "Parent", Sub: items}}
+				}
+				return []Menu{{Label: "File", Items: items}}
+			}
+			mb.SetMenus(menus(tc.items))
+			mb.Open()
+			level := 0
+			if tc.child {
+				mb.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+				level = 1
+			}
+			if mb.menu.depth() != level || mb.menu.boxes[level].hover != -1 {
+				t.Fatal("setup: requested menu does not have an unavailable selection")
+			}
+			calls := 0
+			mb.SetMenus(menus([]MenuItem{{Label: "Replacement", Action: func() { calls++ }}}))
+			s := tuikittest.NewScreen(80, 12)
+			mb.DrawOverlay(s)
+			x, y, found := s.Find("Replacement")
+			if !found || s.StyleAt(x, y) != theme.StyleMenuSelected() {
+				t.Fatal("replacement's first selectable row was not visibly selected")
+			}
+			mb.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if calls != 1 || mb.OverlayActive() {
+				t.Fatal("Enter did not activate the visibly selected replacement")
+			}
+		})
+	}
+}
+
+func TestMenuCascadeRejectsDisabledAncestor(t *testing.T) {
+	for _, host := range []string{"bar", "context"} {
+		for _, input := range []string{"open", "draw", "key", "mouse"} {
+			t.Run(host+"/"+input, func(t *testing.T) {
+				enabled, calls := true, 0
+				items := []MenuItem{{
+					Label: "Parent", Enabled: func() bool { return enabled },
+					Sub: []MenuItem{{Label: "Child leaf", Action: func() { calls++ }}},
+				}}
+				var cascade *menuCascade
+				var key func(*tcell.EventKey) bool
+				var mouse func(*tcell.EventMouse) bool
+				var draw func(tcell.Screen)
+				if host == "bar" {
+					mb := NewMenuBar()
+					mb.SetBounds(0, 0, 80)
+					mb.SetMenus([]Menu{{Label: "File", Items: items}})
+					mb.Open()
+					cascade, key, mouse, draw = &mb.menu, mb.HandleKey, mb.HandleMouse, mb.DrawOverlay
+				} else {
+					cm := new(ContextMenu)
+					cm.Show(0, 1, items)
+					cm.SetHover(0)
+					cascade, key, mouse, draw = &cm.menu, cm.HandleKey, cm.HandleMouse, cm.DrawOverlay
+				}
+				s := tuikittest.NewScreen(80, 12)
+				var child core.Rect
+				if input != "open" {
+					key(tcell.NewEventKey(tcell.KeyRight, "", 0))
+					draw(s)
+					if cascade.depth() != 1 {
+						t.Fatal("setup: enabled parent did not open")
+					}
+					child = cascade.boxes[1].rect
+				}
+				enabled = false
+				switch input {
+				case "open":
+					key(tcell.NewEventKey(tcell.KeyRight, "", 0))
+				case "draw":
+					s.Clear()
+					draw(s)
+					if _, _, found := s.Find("Child leaf"); found {
+						t.Error("disabled parent's child was still drawn")
+					}
+				case "key":
+					key(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				case "mouse":
+					mouse(tcell.NewEventMouse(child.X+2, child.Y+1, tcell.Button1, 0))
+				}
+				if calls != 0 || cascade.depth() != 0 {
+					t.Fatal("disabled ancestor retained or activated its submenu")
+				}
+			})
+		}
+	}
+
+}
+
+func TestMenuCascadeDisabledSelectionDoesNotRunAnotherItem(t *testing.T) {
+	for _, host := range []string{"bar", "context"} {
+		t.Run(host, func(t *testing.T) {
+			enabled, calls := true, 0
+			items := []MenuItem{{Label: "Parent", Sub: []MenuItem{
+				{Label: "Different action", Action: func() { calls++ }},
+				{Label: "Chosen action", Enabled: func() bool { return enabled }, Action: func() { calls++ }},
+			}}}
+			var key func(*tcell.EventKey) bool
+			var draw func(tcell.Screen)
+			if host == "bar" {
+				mb := NewMenuBar()
+				mb.SetBounds(0, 0, 80)
+				mb.SetMenus([]Menu{{Label: "File", Items: items}})
+				mb.Open()
+				key, draw = mb.HandleKey, mb.DrawOverlay
+			} else {
+				cm := new(ContextMenu)
+				cm.Show(2, 2, items)
+				cm.SetHover(0)
+				key, draw = cm.HandleKey, cm.DrawOverlay
+			}
+			key(tcell.NewEventKey(tcell.KeyRight, "", 0))
+			key(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			s := tuikittest.NewScreen(80, 12)
+			draw(s)
+			x, y, found := s.Find("Chosen action")
+			if !found || s.StyleAt(x, y) != theme.StyleMenuSelected() {
+				t.Fatal("setup: chosen action is not visibly selected")
+			}
+			enabled = false
+			key(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if calls != 0 {
+				t.Fatal("Enter on a newly disabled selection ran another action")
+			}
+		})
+	}
 }

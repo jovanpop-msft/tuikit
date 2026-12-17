@@ -187,7 +187,9 @@ type DataGrid struct {
 	parentLayout bool
 	// A data press reset by SetData is not fresh on new rows or parent chrome.
 	parentMousePress core.PressLatch
-	parentClicks     core.ClickTracker[int]
+	// The host sees one grid overlay; protect transitions between its children.
+	overlayPress core.OverlayGuard[[2]bool]
+	parentClicks core.ClickTracker[int]
 	// Explicit focus only; empty-source focus is derived in parentRowFocused.
 	parentFocused bool
 
@@ -355,7 +357,7 @@ func NewDataGrid() *DataGrid {
 // so its grids can be browsed while the page can never become dirty.
 func (g *DataGrid) SetBrowseOnly(v bool) {
 	g.browseOnly = v
-	g.gesture.Release()
+	g.gesture.Cancel()
 }
 
 // BrowseOnly reports whether SetBrowseOnly is in force.
@@ -431,6 +433,7 @@ func (g *DataGrid) SetSource(columns []string, rows RowSource) {
 // resetView installs a new row set and forgets everything the view held about
 // the old one — SetSource's and SetError's shared reset.
 func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
+	g.mouseGeneration++
 	if g.OnSourceChanging != nil {
 		g.OnSourceChanging()
 	}
@@ -445,7 +448,7 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	g.blockSelecting = false
 	// A press on the old set's row 3 and one on the new set's are not a double-click,
 	// and a drag in progress refers to the old rows and columns.
-	g.gesture.Release()
+	g.gesture.Cancel()
 	g.rowClicks.Reset()
 	g.parentClicks.Reset()
 	g.parentFocused = false

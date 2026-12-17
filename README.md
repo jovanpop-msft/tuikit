@@ -68,6 +68,7 @@ One line each; the detail is in `ARCHITECTURE.md` § Design-principle detail.
 
 - **No upward calls.** Controls talk outward via callbacks (`OnExpand`, `OnSelect`, `OnClick`, `OnConfirm`, …).
 - **Geometry via `core.Rect`**, set with `SetBounds`; containers compute child rects. Leaf inputs take `SetBounds(x, y)`; `MenuBar`/`Toolbar` take `(x, y, w)`.
+  Use `MenuBar.SetToolbar` for a [shared menu row](ARCHITECTURE.md#shared-menu-row); place, draw and route only the MenuBar.
 - **Self-contained state**, read through getters; a host never pushes into private fields.
 - **Animation is a function of elapsed time** (`widgets.Spinner.Frame(elapsed)`), not a timer; all frames share one width.
 - **One control contract**, small interfaces in `core/control.go` (`Focusable`, `Enabler`, `Bounded`, `KeyHandler`, `MouseHandler`, `Overlay`, `ClipboardTarget`); hosts type-assert instead of switching on widget types. `OnChange` fires on user edits only, never from setters.

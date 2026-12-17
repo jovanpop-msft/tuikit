@@ -89,7 +89,8 @@ func menuRowWidth(mark int, label, suffix string) int {
 // the screen is cut to it and scrolls. The lower clamps matter as much as the
 // upper: a box wider or taller than the screen gives a negative column or
 // height, and a negative height turns the box inside out.
-func (b *menuBox) place(s tcell.Screen, x, y, w int, pinned bool) {
+func (b *menuBox) place(s tcell.Screen, x, y, w int, pinned bool) bool {
+	old := b.rect
 	sw, sh := s.Size()
 	x = core.Clamp(x, 0, max(sw-1, 0))
 	w = core.Clamp(w, 1, max(sw-x, 1))
@@ -100,6 +101,7 @@ func (b *menuBox) place(s tcell.Screen, x, y, w int, pinned bool) {
 	y = max(y, 0)
 	h = core.Clamp(h, 3, max(sh-y, 3))
 	b.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	return b.rect != old
 }
 
 // visibleRows is how many item rows the drawn box has.
@@ -199,7 +201,7 @@ func (c *menuCascade) openAt(level, row int) bool {
 		return false
 	}
 	items := c.boxes[level].items
-	if row < 0 || row >= len(items) || len(items[row].Sub) == 0 {
+	if row < 0 || row >= len(items) || len(items[row].Sub) == 0 || menuItemSkippable(items[row]) {
 		return false
 	}
 	if len(c.boxes) > level+1 && c.boxes[level].hover == row {
@@ -214,36 +216,51 @@ func (c *menuCascade) openAt(level, row int) bool {
 }
 
 // sync re-reads each submenu's items from its parent's hovered item, since a
-// host may SetMenus while a submenu is open, and closes any level whose
-// parent no longer opens one.
-func (c *menuCascade) sync() {
+// host may SetMenus while a submenu is open, repairs its highlight and closes
+// any level whose parent no longer opens an enabled submenu.
+// Only source replacement reselects; input must never retarget an action.
+func (c *menuCascade) sync(reselect bool) {
 	for i := 1; i < len(c.boxes); i++ {
 		p := &c.boxes[i-1]
-		if p.hover < 0 || p.hover >= len(p.items) || len(p.items[p.hover].Sub) == 0 {
+		if p.hover < 0 || p.hover >= len(p.items) || len(p.items[p.hover].Sub) == 0 || menuItemSkippable(p.items[p.hover]) {
 			c.boxes = c.boxes[:i]
 			return
 		}
 		c.boxes[i].items = p.items[p.hover].Sub
+		b := &c.boxes[i]
+		if reselect && (b.hover < 0 || b.hover >= len(b.items) || menuItemSkippable(b.items[b.hover])) {
+			b.hover = firstSelectableItem(b.items)
+		}
 	}
 }
 
 // draw paints the root at rect (placed by the host after measure) and every
 // open submenu: to the right of its parent, first row aligned with the item
 // that opened it, flipped to the parent's left when it wouldn't fit.
-func (c *menuCascade) draw(s tcell.Screen) {
-	c.sync()
+func (c *menuCascade) draw(s tcell.Screen) bool {
 	sw, _ := s.Size()
+	moved := false
 	c.boxes[0].paint(s)
 	for i := 1; i < len(c.boxes); i++ {
 		parent, b := &c.boxes[i-1], &c.boxes[i]
+		// Parent rows were measured in this draw; don't re-run Enabled.
+		if parent.hover < 0 || parent.hover >= len(parent.items) || len(parent.items[parent.hover].Sub) == 0 ||
+			!parent.rows[parent.hover].enabled || parent.items[parent.hover].Divider {
+			c.boxes = c.boxes[:i]
+			return moved
+		}
+		b.items = parent.items[parent.hover].Sub
 		w := b.measure(20)
 		x := parent.rect.X + parent.rect.W
 		if x+w > sw {
 			x = parent.rect.X - w
 		}
-		b.place(s, x, parent.rowY(parent.hover)-1, w, false)
+		if b.place(s, x, parent.rowY(parent.hover)-1, w, false) {
+			moved = true
+		}
 		b.paint(s)
 	}
+	return moved
 }
 
 // hit reports which open level the point falls in, and the item drawn there
@@ -252,7 +269,11 @@ func (c *menuCascade) draw(s tcell.Screen) {
 func (c *menuCascade) hit(mx, my int) (level, item int, ok bool) {
 	for i, b := range slices.Backward(c.boxes) {
 		if b.rect.Contains(mx, my) {
-			return i, b.itemAt(my), true
+			c.sync(false)
+			if i >= len(c.boxes) {
+				return 0, -1, false
+			}
+			return i, c.boxes[i].itemAt(my), true
 		}
 	}
 	return 0, -1, false
@@ -273,7 +294,7 @@ const (
 // host closes the whole menu before calling run, so an action never fires with
 // a stale menu still on screen.
 func (c *menuCascade) handleKey(ev *tcell.EventKey) (res menuKey, run func()) {
-	c.sync()
+	c.sync(false)
 	d := len(c.boxes) - 1
 	b := &c.boxes[d]
 	switch ev.Key() {

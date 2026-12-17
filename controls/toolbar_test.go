@@ -15,6 +15,57 @@ func newTestToolbar(action func()) *Toolbar {
 	return tb
 }
 
+func TestToolbarRelayoutRetiresOnlyMovedHints(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		x, y, width int
+		wantHint    bool
+	}{
+		{"horizontal move", 0, 0, 50, false},
+		{"vertical move", 0, 1, 40, false},
+		{"hidden", 0, 0, 2, false},
+		{"same actual button", 5, 0, 35, true},
+		{"same bounds", 0, 0, 40, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := NewToolbar()
+			calls := 0
+			tb.SetButtons([]ToolbarButton{{
+				Icon: "X", Tooltip: "RELAYOUT HINT", Action: func() { calls++ },
+			}})
+			tb.SetBounds(0, 0, 40)
+			tb.HandleMouse(tcell.NewEventMouse(38, 0, tcell.ButtonNone, 0))
+			s := tuikittest.NewScreen(80, 8)
+			tb.Draw(s)
+			tb.DrawOverlay(s)
+			if _, _, found := s.Find("RELAYOUT HINT"); !found {
+				t.Fatal("setup: the actual original button has no hover hint")
+			}
+			tb.SetBounds(tc.x, tc.y, tc.width)
+			s.Clear()
+			tb.Draw(s)
+			tb.DrawOverlay(s)
+			if _, _, found := s.Find("RELAYOUT HINT"); found != tc.wantHint {
+				t.Fatalf("hint after relayout = %v, want %v", found, tc.wantHint)
+			}
+			if tc.width >= 3 {
+				x := tc.x + tc.width - 2
+				tb.HandleMouse(tcell.NewEventMouse(x, tc.y, tcell.ButtonNone, 0))
+				s.Clear()
+				tb.Draw(s)
+				tb.DrawOverlay(s)
+				if _, _, found := s.Find("RELAYOUT HINT"); !found {
+					t.Fatal("new pointer position did not restore the actual button hint")
+				}
+				tb.HandleMouse(tcell.NewEventMouse(x, tc.y, tcell.Button1, 0))
+				if calls != 1 {
+					t.Fatal("first fresh click after relayout did not work")
+				}
+			}
+		})
+	}
+}
+
 // TestToolbarClickFiresAction confirms a plain click still works — the
 // baseline TestToolbarHeldButtonDoesNotRefire guards against regressing.
 func TestToolbarClickFiresAction(t *testing.T) {

@@ -52,6 +52,10 @@ const (
 
 // Show opens the popup on text, titled title, with the caret at the start.
 func (v *ValueViewer) Show(title, text string) {
+	v.show(title, text, false)
+}
+
+func (v *ValueViewer) show(title, text string, preservePress bool) {
 	if v.editor == nil {
 		v.editor = editor.NewEditor(nil)
 		v.editor.SetGutterVisible(false)
@@ -61,11 +65,15 @@ func (v *ValueViewer) Show(title, text string) {
 	v.title = title
 	v.editor.SetText(text)
 	v.editor.Focus(true)
+	// Retire a visible source's capture, but reset a later showing: a press
+	// may have closed it without delivering its release while hidden.
+	// A menu callback can prove its parent's original press is still held.
+	if v.open || preservePress {
+		v.gesture.Cancel()
+	} else {
+		v.gesture.Release()
+	}
 	v.open = true
-	// A gesture must not survive into the next showing (a press-closed one
-	// whose release never arrived would swallow the first click); see
-	// dialogs.ModalDialog.Show, which clears its own for the same reason.
-	v.gesture.Release()
 }
 
 // Close hides the popup. A host whose content the popup was showing calls it

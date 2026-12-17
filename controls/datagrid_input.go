@@ -58,8 +58,9 @@ func (g *DataGrid) HandleKey(ev *tcell.EventKey) bool {
 	// highlight to the pointer.
 	if isContextMenuKey(ev) && g.cellCursor && g.rows.Len() > 0 && !g.editable() {
 		x, y := g.selectionScreenPos()
-		g.ctxMenu.Show(x, y, g.cellContextMenuItems())
-		g.ctxMenu.SetHover(stepSelectableItem(g.ctxMenu.Items(), -1, 1))
+		if g.showCellContextMenu(x, y) {
+			g.ctxMenu.SetHover(stepSelectableItem(g.ctxMenu.Items(), -1, 1))
+		}
 		return true
 	}
 	// Detected, never predicted: comparing what the key left behind stays right as
@@ -192,7 +193,8 @@ type gridZone int
 
 const (
 	// gridInert swallows the rest of a press that started nothing: a header
-	// click (OnHeaderClick fires on the press), the status row, blank space.
+	// click (OnHeaderClick fires on the press), the status row, blank space,
+	// or a right press that opened its context menu.
 	gridInert gridZone = iota
 	// gridCells is a cell or row selection drag, or a toggle grid painting the
 	// cells it crosses.
@@ -241,14 +243,23 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		g.parentClicks.Reset()
 	}
 	_, parentHeld := g.parentPress.Owner()
+	_, gestureHeld := g.gesture.Owner()
 	parentReleased := parentHeld && ev.Buttons() == tcell.ButtonNone
-	if parentReleased {
+	if ev.Buttons() == tcell.ButtonNone {
 		g.parentPress.Release()
 		g.gesture.Release()
 	}
+	if g.overlayPress.DropWithHeld(ev, fresh, g.parentMousePress.Held(), func() [2]bool {
+		return [2]bool{g.ctxMenu.OverlayActive(), g.viewer.OverlayActive()}
+	}) {
+		return true
+	}
+	if owner, captured := g.gesture.Owner(); captured && owner == gridInert {
+		return g.gesture.Route(ev, g.routeDrag)
+	}
 	// A right-click outside the open menu dismisses it and falls through
 	// (core.MouseHandler), so it opens a fresh menu on the cell it landed on.
-	if core.RouteOverlay(&g.ctxMenu, ev) {
+	if g.ctxMenu.OverlayActive() && g.ctxMenu.HandleMouseWithFresh(ev, fresh, g.parentMousePress.Held()) {
 		g.parentClicks.Reset()
 		return true
 	}
@@ -261,9 +272,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	// when it ended one (core.MouseHandler): a hover reported as handled read as a
 	// click to hosts that move focus on true.
 	if ev.Buttons() == tcell.ButtonNone {
-		_, held := g.gesture.Owner()
-		g.gesture.Release()
-		return held || parentReleased
+		return gestureHeld || parentReleased
 	}
 	g.syncParentLayout()
 	mx, my := ev.Position()
@@ -333,10 +342,15 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	dataH := g.dataRows()
 	switch ev.Buttons() {
 	case tcell.Button2:
+		g.gesture.ArmButton(ev, gridInert, tcell.Button2)
 		// Right-click on the row-number gutter's blank header cell offers whole-grid
 		// actions instead of a per-cell menu.
 		if gw := g.gutterWidth(); gw > 0 && my == g.rect.Y && mx >= g.rect.X && mx < g.rect.X+gw {
-			if items := g.gridContextMenuItems(); len(items) > 0 {
+			items := g.gridContextMenuItems()
+			if generation != g.mouseGeneration {
+				return true
+			}
+			if len(items) > 0 {
 				g.ctxMenu.Show(mx, my, items)
 			}
 			return true
@@ -364,7 +378,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 					return true
 				}
 				if !g.editable() {
-					g.ctxMenu.Show(mx, my, g.cellContextMenuItems())
+					g.showCellContextMenu(mx, my)
 				}
 			}
 		}

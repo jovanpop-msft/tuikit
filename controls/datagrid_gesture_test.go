@@ -448,8 +448,12 @@ func TestDataGridResetsEndTheGesture(t *testing.T) {
 		g := newTallWideGrid()
 		mouse(g, 2, 3, tcell.Button1)
 		reset(g)
+		if g.gestureZone() != nil && !g.gesture.Cancelled() {
+			t.Errorf("%s left the old gesture active", name)
+		}
+		mouse(g, 2, 3, tcell.ButtonNone)
 		if g.gestureZone() != nil {
-			t.Errorf("%s left the gesture held", name)
+			t.Errorf("%s kept capture after the real release", name)
 		}
 	}
 }

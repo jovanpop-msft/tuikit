@@ -176,6 +176,50 @@ Consequences:
   `Drop(ev, fresh, snap)` (`snap` a func, read only for `Button1`), called before any routing with its router-level
   `PressLatch` verdict, records it on the fresh press and reports a held
   `Button1` taken under a different one. Releases always pass.
+  Routers that also track a held press use
+  `DropWithHeld(ev, fresh, held, snap)` to reject its wheel events across the
+  change too. Both verdicts come from the existing `PressLatch`; independent
+  wheel events pass without reading the snapshot.
+- ContextMenu uses that same guard with its source generation. Replacing a
+  visible menu, or showing one from its own input callbacks, retires the old
+  held press and wheel until release. A later Show after a closed menu still
+  resets its latch when the hidden release was not delivered.
+  An integrating router passes its existing fresh/held verdicts through
+  HandleMouseWithFresh, so even a deferred new showing cannot mistake the
+  router's still-held input for a new press.
+  A native Gesture also observes right presses, which the primary PressLatch
+  cannot describe; source/layout changes retire it until physical release.
+- MenuBar separates actual menu/toolbar capture from observed source presses.
+  Both retire when a new dropdown opens, so old input cannot transfer to it.
+  Both mouse APIs observe outside primary and right presses; the integrated
+  API uses the router's existing fresh verdict, not a second classifier.
+  An integrating router forwards the outside-row stream even while the bar is
+  closed. Observation never claims that outside owner's input while no
+  dropdown is open.
+- Menu placement reports changes to actual root and submenu rectangles, not
+  just the bar's row. Height-only terminal resizing retires MenuBar capture
+  and ContextMenu's existing input/callback generation too, so old input
+  cannot scroll a newly clamped menu. Real release restores independent input.
+- DataGrid passes its existing press verdicts to its context menu and snapshots
+  its two native overlay children before routing. Switching from the context
+  menu to the value viewer cannot close or scroll that new child with the old
+  held input, even though the host still sees one active grid overlay.
+  Its existing Gesture captures the right context-source press too, before
+  callbacks; inert input routes before overlays and its release clears capture
+  before a child can consume it. Source/mode changes retire capture, and source
+  replacement invalidates the existing in-flight input dispatch. A menu callback
+  calling ShowValue/ShowText keeps that capture until the physical release.
+  Cell/gutter/keyboard menu builders also check that dispatch before Show, so a
+  callback's replacement source is not covered by the obsolete menu afterward.
+  The default value popup likewise yields to a source-changing OnShowValue,
+  even when the hook returns false or supplies its own replacement viewer.
+- ValueViewer retires its own captured gesture when visible text is replaced,
+  so standalone and hosted viewers both reject old motion and wheel input.
+  A later closed showing resets the gesture, accepting its first click when
+  the press-close's hidden release was not routed. DataGrid preserves a known
+  held parent press when its menu callback reopens the viewer, including via
+  ShowText: Escape and keyboard menu actions can roundtrip to the same visible
+  child without an intervening mouse event to record its temporary absence.
 - A layer that must reset its latches on a release but must not see where it
   landed — the one under an open dialog or menu, a child the gesture left —
   gets `core.ReleaseNowhere(ev)` instead: `ButtonNone` at (-1, -1). Motion is
@@ -351,6 +395,30 @@ A widget whose open state floats outside its rect — `DropDown`'s list,
 
 A hover hint (`Toolbar`, `TreeView`'s title button) is an `Overlay` whose
 `OverlayActive` is always false: it draws last but takes no input.
+A standalone Toolbar retires its hint when relayout moves or hides the actual
+hovered button, but keeps it when only a logical left limit changes.
+
+### Shared menu row
+
+`MenuBar.SetToolbar` hosts a borrowed, persistent `Toolbar`. Configure its
+buttons directly, but place, draw and route only the MenuBar. It owns label
+clipping, the toolbar's remaining width, dropdowns and passive hints.
+`DrawOverlay` draws the hint only while the menu is closed.
+
+`HandleKey` opens the bar on F10 and leaves Shift+F10 to the focused control
+when closed. Integrated mouse routers use `HandleMouseWithFresh` with their
+existing fresh-press verdict. Continue routing the row's held input and outside
+releases: the native owner clears hover and prevents repeated or transferred
+actions. Replacement and resize retire captured input until physical release.
+Live-disabled cascade parents retire their children before drawing or input;
+replaced child items keep only a valid selectable highlight.
+An empty or wholly unavailable source also acquires a visible selection when
+its replacement first offers a selectable row.
+Input validation never retargets an action when its live eligibility changes.
+Held Button1 motion outside a KeepOpen popup is consumed, not treated as a new
+outside click; release and the next fresh dismissal retain their normal policy.
+A context refresh also discards its returned items if its callback showed a
+replacement or dismissed the menu; detached source callbacks are not evaluated.
 
 An open `ValueViewer` clamps its popup, editor and Close hit box to the terminal
 on every draw. Unusably small screens clear its geometry but retain text,

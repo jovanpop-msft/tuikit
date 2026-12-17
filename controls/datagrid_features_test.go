@@ -200,6 +200,515 @@ func TestDataGridOnActivateCellStillFiresOnEnterAndClick(t *testing.T) {
 	}
 }
 
+func TestDataGridReopenedContextUsesRouterVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+	}{
+		{"held button", tcell.Button1},
+		{"held wheel", tcell.WheelDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 80, 14)
+			g.SetCellCursor(true)
+			g.SetData([]string{"Text"}, [][]string{{"source"}})
+			oldCalls, newCalls := 0, 0
+			next := make([]MenuItem, 24)
+			for i := range next {
+				next[i] = MenuItem{Label: "Deferred filler"}
+			}
+			next[0].Label = "GRID DEFERRED FIRST"
+			next[0].Action = func() { newCalls++ }
+			g.OnMenuItems = func() []MenuItem {
+				if oldCalls > 0 {
+					return next
+				}
+				return []MenuItem{{Label: "OLD GRID ACTION", Action: func() { oldCalls++ }}}
+			}
+			s := tuikittest.NewScreen(80, 14)
+			g.Draw(s)
+			g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+			g.DrawOverlay(s)
+			x, y, found := s.Find("OLD GRID ACTION")
+			if !found {
+				t.Fatal("setup: original domain action is not drawn")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			if g.OverlayActive() || oldCalls != 1 {
+				t.Fatal("setup: original action did not close its menu")
+			}
+			g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+			s.Clear()
+			g.DrawOverlay(s)
+			x, y, found = s.Find("GRID DEFERRED FIRST")
+			if !found {
+				t.Fatal("setup: reopened menu did not draw the replacement source")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tc.buttons, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find(Strings.ShowValue); !found {
+				t.Fatal("old held input removed or scrolled the first replacement row")
+			}
+			if _, _, found := s.Find("GRID DEFERRED FIRST"); !found || !g.OverlayActive() || newCalls != 0 {
+				t.Fatal("old held input activated or scrolled the reopened grid menu")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.ButtonNone, 0))
+			if tc.buttons == tcell.WheelDown {
+				g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.WheelDown, 0))
+				s.Clear()
+				g.DrawOverlay(s)
+				if _, _, found := s.Find(Strings.ShowValue); found {
+					t.Fatal("first independent menu wheel after release did not scroll")
+				}
+				g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.WheelUp, 0))
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			if newCalls != 1 || g.OverlayActive() {
+				t.Fatal("first fresh reopened-menu click did not work")
+			}
+		})
+	}
+}
+
+func TestDataGridHeldRightKeepsContextSource(t *testing.T) {
+	for _, input := range []struct {
+		name           string
+		gutter, browse bool
+	}{
+		{"cell", false, false},
+		{"gutter", true, false},
+		{"browse change", false, true},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 100, 30)
+			g.SetCellCursor(true)
+			g.SetRowNumbers(true)
+			g.OnCopyRequest = func(string) {}
+			g.SetData([]string{"Text"}, [][]string{{"RIGHT_SOURCE_A"}, {"RIGHT_SOURCE_B"}})
+			g.SetColumnWidth(0, 80)
+			s := tuikittest.NewScreen(100, 30)
+			g.Draw(s)
+			x, y, found := s.Find("RIGHT_SOURCE_A")
+			if !found {
+				t.Fatal("setup: actual first source row is not drawn")
+			}
+			_, by, found := s.Find("RIGHT_SOURCE_B")
+			if !found {
+				t.Fatal("setup: actual second source row is not drawn")
+			}
+			label := Strings.ShowValue
+			if input.gutter {
+				x, y, label = 1, 0, Strings.CopyAll
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button2, 0))
+			g.DrawOverlay(s)
+			ax, ay, found := s.Find(label)
+			if !found {
+				t.Fatal("setup: actual right-click menu is not drawn")
+			}
+			if input.browse {
+				g.SetBrowseOnly(true)
+			}
+			g.HandleMouse(tcell.NewEventMouse(60, by, tcell.Button2, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			nx, ny, found := s.Find(label)
+			row, _ := g.SelectedCell()
+			if !found || nx != ax || ny != ay || row != 0 {
+				t.Fatal("held right motion reanchored the menu or changed its source row")
+			}
+			g.HandleMouse(tcell.NewEventMouse(ax+1, ay, tcell.ButtonNone, 0))
+			g.HandleMouse(tcell.NewEventMouse(60, by, tcell.Button2, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			nx, ny, found = s.Find(Strings.ShowValue)
+			row, _ = g.SelectedCell()
+			if !found || row != 1 || (nx == ax && ny == ay) {
+				t.Fatal("first independent right press after in-menu release did not select/open its own cell")
+			}
+		})
+	}
+}
+
+func TestDataGridRightMenuViewerRejectsHeldWheel(t *testing.T) {
+	for _, mode := range []string{"native", "host text", "host value"} {
+		t.Run(mode, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 100, 30)
+			g.SetCellCursor(true)
+			value := "RIGHT_VIEWER_TOP" + strings.Repeat("\nRight viewer filler", 40)
+			g.SetData([]string{"Text"}, [][]string{{value}})
+			g.SetColumnWidth(0, 80)
+			if mode == "host text" {
+				g.OnShowValue = func(_ int, header, text string) bool {
+					g.ShowText(header, text)
+					return true
+				}
+			}
+			if mode == "host value" {
+				g.OnMenuItems = func() []MenuItem {
+					return []MenuItem{{Label: "Host Viewer", Action: g.ShowValue}}
+				}
+			}
+			g.HandleMouse(tcell.NewEventMouse(2, 2, tcell.Button2, 0))
+			g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if mode == "host value" {
+				items := g.ctxMenu.Items()
+				if len(items) != 3 || items[0].Label != Strings.ShowValue || !items[1].Divider || items[2].Label != "Host Viewer" {
+					t.Fatal("setup: verify the custom action's keyboard position before activating it")
+				}
+				g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			}
+			g.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			s := tuikittest.NewScreen(100, 30)
+			g.DrawOverlay(s)
+			x, y, found := s.Find("RIGHT_VIEWER_TOP")
+			if !found {
+				t.Fatal("setup: right-opened menu did not show the actual viewer")
+			}
+			cx, cy, found := s.Find("[ " + Strings.ViewerClose + " ]")
+			if !found {
+				t.Fatal("setup: actual viewer Close is not drawn")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.WheelDown, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find("RIGHT_VIEWER_TOP"); !found {
+				t.Fatal("wheel from the original held right press scrolled the new viewer")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.ButtonNone, 0))
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.WheelDown, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find("RIGHT_VIEWER_TOP"); found {
+				t.Fatal("first independent viewer wheel after right release did not scroll")
+			}
+			g.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+			if g.OverlayActive() || g.Row(0)[0] != value {
+				t.Fatal("first fresh Close failed or changed the source cell")
+			}
+		})
+	}
+}
+
+func TestDataGridRightSelectionCallbackRetiresSource(t *testing.T) {
+	for _, stage := range []string{"selection", "cell builder", "gutter builder", "keyboard builder", "viewer hook", "public viewer hook"} {
+		t.Run(stage, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 100, 30)
+			g.SetCellCursor(true)
+			g.SetData([]string{"Text"}, [][]string{{"OLD_A"}, {"OLD_B"}})
+			g.SetColumnWidth(0, 80)
+			calls := 0
+			replace := func() {
+				calls++
+				if calls == 1 {
+					g.SetData([]string{"NewText"}, [][]string{{"NEW_A"}, {"NEW_B"}})
+					g.SetColumnWidth(0, 80)
+				}
+			}
+			menuItems := func() []MenuItem {
+				replace()
+				return []MenuItem{{Label: "Host Action"}}
+			}
+			button := tcell.Button2
+			x, y := 2, 3
+			switch stage {
+			case "selection":
+				g.OnSelectRow = func(int) { replace() }
+			case "gutter builder":
+				g.SetRowNumbers(true)
+				g.OnCopyRequest = func(string) {}
+				g.OnGridMenuItems = menuItems
+				x, y = 1, 0
+			case "cell builder":
+				g.OnMenuItems = menuItems
+			case "keyboard builder":
+				g.OnMenuItems = menuItems
+				button = tcell.Button1
+			case "viewer hook", "public viewer hook":
+				g.OnShowValue = func(int, string, string) bool {
+					replace()
+					return false
+				}
+				if stage == "public viewer hook" {
+					button = tcell.Button1
+				}
+			}
+			g.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
+			if stage == "keyboard builder" {
+				g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+			} else if stage == "viewer hook" {
+				g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+				g.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			} else if stage == "public viewer hook" {
+				g.ShowValue()
+			}
+			if calls != 1 || g.OverlayActive() || g.Row(0)[0] != "NEW_A" {
+				t.Fatal("input callback's replacement source received the old menu")
+			}
+			g.HandleMouse(tcell.NewEventMouse(60, 3, button, 0))
+			row, _ := g.SelectedCell()
+			if calls != 1 || row != 0 || g.OverlayActive() {
+				t.Fatal("held input selected or opened a menu on replacement rows")
+			}
+			g.HandleMouse(tcell.NewEventMouse(60, 3, tcell.ButtonNone, 0))
+			g.HandleMouse(tcell.NewEventMouse(60, 3, tcell.Button2, 0))
+			row, _ = g.SelectedCell()
+			wantCalls := 2
+			if stage == "gutter builder" || strings.HasSuffix(stage, "viewer hook") {
+				wantCalls = 1
+			}
+			if calls != wantCalls || row != 1 || !g.OverlayActive() || g.Row(1)[0] != "NEW_B" {
+				t.Fatal("first independent right press did not open the actual replacement cell")
+			}
+		})
+	}
+}
+
+func TestDataGridSourceChangingViewerHookKeepsReplacement(t *testing.T) {
+	g := NewDataGrid()
+	g.SetBounds(0, 0, 100, 30)
+	g.SetCellCursor(true)
+	g.SetData([]string{"Text"}, [][]string{{"OLD_VALUE"}})
+	g.OnShowValue = func(int, string, string) bool {
+		g.SetData([]string{"NewText"}, [][]string{{"NEW_VALUE"}})
+		g.ShowText("Replacement", "NEW_VIEWER_ONLY"+strings.Repeat("\nNew filler", 40))
+		return false
+	}
+	g.HandleMouse(tcell.NewEventMouse(2, 2, tcell.Button1, 0))
+	g.ShowValue()
+	s := tuikittest.NewScreen(100, 30)
+	g.DrawOverlay(s)
+	if _, _, found := s.Find("NEW_VIEWER_ONLY"); !found || g.Row(0)[0] != "NEW_VALUE" {
+		t.Fatal("obsolete Show Value overwrote the callback's new source/viewer")
+	}
+	x, y, found := s.Find("[ " + Strings.ViewerClose + " ]")
+	if !found {
+		t.Fatal("setup: actual replacement Close is not drawn")
+	}
+	g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	s.Clear()
+	g.DrawOverlay(s)
+	if _, _, found := s.Find("NEW_VIEWER_ONLY"); !found {
+		t.Fatal("old input closed the callback's replacement viewer")
+	}
+	g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.ButtonNone, 0))
+	g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	if g.OverlayActive() || g.Row(0)[0] != "NEW_VALUE" {
+		t.Fatal("first fresh replacement Close failed or changed new rows")
+	}
+}
+
+func TestDataGridKeyboardViewerRoundtripRetiresCapturedInput(t *testing.T) {
+	for _, input := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+		hook    bool
+	}{
+		{"held close motion", tcell.Button1, false},
+		{"held text wheel", tcell.WheelDown, false},
+		{"hook held close motion", tcell.Button1, true},
+		{"hook held text wheel", tcell.WheelDown, true},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 80, 24)
+			g.SetCellCursor(true)
+			value := "ROUNDTRIP_TOP" + strings.Repeat("\nRoundtrip filler", 40)
+			g.SetData([]string{"Text"}, [][]string{{value}})
+			g.ShowValue()
+			if input.hook {
+				g.OnShowValue = func(_ int, header, text string) bool {
+					g.ShowText(header, text)
+					return true
+				}
+			}
+			s := tuikittest.NewScreen(80, 24)
+			g.DrawOverlay(s)
+			x, y, found := s.Find("ROUNDTRIP_TOP")
+			if !found {
+				t.Fatal("setup: original viewer text is not drawn")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			g.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if g.OverlayActive() {
+				t.Fatal("setup: Escape did not close the original viewer")
+			}
+			g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find(Strings.ShowValue); !found {
+				t.Fatal("setup: keyboard context menu is not drawn")
+			}
+			g.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			tx, ty, hasText := s.Find("ROUNDTRIP_TOP")
+			cx, cy, hasClose := s.Find("[ " + Strings.ViewerClose + " ]")
+			if !hasText || !hasClose {
+				t.Fatal("setup: keyboard menu action did not reopen the actual viewer")
+			}
+			x, y = cx+1, cy
+			if input.buttons == tcell.WheelDown {
+				x, y = tx+1, ty
+			}
+			g.HandleMouse(tcell.NewEventMouse(x, y, input.buttons, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find("ROUNDTRIP_TOP"); !found || !g.OverlayActive() {
+				t.Fatal("old viewer input closed or scrolled the keyboard-reopened viewer")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelDown, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find("ROUNDTRIP_TOP"); found {
+				t.Fatal("first independent viewer wheel after release did not scroll")
+			}
+			g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelUp, 0))
+			g.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+			if g.OverlayActive() || g.Row(0)[0] != value {
+				t.Fatal("first fresh Close failed or changed the source cell")
+			}
+		})
+	}
+}
+
+func TestDataGridViewerReplacementRetiresCapturedInput(t *testing.T) {
+	for _, source := range []struct {
+		name    string
+		top     string
+		replace func(*DataGrid)
+	}{
+		{"host text", "REPLACED_TOP", func(g *DataGrid) {
+			g.ShowText("Replacement", "REPLACED_TOP"+strings.Repeat("\nReplacement filler", 40))
+		}},
+		{"selected cell", "CELL_TOP", func(g *DataGrid) { g.ShowValue() }},
+	} {
+		for _, input := range []struct {
+			name    string
+			buttons tcell.ButtonMask
+		}{
+			{"held close motion", tcell.Button1},
+			{"held text wheel", tcell.WheelDown},
+		} {
+			t.Run(source.name+"/"+input.name, func(t *testing.T) {
+				g := NewDataGrid()
+				g.SetBounds(0, 0, 80, 24)
+				g.SetCellCursor(true)
+				value := "CELL_TOP" + strings.Repeat("\nCell filler", 40)
+				g.SetData([]string{"Text"}, [][]string{{value}})
+				g.ShowText("Original", "ORIGINAL_TOP"+strings.Repeat("\nOriginal filler", 40))
+				s := tuikittest.NewScreen(80, 24)
+				g.DrawOverlay(s)
+				x, y, found := s.Find("ORIGINAL_TOP")
+				if !found {
+					t.Fatal("setup: original viewer text is not drawn")
+				}
+				g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+				source.replace(g)
+				s.Clear()
+				g.DrawOverlay(s)
+				tx, ty, hasText := s.Find(source.top)
+				cx, cy, hasClose := s.Find("[ " + Strings.ViewerClose + " ]")
+				if !hasText || !hasClose {
+					t.Fatal("setup: replacement viewer is not drawn")
+				}
+				x, y = cx+1, cy
+				if input.buttons == tcell.WheelDown {
+					x, y = tx+1, ty
+				}
+				g.HandleMouse(tcell.NewEventMouse(x, y, input.buttons, 0))
+				s.Clear()
+				g.DrawOverlay(s)
+				if _, _, found := s.Find(source.top); !found || !g.OverlayActive() {
+					t.Fatal("old viewer input closed or scrolled replacement content")
+				}
+				g.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelDown, 0))
+				s.Clear()
+				g.DrawOverlay(s)
+				if _, _, found := s.Find(source.top); found {
+					t.Fatal("first independent wheel after replacement did not scroll")
+				}
+				g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelUp, 0))
+				g.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+				if g.OverlayActive() || g.Row(0)[0] != value {
+					t.Fatal("first fresh Close failed or changed the source cell")
+				}
+				source.replace(g)
+				g.DrawOverlay(s)
+				g.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+				if g.OverlayActive() {
+					t.Fatal("press-closed replacement refused its first click after reopening")
+				}
+			})
+		}
+	}
+}
+
+func TestDataGridContextToViewerRetiresCapturedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+	}{
+		{"held close motion", tcell.Button1},
+		{"held text wheel", tcell.WheelDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewDataGrid()
+			g.SetBounds(0, 0, 80, 24)
+			g.SetCellCursor(true)
+			value := "VIEWER_TOP" + strings.Repeat("\nViewer filler", 40)
+			g.SetData([]string{"Text"}, [][]string{{value}})
+			s := tuikittest.NewScreen(80, 24)
+			g.Draw(s)
+			g.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+			g.DrawOverlay(s)
+			x, y, found := s.Find(Strings.ShowValue)
+			if !found {
+				t.Fatal("setup: actual grid context action is not drawn")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			cx, cy, hasClose := s.Find("[ " + Strings.ViewerClose + " ]")
+			tx, ty, hasText := s.Find("VIEWER_TOP")
+			if !g.OverlayActive() || !hasClose || !hasText {
+				t.Fatal("setup: actual menu press did not open the populated viewer")
+			}
+			x, y = cx+1, cy
+			if tc.buttons == tcell.WheelDown {
+				x, y = tx+1, ty
+			}
+			g.HandleMouse(tcell.NewEventMouse(x, y, tc.buttons, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			_, _, hasText = s.Find("VIEWER_TOP")
+			_, _, hasClose = s.Find("[ " + Strings.ViewerClose + " ]")
+			if !g.OverlayActive() || !hasText || !hasClose {
+				t.Fatal("old menu input closed or scrolled the new value viewer")
+			}
+			g.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelDown, 0))
+			s.Clear()
+			g.DrawOverlay(s)
+			if _, _, found := s.Find("VIEWER_TOP"); found {
+				t.Fatal("first independent viewer wheel after release did not scroll")
+			}
+			g.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelUp, 0))
+			g.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+			if g.OverlayActive() || g.Row(0)[0] != value {
+				t.Fatal("first fresh Close failed or changed the source cell")
+			}
+		})
+	}
+}
+
 // TestDataGridRightClickShowsContextMenu confirms right-click on a
 // read-only cell (OnActivateCell nil) selects it and opens a context menu
 // offering "Show Value", whose action opens the content viewer loaded with
@@ -423,11 +932,8 @@ func TestDataGridRightClickBlockSelectionCopy(t *testing.T) {
 		t.Errorf("copied text = %q, want %q", copied, want)
 	}
 
-	// A right-click doesn't reposition an already-open context menu (see
-	// ContextMenu.HandleMouse: only Button1 dismisses it) — dismiss it
-	// explicitly first, as Escape would in real use, so this second
-	// right-click is a fresh interaction rather than being swallowed by
-	// the still-open menu from the first one.
+	// End the first physical press before the next independent right-click.
+	g.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
 	g.ctxMenu.Hide()
 	x2, y2 := g.colWidths[0]+2, g.rect.Y+2+2 // row 2, col 1 — outside the block
 	g.HandleMouse(tcell.NewEventMouse(x2, y2, tcell.Button2, tcell.ModNone))
@@ -456,6 +962,7 @@ func TestDataGridGutterHeaderRightClickOffersCopyAll(t *testing.T) {
 	if g.ctxMenu.OverlayActive() {
 		t.Fatal("gutter header right-click should show no menu without OnCopyRequest wired")
 	}
+	g.HandleMouse(tcell.NewEventMouse(g.rect.X+gw/2, g.rect.Y, tcell.ButtonNone, tcell.ModNone))
 
 	var copied string
 	g.OnCopyRequest = func(text string) { copied = text }
@@ -486,6 +993,7 @@ func TestDataGridGutterHeaderMenuAppendsHostItems(t *testing.T) {
 	g.SetRowNumbers(true)
 	gw := g.gutterWidth()
 	rightClick := func() {
+		g.HandleMouse(tcell.NewEventMouse(g.rect.X+gw/2, g.rect.Y, tcell.ButtonNone, tcell.ModNone))
 		g.ctxMenu.Hide()
 		g.HandleMouse(tcell.NewEventMouse(g.rect.X+gw/2, g.rect.Y, tcell.Button2, tcell.ModNone))
 	}

@@ -127,12 +127,15 @@ func (tb *Toolbar) SetBounds(x, y, w int) {
 		starts[i] = col
 		col += bw
 	}
+	if i := tb.hover; i >= 0 {
+		if i >= len(widths) || i >= len(tb.widths) ||
+			widths[i] != tb.widths[i] || starts[i] != tb.starts[i] || y != tb.rect.Y {
+			tb.hover = -1
+		}
+	}
 	tb.rect = core.Rect{X: x + w - total, Y: y, W: total, H: 1}
 	tb.widths = widths
 	tb.starts = starts
-	if tb.hover >= 0 && tb.hover < len(widths) && widths[tb.hover] == 0 {
-		tb.hover = -1
-	}
 }
 
 // dropOrder returns the non-divider button indexes in the order SetBounds
@@ -270,8 +273,19 @@ func (tb *Toolbar) Bounds() core.Rect { return tb.rect }
 // same row.
 func (tb *Toolbar) HandleMouse(ev *tcell.EventMouse) bool {
 	held := tb.press.Held()
-	released := tb.press.Release(ev)
+	tb.press.Release(ev)
 	fresh := tb.press.Fresh(ev)
+	return tb.handleMouse(ev, fresh, held)
+}
+
+// HandleMouseWithFresh uses its parent's fresh-press verdict.
+func (tb *Toolbar) HandleMouseWithFresh(ev *tcell.EventMouse, fresh bool) bool {
+	held := tb.press.Held()
+	tb.press.Release(ev)
+	return tb.handleMouse(ev, fresh, held)
+}
+
+func (tb *Toolbar) handleMouse(ev *tcell.EventMouse, fresh, held bool) bool {
 	mx, my := ev.Position()
 	if !tb.rect.Contains(mx, my) {
 		tb.hover = -1
@@ -279,11 +293,11 @@ func (tb *Toolbar) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	idx := tb.buttonAt(mx)
 	tb.hover = idx
-	if released {
+	if ev.Buttons() == tcell.ButtonNone {
 		// Hover is tracked but not claimed (core.MouseHandler).
 		return held
 	}
-	if idx >= 0 && fresh {
+	if idx >= 0 && fresh && ev.Buttons() == tcell.Button1 {
 		if b := tb.buttons[idx]; b.Action != nil && b.enabled() {
 			b.Action()
 		}
