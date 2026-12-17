@@ -36,6 +36,11 @@ type ToolCell struct {
 	Disabled bool
 	Action   func()
 
+	// Gate adds a live, value-bound eligibility check. It returns whether the
+	// cell can run and the refusal reason. Row predicates still apply.
+	// Overflow retains this callback with its captured action.
+	Gate func() (bool, string)
+
 	// KeepVisible hides ordinary cells first when space runs out. Kept cells
 	// follow More when the row overflows, and enter More only as a last resort.
 	KeepVisible bool
@@ -384,24 +389,44 @@ type MenuShower interface {
 // disabledFn resolves a predicate argument: the argument, else the row's
 // Disabled, else the cell's own Disabled field.
 func (tr *ToolRow) disabledFn(arg func(int) bool) func(int) bool {
+	var disabled func(int) bool
 	switch {
 	case arg != nil:
-		return arg
+		disabled = arg
 	case tr.Disabled != nil:
-		return tr.Disabled
+		disabled = tr.Disabled
+	default:
+		disabled = func(i int) bool { return tr.Cells[i].Disabled }
 	}
-	return func(i int) bool { return tr.Cells[i].Disabled }
+	return func(i int) bool {
+		if gate := tr.Cells[i].Gate; gate != nil {
+			if allowed, _ := gate(); !allowed {
+				return true
+			}
+		}
+		return disabled(i)
+	}
 }
 
 // reasonFn resolves a reason argument as disabledFn does a predicate.
 func (tr *ToolRow) reasonFn(arg func(int) string) func(int) string {
+	var reason func(int) string
 	switch {
 	case arg != nil:
-		return arg
+		reason = arg
 	case tr.Reason != nil:
-		return tr.Reason
+		reason = tr.Reason
+	default:
+		reason = func(i int) string { return tr.Cells[i].Reason }
 	}
-	return func(i int) string { return tr.Cells[i].Reason }
+	return func(i int) string {
+		if gate := tr.Cells[i].Gate; gate != nil {
+			if allowed, why := gate(); !allowed {
+				return why
+			}
+		}
+		return reason(i)
+	}
 }
 
 // RunCell is Run through the row's own gate and Status: what a host binds its
@@ -440,7 +465,24 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 	snapshot := binding
 	snapshot.Cells = slices.Clone(binding.Cells)
 	// Keep live gates without letting reused cell storage replace menu actions.
-	snapshot.Disabled, snapshot.Reason = binding.disabledFn(nil), binding.reasonFn(nil)
+	snapshot.Disabled = binding.Disabled
+	if snapshot.Disabled == nil {
+		snapshot.Disabled = func(i int) bool {
+			if snapshot.Cells[i].Gate != nil {
+				return snapshot.Cells[i].Disabled
+			}
+			return binding.Cells[i].Disabled
+		}
+	}
+	snapshot.Reason = binding.Reason
+	if snapshot.Reason == nil {
+		snapshot.Reason = func(i int) string {
+			if snapshot.Cells[i].Gate != nil {
+				return snapshot.Cells[i].Reason
+			}
+			return binding.Cells[i].Reason
+		}
+	}
 	items := snapshot.OverflowItems(nil, nil, snapshot.RunCell)
 	if tr.OverflowAbove {
 		y = max(0, y-len(items)-3)
@@ -764,8 +806,8 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		// Ask reason only for a cell withheld right now: a reason function may answer
 		// for a state the cell isn't in (Query Store's returns the permission text
 		// whenever the login can't force a plan, including for cells that don't need
-		// it), and an enabled item never shows its note anyway. A menu is modal, so
-		// nothing underneath it changes while it is open.
+		// it), and an enabled item never shows its note anyway. Value-bound gates
+		// additionally supply a live note for state changes while the menu is open.
 		note := ""
 		if disabled(i) {
 			note = reason(i)
@@ -775,6 +817,9 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 			Enabled: func() bool { return !disabled(i) },
 			Note:    note,
 			Action:  func() { run(i) },
+		}
+		if tr.Cells[i].Gate != nil {
+			item.NoteText = func() string { return reason(i) }
 		}
 		if tr.Numbered {
 			number := strconv.Itoa(i + 1)

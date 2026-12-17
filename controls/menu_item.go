@@ -34,6 +34,10 @@ type MenuItem struct {
 	// enabled.
 	Note string
 
+	// NoteText, when set, supplies the current disabled note instead of Note.
+	// It is read once per disabled row per draw, subject to NoteWhen.
+	NoteText func() string
+
 	// NoteWhen narrows Note to the reason it describes. nil shows Note whenever the
 	// item is disabled; a predicate shows it only when it answers true.
 	//
@@ -172,8 +176,14 @@ func rowSuffix(it MenuItem, enabled bool) string {
 	// The note outranks the ▸: a disabled cascade cannot be opened, so its
 	// marker points at a submenu the user will never see and the note is the
 	// only thing left that says why the item is grey.
-	if it.Note != "" && !enabled && (it.NoteWhen == nil || it.NoteWhen()) {
-		return it.Note
+	if !enabled && (it.NoteWhen == nil || it.NoteWhen()) {
+		note := it.Note
+		if it.NoteText != nil {
+			note = it.NoteText()
+		}
+		if note != "" {
+			return note
+		}
 	}
 	if len(it.Sub) > 0 {
 		return "▸"

@@ -1,0 +1,292 @@
+package containers
+
+import (
+	"errors"
+	"reflect"
+	"slices"
+
+	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
+)
+
+// ChoiceConfig binds a single accepted value to inline cells and popup choices.
+// Getters only read UI state. A nil Current means absent, not the zero value.
+// Context optionally returns a comparable source identity, not a draw counter.
+type ChoiceConfig[T comparable] struct {
+	Values  func() []T
+	Current func() (T, bool)
+	Label   func(T) string
+	Enabled func(T) bool
+	Reason  func(T) string
+	Choose  func(T)
+	Context func() any
+
+	Prefix    string
+	Indicator string
+	Text      func(T, bool) string
+}
+
+type choiceTicket struct {
+	binding *byte
+	context any
+	menu    *byte
+}
+
+// ChoiceSelector composes real ToolRow cells and ContextMenu items. Accepted
+// state stays in Current. SetConfig retires actions without choosing a value.
+// Keep the instance persistent and do not copy it after binding.
+type ChoiceSelector[T comparable] struct {
+	config  ChoiceConfig[T]
+	binding *byte
+	menu    *byte
+
+	inline      *controls.ToolRow
+	inlineStart int
+	inlineCount int
+}
+
+func (c *ChoiceSelector[T]) SetConfig(config ChoiceConfig[T]) {
+	c.config = config
+	c.Invalidate()
+	c.inline = nil
+}
+
+// Invalidate retires captured actions without changing configuration or accepted
+// state. Call it when the owner leaves a source, even if it can return later.
+func (c *ChoiceSelector[T]) Invalidate() {
+	c.binding = new(byte)
+	c.menu = nil
+}
+
+func (c *ChoiceSelector[T]) context() (any, error) {
+	if c.config.Context == nil {
+		return nil, nil
+	}
+	key := c.config.Context()
+	if v := reflect.ValueOf(key); v.IsValid() && !v.Comparable() {
+		return nil, errors.New("choice: context must be comparable")
+	}
+	return key, nil
+}
+
+func (c *ChoiceSelector[T]) values() ([]T, error) {
+	var values []T
+	if c.config.Values != nil {
+		values = c.config.Values()
+	}
+	if len(values) > 0 && c.config.Label == nil {
+		return nil, errors.New("choice: nonempty values require labels")
+	}
+	seen := make(map[T]struct{}, len(values))
+	for _, value := range values {
+		if _, exists := seen[value]; exists {
+			return nil, errors.New("choice: duplicate value")
+		}
+		seen[value] = struct{}{}
+	}
+	return values, nil
+}
+
+func (c *ChoiceSelector[T]) read() ([]T, T, bool, choiceTicket, error) {
+	var current T
+	context, err := c.context()
+	ticket := choiceTicket{binding: c.binding, context: context}
+	if err != nil {
+		return nil, current, false, ticket, err
+	}
+	values, err := c.values()
+	if err != nil {
+		return nil, current, false, ticket, err
+	}
+	present := false
+	if c.config.Current != nil {
+		current, present = c.config.Current()
+	}
+	return values, current, present, ticket, nil
+}
+
+func (c *ChoiceSelector[T]) valid(ticket choiceTicket) bool {
+	if ticket.binding != c.binding || ticket.menu != nil && ticket.menu != c.menu {
+		return false
+	}
+	context, err := c.context()
+	return err == nil && context == ticket.context
+}
+
+func (c *ChoiceSelector[T]) permitted(ticket choiceTicket, value T) (bool, string) {
+	if !c.valid(ticket) {
+		return false, ""
+	}
+	values, err := c.values()
+	if err != nil {
+		return false, err.Error()
+	}
+	if !slices.Contains(values, value) || c.config.Choose == nil {
+		return false, ""
+	}
+	if c.config.Enabled != nil && !c.config.Enabled(value) {
+		if c.config.Reason != nil {
+			return false, c.config.Reason(value)
+		}
+		return false, ""
+	}
+	return true, ""
+}
+
+func (c *ChoiceSelector[T]) choose(ticket choiceTicket, value T) {
+	if allowed, _ := c.permitted(ticket, value); allowed {
+		c.config.Choose(value)
+	}
+}
+
+// InlineCells snapshots presentation, but keeps activation and gates bound to
+// typed values and their source. It reads Current once and never chooses.
+func (c *ChoiceSelector[T]) InlineCells() ([]controls.ToolCell, error) {
+	values, current, present, ticket, err := c.read()
+	if err != nil {
+		return nil, err
+	}
+	cells := make([]controls.ToolCell, 0, len(values))
+	for _, value := range values {
+		cells = append(cells, controls.ToolCell{
+			Label:    c.config.Label(value),
+			Selected: present && value == current,
+			Gate:     func() (bool, string) { return c.permitted(ticket, value) },
+			Action:   func() { c.choose(ticket, value) },
+		})
+	}
+	return cells, nil
+}
+
+// AppendInline binds one span in an existing row. RefreshInline updates that
+// span without replacing surrounding ordinary actions.
+func (c *ChoiceSelector[T]) AppendInline(row *controls.ToolRow) error {
+	cells, err := c.InlineCells()
+	if err != nil {
+		return err
+	}
+	c.inline, c.inlineStart, c.inlineCount = row, len(row.Cells), len(cells)
+	row.Cells = append(row.Cells, cells...)
+	return nil
+}
+
+// RefreshInline silently refreshes the bound span before the parent's layout.
+func (c *ChoiceSelector[T]) RefreshInline() error {
+	if c.inline == nil {
+		return nil
+	}
+	cells, err := c.InlineCells()
+	if err != nil {
+		return err
+	}
+	end := c.inlineStart + c.inlineCount
+	if end > len(c.inline.Cells) {
+		return errors.New("choice: inline binding was replaced")
+	}
+	c.inline.Cells = slices.Replace(c.inline.Cells, c.inlineStart, end, cells...)
+	c.inlineCount = len(cells)
+	return nil
+}
+
+func (c *ChoiceSelector[T]) text(value T, present bool) string {
+	if c.config.Text != nil {
+		return c.config.Text(value, present)
+	}
+	if present && c.config.Label != nil {
+		return c.config.Label(value)
+	}
+	return ""
+}
+
+func (c *ChoiceSelector[T]) indicator() string {
+	if c.config.Indicator != "" {
+		return c.config.Indicator
+	}
+	return "\u25be"
+}
+
+func (c *ChoiceSelector[T]) caption(text string) string {
+	if text != "" {
+		text += " "
+	}
+	if c.config.Prefix != "" {
+		text = c.config.Prefix + " " + text
+	}
+	return text + c.indicator()
+}
+
+// Button binds a selector cell to its actual row. The popup anchor is resolved
+// on activation, including when the button is currently folded into More.
+func (c *ChoiceSelector[T]) Button(row *controls.ToolRow, index int, menu controls.MenuShower, fallback func() core.Rect) controls.ToolCell {
+	_, current, present, ticket, err := c.read()
+	if err != nil {
+		return controls.ToolCell{Label: c.caption(""), Disabled: true, Reason: err.Error()}
+	}
+	return c.button(c.caption(c.text(current, present)), ticket, row, index, menu, fallback)
+}
+
+func (c *ChoiceSelector[T]) button(label string, ticket choiceTicket, row *controls.ToolRow, index int, menu controls.MenuShower, fallback func() core.Rect) controls.ToolCell {
+	return controls.ToolCell{
+		Label: label,
+		Gate: func() (bool, string) {
+			if !c.valid(ticket) {
+				return false, ""
+			}
+			values, err := c.values()
+			if err != nil {
+				return false, err.Error()
+			}
+			return len(values) > 0 && c.config.Choose != nil, ""
+		},
+		Action: func() {
+			if !c.valid(ticket) {
+				return
+			}
+			var bounds core.Rect
+			if fallback != nil {
+				bounds = fallback()
+			}
+			x, y := row.MenuAnchor(index, bounds)
+			if err := c.Show(menu, x, y); err != nil && row.Status != nil {
+				row.Status(err.Error())
+			}
+		},
+	}
+}
+
+// Show validates before replacing menu. Opening again retires older popup
+// actions, but does not invalidate inline cells from the same binding.
+func (c *ChoiceSelector[T]) Show(menu controls.MenuShower, x, y int) error {
+	values, current, present, ticket, err := c.read()
+	if err != nil {
+		return err
+	}
+	if menu == nil {
+		return nil
+	}
+	c.menu = new(byte)
+	ticket.menu = c.menu
+	items := make([]controls.MenuItem, 0, len(values))
+	for _, value := range values {
+		label := c.config.Label(value)
+		if present && value == current {
+			label = controls.ChoiceMark + label
+		}
+		allowed, reason := c.permitted(ticket, value)
+		if allowed {
+			reason = ""
+		}
+		items = append(items, controls.MenuItem{
+			Label:   label,
+			Enabled: func() bool { allowed, _ := c.permitted(ticket, value); return allowed },
+			Note:    reason,
+			NoteText: func() string {
+				_, why := c.permitted(ticket, value)
+				return why
+			},
+			Action: func() { c.choose(ticket, value) },
+		})
+	}
+	menu.Show(x, y, items)
+	return nil
+}
