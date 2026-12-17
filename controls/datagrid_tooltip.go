@@ -19,6 +19,22 @@ type CellTooltipSource interface {
 	CellTooltip(row, col int) string
 }
 
+// CellAltText declares a cell's passive hint, without hover or geometry state.
+// IfClipped shows it only when the rendered cell loses content; an empty Text
+// then previews the cell value. Otherwise an empty Text suppresses the hint.
+type CellAltText struct {
+	Text      string
+	IfClipped bool
+	MaxChars  int // <= 0 uses 300 Unicode characters; Copy and Show Value stay complete
+}
+
+// CellAltTextSource overrides a cell's hint when the second result is true.
+// False retains CellTooltipSource and the ordinary clipped-value preview.
+// SetCellTooltips still controls the grid-wide opt-in.
+type CellAltTextSource interface {
+	CellAltText(row, col int) (CellAltText, bool)
+}
+
 // SetCellTooltips opts into passive previews for clipped data cells.
 // Hints draw through DrawOverlay without taking focus, selection or input.
 func (g *DataGrid) SetCellTooltips(enabled bool) {
@@ -73,18 +89,47 @@ func (g *DataGrid) cellTooltipText() string {
 	if g.cellTip.x <= x || g.cellTip.x >= x+width-1 {
 		return ""
 	}
-	if source, ok := g.rows.(CellTooltipSource); ok {
-		if text := source.CellTooltip(row, col); text != "" {
-			return text
+	// Text-only sources retain their existing preview limit.
+	hint := CellAltText{IfClipped: true, MaxChars: 400}
+	declared := false
+	if source, ok := g.rows.(CellAltTextSource); ok {
+		if alt, supplied := source.CellAltText(row, col); supplied {
+			hint, declared = alt, true
 		}
 	}
-	text := cells[col]
-	available := max(0, width-2)
-	display := g.displayCell(row, col, text, available+1)
-	if !strings.ContainsAny(text, "\r\n\t") && core.DisplayWidthAtMost(display, available+1) <= available {
+	if !declared {
+		if source, ok := g.rows.(CellTooltipSource); ok {
+			if text := source.CellTooltip(row, col); text != "" {
+				hint.Text, hint.IfClipped = text, false
+			}
+		}
+	}
+	if hint.Text == "" && !hint.IfClipped {
 		return ""
 	}
-	return text
+	if hint.IfClipped {
+		text := cells[col]
+		display := g.displayCell(row, col, text, g.colWidths[col]-1)
+		available := max(0, width-2-g.cellTextPadding(col, display))
+		if !strings.ContainsAny(text, "\r\n\t") && core.DisplayWidthAtMost(display, available+1) <= available {
+			return ""
+		}
+	}
+	if hint.Text == "" {
+		hint.Text = cells[col]
+	}
+	limit := hint.MaxChars
+	if limit <= 0 {
+		limit = 300
+	}
+	count := 0
+	for at := range hint.Text {
+		if count == limit {
+			return hint.Text[:at] + "…"
+		}
+		count++
+	}
+	return hint.Text
 }
 
 func (g *DataGrid) drawCellTooltip(s tcell.Screen) {
@@ -97,14 +142,6 @@ func (g *DataGrid) drawCellTooltip(s tcell.Screen) {
 		return
 	}
 	innerWidth := min(76, sw-4)
-	runes := 0
-	for at := range text {
-		if runes == 400 {
-			text = text[:at] + "…"
-			break
-		}
-		runes++
-	}
 	lines := core.WrapParagraphs(text, innerWidth)
 	if limit := min(6, sh-4); len(lines) > limit {
 		lines = lines[:limit]

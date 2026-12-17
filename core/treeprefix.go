@@ -108,3 +108,42 @@ func AppendTreePrefix(dst *strings.Builder, row TreePrefixRow, layout TreePrefix
 		spaces(width - step - 1)
 	}
 }
+
+// Prefixes renders leaf-row decoration from parent-before-child depths.
+// Zero starts a root; negative depths are treated as zero. Depths are not changed.
+func (layout TreePrefixLayout) Prefixes(depths []int) []string {
+	last := make([]bool, len(depths))
+	var stack []int
+	maxDepth := 0
+	for row := len(depths) - 1; row >= 0; row-- {
+		depth := max(0, depths[row])
+		maxDepth = max(maxDepth, depth)
+		for len(stack) > 0 && max(0, depths[stack[len(stack)-1]]) > depth {
+			stack = stack[:len(stack)-1]
+		}
+		last[row] = len(stack) == 0 || max(0, depths[stack[len(stack)-1]]) < depth
+		stack = append(stack, row)
+	}
+	continuation := make([]bool, maxDepth)
+	for i := range continuation {
+		continuation[i] = true
+	}
+	prefixes := make([]string, len(depths))
+	for row, value := range depths {
+		depth := max(0, value)
+		previousDepth := len(continuation)
+		continuation = continuation[:depth]
+		if depth > previousDepth {
+			clear(continuation[previousDepth:])
+		}
+		var prefix strings.Builder
+		AppendTreePrefix(&prefix, TreePrefixRow{
+			Depth: depth, LastSibling: last[row], Continuation: continuation[:max(0, depth-1)],
+		}, layout)
+		prefixes[row] = prefix.String()
+		if depth > 0 {
+			continuation[depth-1] = !last[row]
+		}
+	}
+	return prefixes
+}

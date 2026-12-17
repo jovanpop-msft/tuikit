@@ -18,7 +18,8 @@ import (
 // reaches the permuted view too.
 //
 // It passes NullSource, RowKindSource, CellEmphasisSource, CellForegroundSource
-// CellPrefixSource and CellTooltipSource through, so reordered rows keep their decoration.
+// CellPrefixSource, CellTooltipSource and CellAltTextSource through,
+// so reordered rows keep their decoration.
 type PermutedSource struct {
 	Src  RowSource
 	Perm []int
@@ -71,6 +72,13 @@ func (s PermutedSource) CellTooltip(row, col int) string {
 		return source.CellTooltip(s.Perm[row], col)
 	}
 	return ""
+}
+
+func (s PermutedSource) CellAltText(row, col int) (CellAltText, bool) {
+	if source, ok := s.Src.(CellAltTextSource); ok {
+		return source.CellAltText(s.Perm[row], col)
+	}
+	return CellAltText{}, false
 }
 
 // SetSourceReordered installs rows, the same rows as the grid's in another

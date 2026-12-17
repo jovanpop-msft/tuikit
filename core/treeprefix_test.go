@@ -1,9 +1,42 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestTreePrefixLayoutPrefixes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		layout TreePrefixLayout
+		depths []int
+		want   []string
+	}{
+		{"forest", TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3},
+			[]int{0, 1, 2, 1, 0, 1}, []string{"", "├─ ", "│  └─ ", "└─ ", "", "└─ "}},
+		{"closed ancestor", TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3},
+			[]int{0, 1, 2, 2, 1, 2}, []string{"", "├─ ", "│  ├─ ", "│  └─ ", "└─ ", "   └─ "}},
+		{"layout and negative root", TreePrefixLayout{Indent: 1, RootLeaf: 2, ChildLeaf: 4, LevelWidth: 4},
+			[]int{-1, 1, 2}, []string{"  ", " └─  ", "     └─  "}},
+		{"missing parent after root", TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3},
+			[]int{0, 2}, []string{"", "   └─ "}},
+		{"missing parent in fresh branch", TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3},
+			[]int{0, 1, 3}, []string{"", "└─ ", "      └─ "}},
+		{"partial hierarchy", TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3},
+			[]int{2, 1, 0, 1, 3}, []string{"│  └─ ", "└─ ", "", "└─ ", "      └─ "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := slices.Clone(tc.depths)
+			if got := tc.layout.Prefixes(tc.depths); !slices.Equal(got, tc.want) {
+				t.Fatalf("prefixes = %q, want %q", got, tc.want)
+			}
+			if !slices.Equal(tc.depths, before) {
+				t.Fatal("prefix rendering changed the caller's row depths")
+			}
+		})
+	}
+}
 
 func TestAppendTreePrefix(t *testing.T) {
 	plan := TreePrefixLayout{RootBranch: 2, ChildLeaf: 3, ChildBranch: 5}
