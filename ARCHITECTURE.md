@@ -31,6 +31,17 @@ lazy-load lifecycle or all-record identity index is introduced. DataGrid still
 owns rendering and keyed column refresh, and the host chooses selection collapse
 versus preservation, append/eviction and follow-tail policy.
 
+## Controlled checklists
+
+`containers.ChecklistSelector` binds typed identities to the existing CheckItems
+and ContextMenu. Live checked/order state stays host-controlled, including toggle
+refusals. Staged requests seed once per Show, refresh without reseeding and commit
+an independent copy only through the gated closing action. Missing offered refs
+remain in the draft; even an empty offered set must not hide a nonempty request.
+SetConfig and a new Show retire captured actions. The host resolves the existing
+menu anchor and retains data acquisition, domain validation and persistence;
+there is no second renderer, input router or loading lifecycle.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
