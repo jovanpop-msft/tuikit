@@ -17,12 +17,16 @@ type MenuBar struct {
 	menus     []Menu
 	openMenu  int // -1 = closed
 	hoverMenu int
+	toolbar   *Toolbar
+	gesture   core.Gesture[*Toolbar]
 
 	// press distinguishes a fresh Button1 press, which toggles the header, from a
 	// continued hold over it. Without it, all-motion tracking resends Button1 on
 	// every motion while the button is down, so a click that twitches re-toggles
 	// the header it just opened back closed.
 	press core.PressLatch
+	// Remember source presses without taking an outside UI owner's input.
+	sourcePress core.Gesture[struct{}]
 
 	// menu is the open dropdown (its root box) and any submenu levels under it,
 	// replaced whenever the dropdown opens or switches menus. A dropdown hangs off
@@ -50,7 +54,42 @@ func NewMenuBar() *MenuBar {
 
 // SetBounds positions the menu bar.
 func (mb *MenuBar) SetBounds(x, y, w int) {
-	mb.rect = core.Rect{X: x, Y: y, W: w, H: 1}
+	r := core.Rect{X: x, Y: y, W: w, H: 1}
+	if mb.rect != r {
+		mb.cancelMouse()
+	}
+	mb.rect = r
+	mb.layoutToolbar()
+}
+
+// SetToolbar hosts a borrowed Toolbar in the same row. The bar owns its
+// geometry, drawing and input; callers configure the actual Toolbar's buttons.
+// Replacing it retires the old child's held input without closing resources.
+func (mb *MenuBar) SetToolbar(toolbar *Toolbar) {
+	if mb.toolbar != toolbar {
+		mb.cancelMouse()
+		if mb.toolbar != nil {
+			mb.toolbar.SetBounds(0, 0, 0)
+		}
+		mb.toolbar = toolbar
+		mb.layoutToolbar()
+	}
+}
+
+func (mb *MenuBar) layoutToolbar() {
+	if mb.toolbar != nil {
+		x := min(mb.LabelsEnd()+1, mb.rect.Right())
+		mb.toolbar.SetBounds(x, mb.rect.Y, max(0, mb.rect.Right()-x))
+	}
+}
+
+func (mb *MenuBar) cancelMouse() {
+	mb.gesture.Cancel()
+	mb.sourcePress.Cancel()
+	mb.hoverMenu = -1
+	if mb.toolbar != nil {
+		mb.toolbar.HandleMouseWithFresh(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, tcell.ModNone), false)
+	}
 }
 
 // LabelsEnd returns the column just past the last menu label — the left limit
@@ -63,7 +102,9 @@ func (mb *MenuBar) LabelsEnd() int { return mb.menuHeaderOffset(len(mb.menus)) }
 // menus left openMenu past the end and the next key or mouse event indexed
 // menus[openMenu].
 func (mb *MenuBar) SetMenus(menus []Menu) {
+	mb.cancelMouse()
 	mb.menus = menus
+	mb.layoutToolbar()
 	if mb.hoverMenu >= len(menus) {
 		mb.hoverMenu = -1
 	}
@@ -77,10 +118,11 @@ func (mb *MenuBar) SetMenus(menus []Menu) {
 	items := menus[mb.openMenu].Items
 	root := mb.menu.root()
 	root.items = items
-	if root.hover >= len(items) || (root.hover >= 0 && menuItemSkippable(items[root.hover])) {
+	if root.hover < 0 || root.hover >= len(items) || menuItemSkippable(items[root.hover]) {
 		root.hover = firstSelectableItem(items)
 		mb.menu.reset()
 	}
+	mb.menu.sync(true)
 }
 
 // OverlayActive reports whether a dropdown is open (core.Overlay).
@@ -92,6 +134,7 @@ func (mb *MenuBar) Bounds() core.Rect { return mb.rect }
 
 // Close closes any open dropdown and every submenu under it.
 func (mb *MenuBar) Close() {
+	mb.cancelMouse()
 	mb.openMenu = -1
 	mb.menu.boxes = mb.menu.boxes[:0]
 }
@@ -99,6 +142,7 @@ func (mb *MenuBar) Close() {
 // openDropdown shows menu i's dropdown, highlighting its first selectable
 // item, with the box seeded where it would draw (menuBox.rect).
 func (mb *MenuBar) openDropdown(i int) {
+	mb.cancelMouse()
 	mb.openMenu = i
 	mb.hoverMenu = i
 	items := mb.menus[i].Items
@@ -111,6 +155,7 @@ func (mb *MenuBar) openDropdown(i int) {
 // nothing if there are no menus, or one is already open.
 func (mb *MenuBar) Open() {
 	if mb.openMenu < 0 && len(mb.menus) > 0 {
+		mb.cancelMouse()
 		if mb.OnBeforeOpen != nil {
 			mb.OnBeforeOpen()
 			if len(mb.menus) == 0 { // the hook may SetMenus
@@ -139,21 +184,30 @@ func (mb *MenuBar) Draw(s tcell.Screen) {
 		if i == mb.openMenu || i == mb.hoverMenu {
 			st = theme.StyleMenuSelected()
 		}
-		core.DrawText(s, col, mb.rect.Y, st, label)
+		core.DrawTextClipped(s, col, mb.rect.Y, max(0, mb.rect.Right()-col), st, label)
 		col += core.DisplayWidth(label)
+	}
+	if mb.toolbar != nil {
+		mb.toolbar.Draw(s)
 	}
 }
 
-// DrawOverlay renders the open dropdown, if any. Must be called after every
-// other panel has drawn, so the dropdown isn't painted over.
+// DrawOverlay renders the open dropdown or the hosted toolbar's hint. Call it
+// after every other panel has drawn, so the overlay isn't painted over.
 func (mb *MenuBar) DrawOverlay(s tcell.Screen) {
 	if mb.openMenu < 0 || mb.openMenu >= len(mb.menus) {
+		if mb.toolbar != nil {
+			mb.toolbar.DrawOverlay(s)
+		}
 		return
 	}
+	s.HideCursor()
 	root := mb.menu.root()
 	w := root.measure(dropdownMinW)
-	root.place(s, mb.dropdownColumn(mb.openMenu, w), mb.rect.Y+1, w, true)
-	mb.menu.draw(s)
+	moved := root.place(s, mb.dropdownColumn(mb.openMenu, w), mb.rect.Y+1, w, true)
+	if mb.menu.draw(s) || moved {
+		mb.cancelMouse()
+	}
 }
 
 // menuHeaderOffset returns the column where the dropdown for menu index idx
@@ -174,9 +228,16 @@ func (mb *MenuBar) dropdownRect() core.Rect {
 	return mb.menu.root().rect
 }
 
-// HandleKey processes keyboard when a dropdown is open.
+// HandleKey opens the bar on F10 and processes an open dropdown.
+// Shift+F10 remains available for the focused control's context menu.
 func (mb *MenuBar) HandleKey(ev *tcell.EventKey) bool {
 	if mb.openMenu < 0 {
+		if ev.Key() == tcell.KeyF10 && ev.Modifiers()&tcell.ModShift == 0 {
+			if mb.rect.W > 0 {
+				mb.Open()
+			}
+			return true
+		}
 		return false
 	}
 	switch res, run := mb.menu.handleKey(ev); res {
@@ -210,23 +271,67 @@ func (mb *MenuBar) HandleKey(ev *tcell.EventKey) bool {
 // dropdown is open every event is swallowed, so nothing underneath can react or
 // take focus; a hover outside never closes it, only a click does.
 func (mb *MenuBar) HandleMouse(ev *tcell.EventMouse) bool {
+	held := mb.press.Held()
+	mb.press.Release(ev)
+	return mb.handleMouse(ev, mb.press.Fresh(ev), held)
+}
+
+// HandleMouseWithFresh uses the router's existing verdict instead of
+// reclassifying a held press as a new one.
+func (mb *MenuBar) HandleMouseWithFresh(ev *tcell.EventMouse, fresh bool) bool {
+	_, held := mb.gesture.Owner()
+	mb.press.Release(ev)
+	return mb.handleMouse(ev, fresh, held)
+}
+
+func (mb *MenuBar) handleMouse(ev *tcell.EventMouse, fresh, held bool) bool {
 	mx, my := ev.Position()
 	wasOpen := mb.openMenu >= 0
-
-	held := mb.press.Held()
-	released := mb.press.Release(ev)
+	released := ev.Buttons() == tcell.ButtonNone
+	fresh = fresh && ev.Buttons() == tcell.Button1
+	mb.hoverMenu = -1
+	if released {
+		mb.sourcePress.Release()
+	} else if wasOpen && mb.sourcePress.Cancelled() {
+		return true
+	}
+	mb.sourcePress.ArmButton(ev, struct{}{}, tcell.Button2)
+	if fresh && !wasOpen && !mb.rect.Contains(mx, my) {
+		mb.sourcePress.Arm(ev, struct{}{})
+	}
+	if released {
+		mb.gesture.Release()
+		if mb.toolbar != nil {
+			childEv := ev
+			if wasOpen {
+				childEv = core.ReleaseNowhere(ev)
+			}
+			mb.toolbar.HandleMouseWithFresh(childEv, false)
+		}
+	} else if mb.gesture.Cancelled() {
+		return true
+	} else if owner, captured := mb.gesture.Owner(); captured && owner != nil {
+		return mb.gesture.Route(ev, func(ev *tcell.EventMouse, toolbar *Toolbar) {
+			toolbar.HandleMouseWithFresh(ev, false)
+		})
+	}
+	if fresh && (wasOpen || mb.rect.Contains(mx, my)) {
+		mb.gesture.Arm(ev, nil)
+	}
 
 	// Cleared off the bar's row as well, or a label stays lit after the pointer
 	// leaves it downwards.
-	mb.hoverMenu = -1
-	if my == mb.rect.Y {
+	if mb.rect.Contains(mx, my) {
 		col := mb.rect.X + 1
 		for i, m := range mb.menus {
 			label := " " + m.Label + " "
 			labelW := core.DisplayWidth(label)
 			if mx >= col && mx < col+labelW {
 				mb.hoverMenu = i
-				if mb.press.Fresh(ev) {
+				if mb.toolbar != nil {
+					mb.toolbar.HandleMouseWithFresh(core.ReleaseNowhere(ev), false)
+				}
+				if fresh {
 					if mb.openMenu == i {
 						mb.Close()
 					} else {
@@ -250,9 +355,18 @@ func (mb *MenuBar) HandleMouse(ev *tcell.EventMouse) bool {
 		// still dismisses an open menu. Only a right-click falls through
 		// (outsideMenu).
 		if !wasOpen {
+			if mb.toolbar != nil {
+				if !released {
+					if fresh && mb.toolbar.Bounds().Contains(mx, my) {
+						mb.gesture.Arm(ev, mb.toolbar)
+					}
+					return mb.toolbar.HandleMouseWithFresh(ev, fresh)
+				}
+				return held && mb.toolbar.Bounds().Contains(mx, my)
+			}
 			return false
 		}
-		dismiss, consumed := outsideMenu(ev)
+		dismiss, consumed := outsideMenu(ev, fresh)
 		if dismiss {
 			mb.Close()
 		}
@@ -264,13 +378,13 @@ func (mb *MenuBar) HandleMouse(ev *tcell.EventMouse) bool {
 		if !inside {
 			// Motion outside is swallowed while the dropdown is open: the bar
 			// owns the pointer until it closes.
-			dismiss, consumed := outsideMenu(ev)
+			dismiss, consumed := outsideMenu(ev, fresh)
 			if dismiss {
 				mb.Close()
 			}
 			return consumed || ev.Buttons() == tcell.ButtonNone
 		}
-		dismiss, run := mb.menu.handleMouse(ev, level, item, mb.press.Fresh(ev))
+		dismiss, run := mb.menu.handleMouse(ev, level, item, fresh)
 		if dismiss {
 			mb.Close()
 		}

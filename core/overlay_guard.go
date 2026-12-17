@@ -23,9 +23,17 @@ type OverlayGuard[S comparable] struct{ at S }
 //
 // Call it before any routing; snap reads the layers as they stand now.
 func (g *OverlayGuard[S]) Drop(ev *tcell.EventMouse, fresh bool, snap func() S) bool {
+	return g.DropWithHeld(ev, fresh, false, snap)
+}
+
+// DropWithHeld also rejects a wheel event from a held press after a layer
+// change. Pass fresh and held from the router's existing PressLatch.
+// Independent wheel events still pass without reading snap.
+func (g *OverlayGuard[S]) DropWithHeld(ev *tcell.EventMouse, fresh, held bool, snap func() S) bool {
 	if fresh {
 		g.at = snap()
 		return false
 	}
-	return ev.Buttons() == tcell.Button1 && snap() != g.at
+	const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
+	return (ev.Buttons() == tcell.Button1 || held && ev.Buttons()&wheels != 0) && snap() != g.at
 }

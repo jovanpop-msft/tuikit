@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -29,6 +30,181 @@ func openTallMenuBar(n, h int, ran *string) (*MenuBar, *tuikittest.Screen) {
 	s := tuikittest.NewScreen(80, h)
 	mb.DrawOverlay(s)
 	return mb, s
+}
+
+func TestMenuHeightResizeRetiresHeldInput(t *testing.T) {
+	for _, kind := range []string{"bar", "context"} {
+		for _, integrated := range []bool{false, true} {
+			for _, submenu := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%t/%t", kind, integrated, submenu), func(t *testing.T) {
+					keeps, actions := 0, 0
+					items := make([]MenuItem, 24)
+					for i := range items {
+						items[i].Label = "Filler"
+					}
+					items[0] = MenuItem{Label: "RESIZE KEEP", KeepOpen: true, Action: func() { keeps++ }}
+					items[1] = MenuItem{Label: "RESIZE ACTION", Action: func() { actions++ }}
+					if submenu {
+						items = []MenuItem{{Label: "Branch", Sub: items}, {Label: "Root stays"}}
+					}
+					var router core.PressLatch
+					var draw func(tcell.Screen)
+					var active func() bool
+					var dispatch func(*tcell.EventMouse) bool
+					if kind == "bar" {
+						bar := NewMenuBar()
+						bar.SetMenus([]Menu{{Label: "File", Items: items}})
+						bar.SetBounds(0, 0, 80)
+						bar.Open()
+						draw, active, dispatch = bar.DrawOverlay, bar.OverlayActive, bar.HandleMouse
+						if integrated {
+							dispatch = func(ev *tcell.EventMouse) bool {
+								router.Release(ev)
+								return bar.HandleMouseWithFresh(ev, router.Fresh(ev))
+							}
+						}
+					} else {
+						menu := new(ContextMenu)
+						menu.Show(1, 1, items)
+						draw, active, dispatch = menu.DrawOverlay, menu.OverlayActive, menu.HandleMouse
+						if integrated {
+							dispatch = func(ev *tcell.EventMouse) bool {
+								router.Release(ev)
+								fresh := router.Fresh(ev)
+								return menu.HandleMouseWithFresh(ev, fresh, router.Held())
+							}
+						}
+					}
+					mouse := func(x, y int, buttons tcell.ButtonMask) {
+						dispatch(tcell.NewEventMouse(x, y, buttons, 0))
+					}
+					s := tuikittest.NewScreen(80, 18)
+					draw(s)
+					if submenu {
+						x, y, found := s.Find("Branch")
+						if !found {
+							t.Fatal("setup: submenu parent is missing")
+						}
+						mouse(x, y, tcell.ButtonNone)
+						draw(s)
+					}
+					x, y, found := s.Find("RESIZE KEEP")
+					if !found {
+						t.Fatal("setup: actual scrollable menu is missing")
+					}
+					mouse(x, y, tcell.Button1)
+					if keeps != 1 || !active() {
+						t.Fatal("setup: original press did not retain the menu")
+					}
+					s.SetSize(80, 8)
+					s.Clear()
+					draw(s)
+					x, y, found = s.Find("RESIZE KEEP")
+					if !found {
+						t.Fatal("setup: resized menu did not retain its selected item")
+					}
+					mouse(x, y, tcell.WheelDown)
+					s.Clear()
+					draw(s)
+					if _, _, found := s.Find("RESIZE KEEP"); !found || keeps != 1 || actions != 0 {
+						t.Fatal("old held input scrolled the height-resized menu")
+					}
+					mouse(x, y, tcell.ButtonNone)
+					mouse(x, y, tcell.WheelDown)
+					s.Clear()
+					draw(s)
+					if _, _, found := s.Find("RESIZE KEEP"); found {
+						t.Fatal("first independent wheel after release did not scroll")
+					}
+					mouse(x, y, tcell.WheelUp)
+					s.Clear()
+					draw(s)
+					x, y, found = s.Find("RESIZE ACTION")
+					if !found {
+						t.Fatal("setup: fresh action is not drawn")
+					}
+					mouse(x, y, tcell.Button1)
+					if keeps != 1 || actions != 1 || active() {
+						t.Fatal("first fresh action after resized release did not work")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestContextMenuRetiresHeldRightSource(t *testing.T) {
+	for _, integrated := range []bool{false, true} {
+		for _, replacement := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%t/%t", integrated, replacement), func(t *testing.T) {
+				items := make([]MenuItem, 24)
+				for i := range items {
+					items[i].Label = "Filler"
+				}
+				items[0].Label = "RIGHT SOURCE"
+				menu := new(ContextMenu)
+				menu.Show(1, 1, items)
+				s := tuikittest.NewScreen(80, 18)
+				if replacement {
+					s.SetSize(80, 40)
+				}
+				menu.DrawOverlay(s)
+				dispatch := menu.HandleMouse
+				var router core.PressLatch
+				if integrated {
+					dispatch = func(ev *tcell.EventMouse) bool {
+						router.Release(ev)
+						fresh := router.Fresh(ev)
+						return menu.HandleMouseWithFresh(ev, fresh, router.Held())
+					}
+				}
+				mouse := func(x, y int, buttons tcell.ButtonMask) {
+					dispatch(tcell.NewEventMouse(x, y, buttons, 0))
+				}
+				x, y, found := s.Find("RIGHT SOURCE")
+				if !found {
+					t.Fatal("setup: original right source is missing")
+				}
+				mouse(x, y, tcell.Button2)
+				if replacement {
+					menu.Show(1, 1, items)
+				} else {
+					s.SetSize(80, 8)
+				}
+				s.Clear()
+				menu.DrawOverlay(s)
+				x, y, found = s.Find("RIGHT SOURCE")
+				if !found || !menu.OverlayActive() {
+					t.Fatal("setup: replacement source is missing")
+				}
+				if replacement {
+					mouse(79, 39, tcell.Button2)
+					if !menu.OverlayActive() {
+						t.Fatal("old right-held motion dismissed the replacement menu")
+					}
+					mouse(79, 39, tcell.ButtonNone)
+					mouse(79, 39, tcell.Button2)
+					if menu.OverlayActive() {
+						t.Fatal("fresh outside right press did not dismiss the replacement")
+					}
+					return
+				}
+				mouse(x, y, tcell.WheelDown)
+				s.Clear()
+				menu.DrawOverlay(s)
+				if _, _, found := s.Find("RIGHT SOURCE"); !found || !menu.OverlayActive() {
+					t.Fatal("old right-held wheel scrolled the replacement menu")
+				}
+				mouse(x, y, tcell.ButtonNone)
+				mouse(x, y, tcell.WheelDown)
+				s.Clear()
+				menu.DrawOverlay(s)
+				if _, _, found := s.Find("RIGHT SOURCE"); found {
+					t.Fatal("independent wheel after right release did not scroll")
+				}
+			})
+		}
+	}
 }
 
 func TestDropdownTallerThanTheScreenIsClampedToIt(t *testing.T) {
@@ -305,5 +481,43 @@ func TestMenuEnabledRunsOncePerItemPerDraw(t *testing.T) {
 	mb.DrawOverlay(s)
 	if calls != len(items) {
 		t.Errorf("MenuBar draw: Enabled called %d times for %d items, want once each", calls, len(items))
+	}
+}
+
+func TestMenuCascadeEnabledRunsOncePerDraw(t *testing.T) {
+	for _, host := range []string{"bar", "context"} {
+		t.Run(host, func(t *testing.T) {
+			calls := 0
+			enabled := func() bool { calls++; return true }
+			items := []MenuItem{{Label: "Parent", Enabled: enabled, Sub: []MenuItem{
+				{Label: "First", Enabled: enabled}, {Label: "Second", Enabled: enabled},
+			}}}
+			var draw func(tcell.Screen)
+			var mouse func(*tcell.EventMouse) bool
+			if host == "bar" {
+				mb := NewMenuBar()
+				mb.SetBounds(0, 0, 80)
+				mb.SetMenus([]Menu{{Label: "File", Items: items}})
+				mb.Open()
+				mb.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+				draw, mouse = mb.DrawOverlay, mb.HandleMouse
+			} else {
+				cm := new(ContextMenu)
+				cm.Show(2, 2, items)
+				cm.SetHover(0)
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+				draw, mouse = cm.DrawOverlay, cm.HandleMouse
+			}
+			calls = 0
+			draw(tuikittest.NewScreen(80, 24))
+			if calls != 3 {
+				t.Errorf("cascade drawing evaluated eligibility %d times, want once per row", calls)
+			}
+			calls = 0
+			mouse(tcell.NewEventMouse(79, 23, tcell.ButtonNone, 0))
+			if calls != 0 {
+				t.Errorf("motion outside the cascade evaluated eligibility %d times", calls)
+			}
+		})
 	}
 }

@@ -99,16 +99,19 @@ type Menu struct {
 }
 
 // outsideMenu reports what an open menu (a MenuBar dropdown, a ContextMenu)
-// does with an event outside it, per core.MouseHandler: any button press
+// does with an event outside it, per core.MouseHandler: a fresh button press
 // dismisses the menu; a right-click then falls through (consumed false) so the
 // host can open a new menu where it landed, and anything else is consumed. A
-// wheel tick is consumed without dismissing. Plain motion is left to the
-// caller (dismiss and consumed both false).
-func outsideMenu(ev *tcell.EventMouse) (dismiss, consumed bool) {
+// wheel tick or held Button1 is consumed without dismissing. Plain motion is
+// left to the caller (dismiss and consumed both false). fresh is the existing
+// router or menu latch's Button1 verdict.
+func outsideMenu(ev *tcell.EventMouse, fresh bool) (dismiss, consumed bool) {
 	switch b := ev.Buttons(); {
 	case b == tcell.ButtonNone:
 		return false, false
 	case b&(tcell.WheelUp|tcell.WheelDown|tcell.WheelLeft|tcell.WheelRight) != 0:
+		return false, true
+	case b == tcell.Button1 && !fresh:
 		return false, true
 	default:
 		return true, b != tcell.Button2

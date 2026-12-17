@@ -193,6 +193,7 @@ func TestRightClickInsideAMarkedSelectionKeepsIt(t *testing.T) {
 		}
 	}
 
+	g.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
 	g.ctxMenu.Hide()
 	x, y = rowXY(g, 4)
 	g.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))

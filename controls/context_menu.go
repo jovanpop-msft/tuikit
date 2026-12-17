@@ -25,13 +25,17 @@ type ContextMenu struct {
 	// popup up, and tcell's all-motion tracking resends Button1 on every motion
 	// while held, so without the latch a press that twitches over a leaf item would
 	// fire its Action repeatedly.
-	press core.PressLatch
+	press       core.PressLatch
+	sourcePress core.OverlayGuard[int]
+	rightPress  core.Gesture[struct{}]
 
-	// refresh rebuilds the items after a KeepOpen item acts (SetRefresh); shows
-	// counts Show calls, so an action that re-shows a menu of its own is not
-	// then overwritten by the refresh of the one it replaced.
-	refresh func() []MenuItem
-	shows   int
+	// A new showing or moved layout retires input and refresh callbacks, so an
+	// action cannot overwrite the menu that replaced the one it came from.
+	refresh    func() []MenuItem
+	generation int
+
+	// Showing from an input callback replaces its source, even after Hide.
+	inputDepth int
 }
 
 // contextMenuMinW is a context menu's (and every submenu's) narrowest box.
@@ -39,37 +43,48 @@ const contextMenuMinW = 20
 
 // Show displays the menu at (x,y) with the given items.
 func (cm *ContextMenu) Show(x, y int, items []MenuItem) {
+	if !cm.visible && cm.inputDepth == 0 {
+		cm.press.Clear()
+		cm.rightPress.Release()
+	} else {
+		cm.rightPress.Cancel()
+	}
 	cm.x, cm.y = x, y
 	cm.menu.setRoot(items, -1)
 	root := cm.menu.root()
 	root.rect = core.Rect{X: x, Y: y, W: root.liveWidth(contextMenuMinW), H: len(items) + 2}
 	cm.visible = true
-	cm.press.Clear()
 	cm.refresh = nil
-	cm.shows++
+	cm.generation++
 }
 
 // CancelMouseDrag forgets the held press without dismissing the menu.
-func (cm *ContextMenu) CancelMouseDrag() { cm.press.Clear() }
+func (cm *ContextMenu) CancelMouseDrag() {
+	cm.press.Clear()
+	cm.rightPress.Release()
+}
 
 // SetRefresh gives the menu just shown a way to rebuild its items: after a
 // KeepOpen item's action runs, the menu replaces its items with build()'s and
 // redraws in place, the highlight and scroll kept — so a checklist's ☑/☐
 // follows each tick without the host re-showing it. Show clears it; call it
-// after Show.
+// after Show. A Show or Hide from either callback wins over the refresh.
 func (cm *ContextMenu) SetRefresh(build func() []MenuItem) { cm.refresh = build }
 
 // keep runs a KeepOpen item's action, then rebuilds the items from refresh
-// unless the action closed the menu or showed another.
+// unless either callback closed the menu or showed another.
 func (cm *ContextMenu) keep(run func()) {
-	shows := cm.shows
+	generation := cm.generation
 	if run != nil {
 		run()
 	}
-	if !cm.visible || cm.shows != shows || cm.refresh == nil {
+	if !cm.visible || cm.generation != generation || cm.refresh == nil {
 		return
 	}
 	items := cm.refresh()
+	if !cm.visible || cm.generation != generation {
+		return
+	}
 	root := cm.menu.root()
 	root.items = items
 	if root.hover >= len(items) || (root.hover >= 0 && menuItemSkippable(items[root.hover])) {
@@ -79,7 +94,7 @@ func (cm *ContextMenu) keep(run func()) {
 	// re-places it.
 	root.rect.W = root.liveWidth(contextMenuMinW)
 	root.rect.H = len(items) + 2
-	cm.menu.sync()
+	cm.menu.sync(true)
 }
 
 // SetHover puts the keyboard cursor on item i, for a caller that rebuilds and
@@ -97,6 +112,7 @@ func (cm *ContextMenu) SetHover(i int) {
 
 // Hide dismisses the menu and every submenu open under it.
 func (cm *ContextMenu) Hide() {
+	cm.rightPress.Cancel()
 	cm.visible = false
 	if len(cm.menu.boxes) > 0 {
 		cm.menu.reset()
@@ -131,8 +147,11 @@ func (cm *ContextMenu) DrawOverlay(s tcell.Screen) {
 	if x+w > sw {
 		x = sw - w
 	}
-	root.place(s, x, cm.y, w, false)
-	cm.menu.draw(s)
+	moved := root.place(s, x, cm.y, w, false)
+	if cm.menu.draw(s) || moved {
+		cm.generation++
+		cm.rightPress.Cancel()
+	}
 }
 
 // drawnRect returns the root box as DrawOverlay last placed it.
@@ -144,6 +163,8 @@ func (cm *ContextMenu) HandleKey(ev *tcell.EventKey) bool {
 	if !cm.visible {
 		return false
 	}
+	cm.inputDepth++
+	defer func() { cm.inputDepth-- }()
 	switch res, run := cm.menu.handleKey(ev); res {
 	case menuKeyDismiss:
 		cm.Hide()
@@ -163,25 +184,47 @@ func (cm *ContextMenu) HandleMouse(ev *tcell.EventMouse) bool {
 	if !cm.visible {
 		return false
 	}
-	mx, my := ev.Position()
 	cm.press.Release(ev)
+	fresh := cm.press.Fresh(ev)
+	return cm.HandleMouseWithFresh(ev, fresh, cm.press.Held())
+}
 
+// HandleMouseWithFresh uses fresh and held from the router's existing PressLatch.
+// Standalone callers use HandleMouse instead.
+func (cm *ContextMenu) HandleMouseWithFresh(ev *tcell.EventMouse, fresh, held bool) bool {
+	if !cm.visible {
+		return false
+	}
+	fresh = fresh && ev.Buttons() == tcell.Button1
+	if ev.Buttons() == tcell.ButtonNone {
+		cm.rightPress.Release()
+	} else if cm.rightPress.Cancelled() {
+		return true
+	}
+	cm.rightPress.ArmButton(ev, struct{}{}, tcell.Button2)
+	if cm.sourcePress.DropWithHeld(ev, fresh, held, func() int { return cm.generation }) {
+		return true
+	}
+	cm.inputDepth++
+	defer func() { cm.inputDepth-- }()
+
+	mx, my := ev.Position()
 	level, item, inside := cm.menu.hit(mx, my)
 	if !inside {
-		// A click outside dismisses the menu and stops there: it must not also reach
+		// A fresh click outside dismisses the menu and stops there: it must not also reach
 		// whatever it landed on (see ModalDialog.ConsumeOutsideClick, which likewise
 		// consumes). A right-click dismisses and falls through, so the host can open
 		// the next menu where it landed; a wheel tick is swallowed rather than
 		// scrolling the pane the menu is anchored to. Motion with no button held
 		// still falls through, so hover tracking elsewhere keeps working while the
 		// menu is open.
-		dismiss, consumed := outsideMenu(ev)
+		dismiss, consumed := outsideMenu(ev, fresh)
 		if dismiss {
 			cm.Hide()
 		}
 		return consumed
 	}
-	switch dismiss, run := cm.menu.handleMouse(ev, level, item, cm.press.Fresh(ev)); {
+	switch dismiss, run := cm.menu.handleMouse(ev, level, item, fresh); {
 	case dismiss:
 		cm.Hide()
 		if run != nil {

@@ -87,6 +87,16 @@ func (g *DataGrid) requestCopy(text string) {
 	}
 }
 
+func (g *DataGrid) showCellContextMenu(x, y int) bool {
+	generation := g.mouseGeneration
+	items := g.cellContextMenuItems()
+	if generation != g.mouseGeneration {
+		return false
+	}
+	g.ctxMenu.Show(x, y, items)
+	return true
+}
+
 // cellContextMenuItems builds the right-click (or Ctrl+Space) menu for a
 // selected cell/block: "Copy" only when OnCopyRequest is wired, "Show Value" only
 // for a single cell (a block or multi-row Ctrl+click selection has no one cell's
@@ -152,17 +162,22 @@ func (g *DataGrid) gridContextMenuItems() []MenuItem {
 // ends the mouse press first: called from inside a press, the release then goes
 // to the popup or the host's tab instead, and the held gesture would survive to
 // take the grid's next click for a drag continuation that pairs with nothing.
+// A menu callback instead keeps its source capture until the physical release.
 func (g *DataGrid) ShowValue() {
-	g.gesture.Release()
+	if g.ctxMenu.inputDepth == 0 {
+		g.gesture.Release()
+	}
 	g.openViewer()
 }
 
 // ShowText opens the read-only value viewer for host-supplied text, using the
 // same overlay routing and clipboard support as ShowValue.
 func (g *DataGrid) ShowText(title, text string) {
-	g.gesture.Release()
+	if g.ctxMenu.inputDepth == 0 {
+		g.gesture.Release()
+	}
 	g.ClearCellTooltip()
-	g.viewer.Show(title, text)
+	g.viewer.show(title, text, g.ctxMenu.inputDepth > 0 && g.parentMousePress.Held())
 }
 
 // openViewer shows the selected cell's text in the grid's ValueViewer, titled
@@ -172,6 +187,7 @@ func (g *DataGrid) openViewer() {
 	if g.parentRowFocused() {
 		return
 	}
+	generation := g.mouseGeneration
 	// Row, not rows.Row: nil past the end, as on an empty grid or after a refresh
 	// shrank the source under an open menu.
 	cells := g.Row(g.selRow)
@@ -187,7 +203,10 @@ func (g *DataGrid) openViewer() {
 		g.OnShowValue(g.selCol, header, cells[g.selCol]) {
 		return
 	}
-	g.viewer.Show(header, cells[g.selCol])
+	if generation != g.mouseGeneration {
+		return
+	}
+	g.viewer.show(header, cells[g.selCol], g.ctxMenu.inputDepth > 0 && g.parentMousePress.Held())
 }
 
 // DrawOverlay renders the "Show Value" popup and the right-click context menu,

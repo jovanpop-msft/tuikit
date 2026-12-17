@@ -112,6 +112,58 @@ func TestValueViewerHintPressDraggedOntoCloseStaysOpen(t *testing.T) {
 	}
 }
 
+func TestValueViewerVisibleReplacementRetiresGesture(t *testing.T) {
+	for _, input := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+	}{
+		{"held close motion", tcell.Button1},
+		{"held text wheel", tcell.WheelDown},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			var v ValueViewer
+			v.Show("Original", "ORIGINAL_TOP"+strings.Repeat("\nOriginal filler", 40))
+			s := tuikittest.NewScreen(80, 24)
+			v.DrawOverlay(s)
+			x, y, found := s.Find("ORIGINAL_TOP")
+			if !found {
+				t.Fatal("setup: original viewer text is not drawn")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			v.Show("Replacement", "NEW_VIEWER_TOP"+strings.Repeat("\nReplacement filler", 40))
+			s.Clear()
+			v.DrawOverlay(s)
+			tx, ty, hasText := s.Find("NEW_VIEWER_TOP")
+			cx, cy, hasClose := s.Find("[ " + Strings.ViewerClose + " ]")
+			if !hasText || !hasClose {
+				t.Fatal("setup: replacement viewer is not drawn")
+			}
+			x, y = cx+1, cy
+			if input.buttons == tcell.WheelDown {
+				x, y = tx+1, ty
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, input.buttons, 0))
+			s.Clear()
+			v.DrawOverlay(s)
+			if _, _, found := s.Find("NEW_VIEWER_TOP"); !found || !v.OverlayActive() {
+				t.Fatal("old standalone viewer input closed or scrolled replacement content")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			v.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelDown, 0))
+			s.Clear()
+			v.DrawOverlay(s)
+			if _, _, found := s.Find("NEW_VIEWER_TOP"); found {
+				t.Fatal("first independent viewer wheel after release did not scroll")
+			}
+			v.HandleMouse(tcell.NewEventMouse(tx+1, ty, tcell.WheelUp, 0))
+			v.HandleMouse(tcell.NewEventMouse(cx+1, cy, tcell.Button1, 0))
+			if v.OverlayActive() {
+				t.Fatal("replacement viewer refused its first fresh Close")
+			}
+		})
+	}
+}
+
 // A re-Show after a press closed the popup, its release never delivered,
 // takes its first click: the closing gesture does not survive the showing.
 func TestValueViewerReshowAfterPressCloseTakesFirstClick(t *testing.T) {

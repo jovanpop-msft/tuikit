@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -114,6 +115,213 @@ func TestKeepOpenActionThatReshowsOrHidesIsNotOverwritten(t *testing.T) {
 	}
 }
 
+func TestKeepOpenRefreshDoesNotOverwriteReplacementMenu(t *testing.T) {
+	cm := new(ContextMenu)
+	oldCalls, newCalls := 0, 0
+	cm.Show(0, 0, []MenuItem{{
+		Label: "Old action", KeepOpen: true, Action: func() { oldCalls++ },
+	}})
+	cm.SetRefresh(func() []MenuItem {
+		cm.Show(30, 4, []MenuItem{{
+			Label: "New action", Action: func() { newCalls++ },
+		}})
+		return []MenuItem{{Label: "Stale returned action", Action: func() { oldCalls++ }}}
+	})
+	cm.SetHover(0)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	s := tuikittest.NewScreen(80, 12)
+	cm.DrawOverlay(s)
+	if _, _, found := s.Find("New action"); !found || !cm.OverlayActive() || oldCalls != 1 {
+		t.Fatal("refresh return overwrote the newly shown menu")
+	}
+	if _, _, found := s.Find("Stale returned action"); found {
+		t.Fatal("superseded refresh data was drawn in the replacement menu")
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if newCalls != 1 || oldCalls != 1 || cm.OverlayActive() {
+		t.Fatal("the replacement's visible action did not own the next input")
+	}
+}
+
+func TestKeepOpenRefreshThatHidesDoesNotEvaluateDetachedItems(t *testing.T) {
+	cm := new(ContextMenu)
+	cm.Show(0, 0, []MenuItem{{Label: "Old action", KeepOpen: true}})
+	cm.SetRefresh(func() []MenuItem {
+		cm.Hide()
+		return []MenuItem{{
+			Label: "Detached action", Enabled: func() bool {
+				t.Fatal("dismissed refresh evaluated detached source eligibility")
+				return false
+			},
+		}}
+	})
+	cm.SetHover(0)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if cm.OverlayActive() {
+		t.Fatal("a refresh that hid the menu left an active overlay")
+	}
+	calls := 0
+	cm.Show(30, 4, []MenuItem{{Label: "New action", Action: func() { calls++ }}})
+	cm.SetHover(0)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if calls != 1 || cm.OverlayActive() {
+		t.Fatal("the first newly shown menu after dismissal did not work")
+	}
+}
+
+func TestContextMenuReplacementRetiresCapturedInput(t *testing.T) {
+	for _, source := range []string{"keep action", "closing action", "refresh", "external", "key action"} {
+		for _, input := range []string{"held button", "held wheel"} {
+			t.Run(source+"/"+input, func(t *testing.T) {
+				cm := new(ContextMenu)
+				oldCalls, newCalls := 0, 0
+				items := make([]MenuItem, 24)
+				for i := range items {
+					items[i] = MenuItem{Label: "New filler", Action: func() { newCalls++ }}
+				}
+				items[0].Label = "New first"
+				show := func() { cm.Show(30, 2, items) }
+				old := []MenuItem{{
+					Label: "Old action", KeepOpen: source != "closing action",
+					Action: func() {
+						oldCalls++
+						if source == "keep action" || source == "closing action" {
+							show()
+						}
+					},
+				}}
+				if source == "key action" {
+					old = append(old, MenuItem{Label: "Replace", Action: show})
+				}
+				cm.Show(0, 0, old)
+				if source == "refresh" {
+					cm.SetRefresh(func() []MenuItem {
+						show()
+						return []MenuItem{{Label: "Stale returned action"}}
+					})
+				}
+				s := tuikittest.NewScreen(80, 16)
+				cm.DrawOverlay(s)
+				x, y, found := s.Find("Old action")
+				if !found {
+					t.Fatal("setup: original action is not drawn")
+				}
+				cm.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				switch source {
+				case "external":
+					show()
+				case "key action":
+					cm.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+					cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				}
+				s.Clear()
+				cm.DrawOverlay(s)
+				x, y, found = s.Find("New first")
+				if !found || !cm.OverlayActive() || oldCalls != 1 {
+					t.Fatal("setup: original input did not show the actual replacement")
+				}
+				buttons := tcell.Button1
+				if input == "held wheel" {
+					buttons = tcell.WheelDown
+				}
+				cm.HandleMouse(tcell.NewEventMouse(x, y, buttons, 0))
+				s.Clear()
+				cm.DrawOverlay(s)
+				if _, _, found := s.Find("New first"); !found || !cm.OverlayActive() || newCalls != 0 {
+					t.Fatal("old captured input activated or scrolled the replacement menu")
+				}
+				cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				if newCalls != 0 || !cm.OverlayActive() {
+					t.Fatal("old captured input selected an action in the replacement menu")
+				}
+				cm.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				if input == "held wheel" {
+					cm.HandleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, 0))
+					s.Clear()
+					cm.DrawOverlay(s)
+					if _, _, found := s.Find("New first"); found {
+						t.Fatal("first independent wheel after release did not scroll")
+					}
+					cm.HandleMouse(tcell.NewEventMouse(x, y, tcell.WheelUp, 0))
+				}
+				cm.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				if newCalls != 1 || oldCalls != 1 || cm.OverlayActive() {
+					t.Fatal("first fresh replacement click after release did not work")
+				}
+			})
+		}
+	}
+}
+
+func TestContextMenuRouterVerdictsSurviveNewLifecycle(t *testing.T) {
+	cm := new(ContextMenu)
+	cm.Show(0, 0, []MenuItem{{Label: "Old action"}})
+	cm.HandleMouseWithFresh(tcell.NewEventMouse(2, 1, tcell.Button1, 0), true, true)
+	if cm.OverlayActive() {
+		t.Fatal("setup: original closing action did not hide the menu")
+	}
+	calls := 0
+	items := make([]MenuItem, 24)
+	for i := range items {
+		items[i] = MenuItem{Label: "Router filler", Action: func() { calls++ }}
+	}
+	items[0].Label = "Router first"
+	cm.Show(30, 2, items)
+	s := tuikittest.NewScreen(80, 16)
+	cm.DrawOverlay(s)
+	x, y, found := s.Find("Router first")
+	if !found {
+		t.Fatal("setup: replacement source is not drawn")
+	}
+	for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.WheelDown} {
+		cm.HandleMouseWithFresh(tcell.NewEventMouse(x, y, buttons, 0), false, true)
+		s.Clear()
+		cm.DrawOverlay(s)
+		if _, _, found := s.Find("Router first"); !found || !cm.OverlayActive() || calls != 0 {
+			t.Fatal("router-owned held input activated or scrolled the new lifecycle")
+		}
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if calls != 0 || !cm.OverlayActive() {
+		t.Fatal("router-owned held input selected a replacement action")
+	}
+	cm.HandleMouseWithFresh(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0), false, false)
+	cm.HandleMouseWithFresh(tcell.NewEventMouse(x, y, tcell.WheelDown, 0), false, false)
+	s.Clear()
+	cm.DrawOverlay(s)
+	if _, _, found := s.Find("Router first"); found {
+		t.Fatal("first independent router wheel did not scroll after release")
+	}
+	cm.HandleMouseWithFresh(tcell.NewEventMouse(x, y, tcell.WheelUp, 0), false, false)
+	cm.HandleMouseWithFresh(tcell.NewEventMouse(x, y, tcell.Button1, 0), true, true)
+	if calls != 1 || cm.OverlayActive() {
+		t.Fatal("first fresh router click did not work after release")
+	}
+}
+
+func TestContextMenuNewLifecycleAndExplicitCancelResetInput(t *testing.T) {
+	for _, reset := range []string{"new lifecycle", "explicit cancel"} {
+		t.Run(reset, func(t *testing.T) {
+			cm := new(ContextMenu)
+			cm.Show(0, 0, []MenuItem{{Label: "Old action", KeepOpen: reset == "explicit cancel"}})
+			cm.HandleMouse(tcell.NewEventMouse(2, 1, tcell.Button1, 0))
+			if cm.OverlayActive() != (reset == "explicit cancel") {
+				t.Fatal("setup: original menu has the wrong lifecycle")
+			}
+			calls := 0
+			cm.Show(30, 2, []MenuItem{{Label: "New action", Action: func() { calls++ }}})
+			if reset == "explicit cancel" {
+				cm.CancelMouseDrag()
+			}
+			cm.HandleMouse(tcell.NewEventMouse(32, 3, tcell.Button1, 0))
+			if calls != 1 || cm.OverlayActive() {
+				t.Fatal("new lifecycle or explicit reset lost its first fresh click")
+			}
+		})
+	}
+}
+
 // A refresh with fewer rows than the hover drops the highlight rather than
 // leaving it past the end.
 func TestKeepOpenRefreshShorterClampsHover(t *testing.T) {
@@ -126,6 +334,37 @@ func TestKeepOpenRefreshShorterClampsHover(t *testing.T) {
 		t.Errorf("hover = %d, want -1", h)
 	}
 	cm.DrawOverlay(tuikittest.NewScreen(40, 20)) // must not index past the items
+}
+
+func TestKeepOpenRefreshRepairsSubmenuSelection(t *testing.T) {
+	cm := new(ContextMenu)
+	toggles, calls := 0, 0
+	cm.Show(0, 0, []MenuItem{{Label: "Parent", Sub: []MenuItem{
+		{Label: "First"},
+		{Label: "Toggle", KeepOpen: true, Action: func() { toggles++ }},
+	}}})
+	cm.SetRefresh(func() []MenuItem {
+		return []MenuItem{{Label: "Parent", Sub: []MenuItem{{
+			Label: "Replacement", Action: func() { calls++ },
+		}}}}
+	})
+	cm.SetHover(0)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if toggles != 1 || !cm.OverlayActive() {
+		t.Fatal("setup: kept-open action did not run")
+	}
+	s := tuikittest.NewScreen(80, 12)
+	cm.DrawOverlay(s)
+	x, y, found := s.Find("Replacement")
+	if !found || s.StyleAt(x, y) != theme.StyleMenuSelected() {
+		t.Fatal("refreshed submenu's selectable row was not visibly selected")
+	}
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if calls != 1 || toggles != 1 || cm.OverlayActive() {
+		t.Fatal("Enter did not activate the refreshed source's selected row")
+	}
 }
 
 func TestMenuBarKeepOpenItemRunsWithTheDropdownOpen(t *testing.T) {
