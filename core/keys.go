@@ -6,6 +6,21 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
+// TabDirection recognizes plain traversal in legacy and advanced key reporting.
+// Ctrl/Alt chords remain available to the enclosing host.
+func TabDirection(ev *tcell.EventKey) int {
+	if ev.Modifiers()&^tcell.ModShift != 0 {
+		return 0
+	}
+	if ev.Key() == tcell.KeyBacktab || ev.Key() == tcell.KeyTab && ev.Modifiers()&tcell.ModShift != 0 {
+		return -1
+	}
+	if ev.Key() == tcell.KeyTab {
+		return 1
+	}
+	return 0
+}
+
 // NormalizeKey folds a Ctrl-modified letter back to KeyCtrlA..KeyCtrlZ,
 // keeping other modifiers. Every tuikit widget that binds Ctrl+letter calls it
 // at the top of its HandleKey; a host that matches Ctrl+letter keys itself

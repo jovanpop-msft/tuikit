@@ -11,6 +11,22 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestFormReverseTabEncodings(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyBacktab, "", 0),
+		tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1),
+	} {
+		first, second := Static("First", "one"), Static("Second", "two")
+		f := NewForm(first, second)
+		f.SetBounds(0, 0, 40, 8)
+		f.Focus(true)
+		f.FocusLast()
+		if !f.HandleKey(ev) || f.FocusedRow() != first {
+			t.Fatalf("%v did not focus the previous real row", ev)
+		}
+	}
+}
+
 // columnCount returns how many cells in column x of s hold r.
 func columnCount(s *tuikittest.Screen, x int, r rune) int {
 	n := 0

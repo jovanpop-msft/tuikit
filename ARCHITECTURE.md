@@ -420,6 +420,10 @@ outside click; release and the next fresh dismissal retain their normal policy.
 A context refresh also discards its returned items if its callback showed a
 replacement or dismissed the menu; detached source callbacks are not evaluated.
 
+Menu cascades clear retired boxes when replacing or shortening their storage.
+Invisible submenu callbacks must not retain data after their source is replaced.
+Hiding a menu still preserves its reusable root items.
+
 An open `ValueViewer` clamps its popup, editor and Close hit box to the terminal
 on every draw. Unusably small screens clear its geometry but retain text,
 selection and Escape. Hosts do not compensate with their own popup geometry.
@@ -566,6 +570,22 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   gesture also accepts another modifier (`DataGrid` takes Shift or Alt) and a keyboard
   route.
 
+## Nonmodal child focus
+
+`core.FocusGroup[T]` binds stable stop identities to actual Focusable children.
+It synchronizes focus on activation, selection, rebinding and eligibility
+changes, without waiting for Draw. Zero-extent Bounded children are skipped;
+Available adds host visibility policy. Rebinding blurs removed controls.
+There is no layout, drawing, data acquisition or application lifetime ownership.
+
+HandleKey offers the actual child first. HandleNavigation only traverses plain
+Tab/Backtab, so a host can let Form traverse rows but reserve Tab to leave an
+editor. Both use `core.TabDirection`, including advanced Tab+Shift reporting,
+without taking Ctrl/Alt chords. FocusEntry enters the first/last eligible stop
+and forwards the direction to a child supporting FocusEntry; Form uses its
+first/last enabled row. Boundaries prepare the opposite entry and return false
+unless Wrap is set. Modal FieldRing keeps its button-row and consumption policy.
+
 ## Tabbed children
 
 With a title HeaderBar, TabGroup derives the header and selected-tab styles
@@ -579,6 +599,13 @@ their own Content. Configure it before the first layout; OnSelect rebinds its
 data without replacing the control. SetSharedContent retires the previous
 borrowed child's held input, focus and geometry before binding a replacement.
 Explicit page controls still take precedence.
+Retirement calls the original child's DragCanceller when supported, rather
+than treating cancellation as an ordinary release. The group retains that
+actual child's MouseHandler until physical release, including a Form cancelled
+inside a borrowed row callback. Held input cannot transfer to a replacement.
+Page changes and blur also clear an already released pending click pair.
+CancelMouseDrag retains its explicit hide/show reset contract; enclosing routers
+still own discarding their retired held stream.
 The group owns shared-child placement, focus, drawing, overlays and captured
 input exactly as for independent children. CancelPageInput must precede changing
 that child's source identity; hosts still reject stale data completions and own
@@ -593,6 +620,7 @@ the current grid-status theme role as the default. The content floor still wins
 at tiny sizes. ContentFocusOnly preserves a parent/child focus ring without an
 extra strip stop: Tab/Backtab reach the child or parent and strip presses keep
 content focus. Defaults retain the two-stop strip/content traversal.
+Hidden or size-hidden strips do not add an invisible focus stop.
 HandleNavigation offers the group's keyboard policy without dispatching
 unrelated keys to a child, including when a sibling holds keyboard focus.
 Replacing pages also removes the old explicit controls' focus and geometry;

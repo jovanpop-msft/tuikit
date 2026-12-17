@@ -23,6 +23,16 @@ func (g *DataGrid) ParentRowAt(x, y int) bool {
 // Hosts call it when they consume an intervening key or fresh mouse press.
 func (g *DataGrid) ResetParentClickPair() { g.parentClicks.Reset() }
 
+// FocusParent focuses visible parent chrome without changing the data cursor.
+// It does not activate the parent or request keyboard focus from the host.
+func (g *DataGrid) FocusParent() bool {
+	if !g.parentRowVisible() {
+		return false
+	}
+	g.focusParentRow()
+	return true
+}
+
 func (g *DataGrid) parentRowFocused() bool {
 	return g.parentRowVisible() && (g.parentFocused || g.rows.Len() == 0)
 }

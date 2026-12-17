@@ -132,6 +132,7 @@ type TabGroup struct {
 	pages          []TabPage
 	contentFocused bool
 	gesture        core.Gesture[int]
+	retiredPage    core.MouseHandler
 }
 
 // NewTabGroup builds a page-tab composition from data and an activation handler.
@@ -183,6 +184,9 @@ func (g *TabGroup) Bounds() core.Rect { return g.rect }
 
 // Focus sets keyboard focus; only the host decides its focus ring.
 func (g *TabGroup) Focus(v bool) {
+	if g.focused && !v {
+		g.cancelPageGesture()
+	}
 	g.focused = v
 	g.focusPage()
 }

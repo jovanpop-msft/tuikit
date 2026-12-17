@@ -21,6 +21,30 @@ func parentPalette(t *testing.T, p theme.Palette) {
 	theme.SetPalette(p)
 }
 
+func TestFocusParentPreservesCursorAndDoesNotActivate(t *testing.T) {
+	parentPalette(t, theme.MCRetro)
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.SetData([]string{"Name", "Value"}, [][]string{{"one", "a"}, {"two", "b"}, {"three", "c"}})
+	g.SetSelectedCell(2, 1)
+	calls := 0
+	g.OnParentClick = func() { calls++ }
+	if !g.FocusParent() || !g.parentRowFocused() || calls != 0 {
+		t.Fatal("semantic focus activated the parent or failed to focus its chrome")
+	}
+	if row, col := g.CursorCell(); row != 2 || col != 1 {
+		t.Fatal("parent focus moved the remembered data cursor")
+	}
+	g.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if calls != 1 {
+		t.Fatal("Enter did not activate the focused parent")
+	}
+	g.SetBounds(0, 0, 40, 2)
+	if g.FocusParent() {
+		t.Fatal("invisible parent chrome accepted focus")
+	}
+}
+
 func parentMouse(g *DataGrid, x, y int, buttons tcell.ButtonMask) bool {
 	return g.HandleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
 }
