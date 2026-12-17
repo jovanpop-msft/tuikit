@@ -25,7 +25,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`, `RadioBox`, `Spinner`, progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar |
-| `containers` | `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane`; controlled live/staged `ChecklistSelector` |
+| `containers` | `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker` and live/staged `ChecklistSelector` |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
 | `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |

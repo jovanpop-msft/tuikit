@@ -52,6 +52,26 @@ execution, showing guards and write side effects; call Complete on the UI
 goroutine only after accepting the result. No worker, timer or second latch
 lives in the binding.
 
+## Controlled single choices
+
+`containers.ChoiceSelector` binds typed values to existing ToolRow cells and
+ContextMenu items. The host supplies offered values, accepted state, labels,
+eligibility, reasons and handlers. Absence is distinct from a zero value.
+Draw, resize and programmatic refresh do not choose a value.
+
+SetConfig replaces the binding. Invalidate retires captured actions when the
+owner leaves a source, including a later return to that same source.
+Activation rechecks offered values, source identity and eligibility. A new
+Show retires earlier popup actions without retiring current inline actions.
+ToolCell.Gate keeps More eligibility bound to the captured value. MenuItem.NoteText
+resolves current disabled reasons without another menu renderer.
+
+`containers.ChoicePicker` hosts a persistent ToolRow and owns prefix/value
+clipping, indicator space and hit geometry. Only one-row, positive-width bounds
+are visible. Hiding retires captured actions. The parent supplies allocation,
+the shared menu and already-fresh presses. Refresh inline spans before painting
+and layout, not during input against previously painted geometry.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
@@ -900,7 +920,9 @@ tuikit/
 ├── containers/ GridDetailView — grid_detail_view.go (borrowed toolbar, grid,
 │               field, readout and splitter; layout, focus, clipping and original
 │               gesture-owner routing), info_pane.go (InfoPane: LinePane control,
-│               identity/width cache, passive drawing and shared scroll bounds)
+│               identity/width cache, passive drawing and shared scroll bounds),
+│               choice_selector.go (controlled typed inline/popup binding),
+│               choice_picker.go (persistent ToolRow picker and value clipping)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a
