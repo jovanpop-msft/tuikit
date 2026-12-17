@@ -352,8 +352,17 @@ func (tr *ToolRow) layoutUniform(r core.Rect) bool {
 func (tr *ToolRow) numberWidth() int {
 	if tr.Numbered {
 		count := len(tr.Cells)
-		if tr.MaxVisible > 0 {
-			count = min(count, tr.MaxVisible)
+		// Uniform numbers every slot; a packed cap does not remove blank positions.
+		if tr.MaxVisible > 0 && !tr.Uniform {
+			blanks := 0
+			count = 0
+			for i, cell := range tr.Cells {
+				if cell.Label == "" {
+					blanks++
+				} else {
+					count = max(count, min(i+1, tr.MaxVisible+blanks))
+				}
+			}
 		}
 		return core.DisplayWidth(strconv.Itoa(count))
 	}
@@ -503,6 +512,61 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	if end = tr.layoutPacked(r, prefix, true); len(tr.Hidden) >= hidden {
 		tr.clearLayout()
 		end = tr.layoutPacked(r, prefix, false)
+	}
+	return end
+}
+
+// LayoutCompact uses Layout's uniform slots when they fit, otherwise shortens
+// labels together through their supplied display widths before using More.
+// It returns Layout's end coordinate and retains the chosen placement without
+// changing public Labels or Shorts, so later widening can restore longer forms.
+func (tr *ToolRow) LayoutCompact(r core.Rect, prefix string) (end int) {
+	focus := tr.focus
+	defer func() {
+		// Trial layouts may hide a cell that the winning layout can still place.
+		tr.focus = focus
+		tr.normalizeFocus()
+	}()
+	end = tr.Layout(r, prefix)
+	if tr.uniformed || r.H != 1 {
+		return end
+	}
+	shorts := make([][]string, len(tr.Cells))
+	var limits []int
+	for i, c := range tr.Cells {
+		shorts[i] = c.Shorts
+		if c.Label != "" {
+			limits = append(limits, core.DisplayWidth(c.Label))
+			for _, short := range c.Shorts {
+				limits = append(limits, core.DisplayWidth(short))
+			}
+		}
+	}
+	defer func() {
+		for i, forms := range shorts {
+			tr.Cells[i].Shorts = forms
+		}
+	}()
+	slices.Sort(limits)
+	limits = slices.Compact(limits)
+	slices.Reverse(limits)
+	for _, limit := range limits {
+		for i, c := range tr.Cells {
+			if c.Label == "" {
+				continue
+			}
+			label := c.Label
+			for _, short := range shorts[i] {
+				if core.DisplayWidth(label) <= limit {
+					break
+				}
+				label = short
+			}
+			tr.Cells[i].Shorts = []string{label}
+		}
+		if end = tr.Layout(r, prefix); len(tr.Hidden) == 0 {
+			return end
+		}
 	}
 	return end
 }

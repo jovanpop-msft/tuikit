@@ -258,6 +258,42 @@ func TestToolRowMaxVisibleIncludesMoreAndPreservesOverflow(t *testing.T) {
 	}
 }
 
+func TestToolRowCappedNumbersKeepBlankAndUniformPositions(t *testing.T) {
+	for _, uniform := range []bool{false, true} {
+		for _, compact := range []bool{false, true} {
+			t.Run("uniform="+strconv.FormatBool(uniform)+"/compact="+strconv.FormatBool(compact), func(t *testing.T) {
+				tr := newTestToolRow("Help", "", "", "", "", "", "", "", "", "Quitting")
+				tr.Numbered, tr.Uniform, tr.MaxVisible = true, uniform, 2
+				tr.Cells[9].Shorts = []string{"Quit", "Q"}
+				ran := 0
+				tr.Cells[9].Action = func() { ran++ }
+				r := core.Rect{X: 3, Y: 1, W: 100, H: 1}
+				if compact {
+					tr.LayoutCompact(r, "")
+				} else {
+					tr.Layout(r, "")
+				}
+				s := tuikittest.NewScreen(110, 3)
+				tr.DrawStatus(s, r, nil)
+				cell := tr.Cells[9]
+				if cell.Rect.IsZero() {
+					t.Fatal("capped two-action fixture hid the tenth slot")
+				}
+				if text := strings.TrimSpace(s.Text(cell.Rect.X, cell.Rect.Y, cell.Rect.W)); text != "10"+cell.text() {
+					t.Fatalf("tenth number escaped its drawn/clickable cell: %q, rect %+v", text, cell.Rect)
+				}
+				if s.RuneAt(cell.Rect.X-1, cell.Rect.Y) != ' ' {
+					t.Fatal("tenth number overwrote the preceding slot or gap")
+				}
+				if !tr.Press(r, cell.Rect.X, cell.Rect.Y, nil, r) || ran != 1 ||
+					!tr.RunPosition(10, nil, r) || ran != 2 {
+					t.Fatal("drawn tenth number and shortcut disagree on their action")
+				}
+			})
+		}
+	}
+}
+
 func TestToolRowMaxVisibleCanHideKeptCells(t *testing.T) {
 	for _, overflow := range []bool{false, true} {
 		for _, prefix := range []string{"", "Mode:"} {
@@ -767,6 +803,168 @@ func TestPackedToolRowFallsBackToShortAndRefusesByLabel(t *testing.T) {
 	items := tr.OverflowItems(nil, nil, tr.RunCell)
 	if !slices.Equal(tr.Hidden, []int{1, 2}) || len(items) != 2 || items[0].Label != "Properties" {
 		t.Fatalf("narrow row: hidden %v, items %+v", tr.Hidden, items)
+	}
+}
+
+func TestToolRowLayoutCompactKeepsLongestPackedFormsAndFocus(t *testing.T) {
+	tr := newTestToolRow("Help", "Properties", "Monitor")
+	tr.Cells[1].Shorts = []string{"Props", "Prop"}
+	tr.Cells[2].Shorts = []string{"Mon"}
+	ran := -1
+	for i := range tr.Cells {
+		tr.Cells[i].Action = func() { ran = i }
+	}
+	tr.Layout(core.Rect{W: 80, H: 1}, "")
+	tr.Focus(true)
+	tr.FocusLast()
+	r := core.Rect{X: 3, Y: 1, W: 29, H: 1}
+	end := tr.LayoutCompact(r, "")
+	if end != 29 || len(tr.Hidden) != 0 ||
+		tr.Cells[1].text() != "Props" || tr.Cells[2].text() != "Monitor" ||
+		tr.Cells[1].Rect != (core.Rect{X: 11, Y: 1, W: 7, H: 1}) ||
+		tr.Cells[2].Rect != (core.Rect{X: 19, Y: 1, W: 9, H: 1}) {
+		t.Fatalf("compact placement: end %d, hidden %v, cells %+v", end, tr.Hidden, tr.Cells)
+	}
+	s := tuikittest.NewScreen(40, 4)
+	tr.Draw(s, r, nil, false)
+	if row := s.Row(1); !strings.Contains(row, " Props ") || !strings.Contains(row, " Monitor ") {
+		t.Fatalf("winning labels were lost after restoring alternatives: %q", row)
+	}
+	x, y, visible := s.Cursor()
+	if i, ok := tr.FocusedCell(); !ok || i != 2 || !visible || !tr.Cells[2].Rect.Contains(x, y) {
+		t.Fatal("an intermediate candidate stole the final visible cell's cursor")
+	}
+	tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if ran != 2 {
+		t.Fatalf("Enter ran %d instead of the retained cell", ran)
+	}
+	tr.Cells[1].Disabled, tr.Cells[1].Reason = true, "not available"
+	said := ""
+	tr.Status = func(text string) { said = text }
+	tr.RunCell(1)
+	if ran != 2 || said != "Properties: not available" {
+		t.Fatalf("compact label replaced the action gate/full refusal: ran %d, said %q", ran, said)
+	}
+}
+
+func TestToolRowLayoutCompactRestoresFormsAcrossBounds(t *testing.T) {
+	tr := newTestToolRow("Help", "Properties", "Monitor")
+	forms := [][]string{nil, {"Props", "Prop"}, {"Mon"}}
+	for i := range tr.Cells {
+		tr.Cells[i].Shorts = forms[i]
+	}
+	for _, r := range []core.Rect{
+		{W: 29, H: 1}, {W: 16, H: 1}, {W: 30, H: 1},
+		{W: 0, H: 1}, {W: 29, H: 1}, {W: 60, H: 0}, {W: 30, H: 1},
+	} {
+		end := tr.LayoutCompact(r, "")
+		for i, c := range tr.Cells {
+			if !slices.Equal(c.Shorts, forms[i]) || (c.Shorts == nil) != (forms[i] == nil) {
+				t.Fatalf("bounds %+v destroyed cell %d alternatives: %v", r, i, c.Shorts)
+			}
+			if !c.Rect.IsZero() && (c.Rect.X < r.X || c.Rect.Right() > r.Right() || c.Rect.H != r.H) {
+				t.Fatalf("bounds %+v: cell %d escaped: %+v", r, i, c.Rect)
+			}
+		}
+		switch {
+		case r.H == 0:
+			if end != r.X || tr.HasVisibleCells() {
+				t.Fatal("zero-height compact row remained interactive")
+			}
+		case r.W == 29:
+			if tr.Cells[1].text() != "Props" || tr.Cells[2].text() != "Monitor" {
+				t.Fatal("repeated packed layout lost its longest fitting forms")
+			}
+		case r.W == 30:
+			if tr.Cells[1].text() != "Properties" || len(tr.Hidden) != 0 || end != 31 {
+				t.Fatal("widening failed to recover full labels")
+			}
+		case r.W == 16:
+			items := tr.OverflowItems(nil, nil, tr.RunCell)
+			if !slices.Equal(tr.Hidden, []int{1, 2}) || len(items) != 2 ||
+				items[0].Label != "Properties" || items[1].Label != "Monitor" || tr.More.Rect.IsZero() {
+				t.Fatalf("compact overflow lost full labels: hidden %v, items %+v", tr.Hidden, items)
+			}
+		}
+	}
+}
+
+func TestToolRowLayoutCompactUsesDisplayWidthsAndPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, short string
+	}{
+		{"wide", "\u754c\u754c", "\u754c"},
+		{"combining", "e\u0301e\u0301e\u0301e\u0301", "e\u0301e\u0301"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := newTestToolRow("Properties", tc.label)
+			tr.Cells[0].Shorts = []string{"Props", "Prp"}
+			tr.Cells[1].Shorts = []string{tc.short}
+			r := core.Rect{X: 2, Y: 1, W: 19, H: 1}
+			end := tr.LayoutCompact(r, "Rate:")
+			if end != 22 || len(tr.Hidden) != 0 || !tr.PrefixShown(r) ||
+				tr.Cells[0].text() != "Prp" || tr.Cells[1].text() != tc.label ||
+				tr.Cells[1].Rect != (core.Rect{X: 15, Y: 1, W: 6, H: 1}) {
+				t.Fatalf("display-width search: end %d, hidden %v, cells %+v", end, tr.Hidden, tr.Cells)
+			}
+			s := tuikittest.NewScreen(30, 3)
+			tr.Draw(s, r, nil, false)
+			if row := s.Row(1); !strings.Contains(row, " Prp ") || !strings.Contains(row, tc.label) {
+				t.Fatalf("compact Unicode labels not drawn: %q", row)
+			}
+		})
+	}
+}
+
+func TestToolRowLayoutCompactKeepsUniformSlotAlternatives(t *testing.T) {
+	tr := newTestToolRow("Help", "NewQuery", "Refresh", "ObjectExplorer")
+	tr.Numbered, tr.Uniform = true, true
+	tr.Cells[1].Shorts = []string{"New"}
+	tr.Cells[3].Shorts = []string{"Explorer", "Expl"}
+	r := core.Rect{W: 38, H: 1}
+	if end := tr.LayoutCompact(r, "ignored prefix"); end != r.Right() ||
+		!tr.Uniformed() || tr.Cells[1].text() != "New" || tr.Cells[3].text() != "Explorer" {
+		t.Fatalf("uniform slots lost individual fitting: %+v", tr.Cells)
+	}
+}
+
+func TestToolRowLayoutCompactKeepsBlankSlotNumbersAndOverflowGates(t *testing.T) {
+	tr := newTestToolRow("Help", "C", "", "", "", "", "", "", "", "Quitting")
+	tr.Numbered, tr.Uniform, tr.KeepFirst = true, true, true
+	tr.Cells[0].KeepVisible = true
+	tr.Cells[9].Shorts = []string{"Quit", "Q"}
+	ran, said := 0, ""
+	tr.Cells[9].Action = func() { ran++ }
+	tr.Status = func(text string) { said = text }
+	r := core.Rect{W: 24, H: 1}
+	if end := tr.LayoutCompact(r, ""); end != 22 || tr.Uniformed() || len(tr.Hidden) != 0 {
+		t.Fatalf("packed blank-slot layout: end %d, hidden %v", end, tr.Hidden)
+	}
+	s := tuikittest.NewScreen(24, 1)
+	tr.DrawStatus(s, r, nil)
+	if row := s.Row(0); !strings.Contains(row, "10Quit ") || strings.Contains(row, "10Quitting") {
+		t.Fatalf("packed row lost winning short or original number: %q", row)
+	}
+	if tr.RunPosition(3, nil, r) || !tr.RunPosition(10, nil, r) || ran != 1 {
+		t.Fatal("compact fitting changed blank-slot/Alt+0 targets")
+	}
+	r.W = 12
+	tr.LayoutCompact(r, "")
+	tr.Cells[9].Disabled, tr.Cells[9].Reason = true, "not now"
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	last := items[len(items)-1]
+	if last.Label != "10 Quitting" || last.AltKey != '0' || last.Enabled() ||
+		last.Note != "not now" || tr.More.Rect.IsZero() {
+		t.Fatalf("compact overflow lost full name, number or gate: %+v", last)
+	}
+	last.Action()
+	if ran != 1 || said != "Quitting: not now" {
+		t.Fatal("compact overflow bypassed refusal")
+	}
+	tr.Cells[9].Disabled = false
+	last.Action()
+	if !last.Enabled() || ran != 2 {
+		t.Fatal("compact overflow froze its live gate")
 	}
 }
 
