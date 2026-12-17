@@ -289,25 +289,9 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 	if g.leadingBar() && xOffset == 0 && r.W > 0 && len(g.colWidths) > 0 {
 		core.PutRune(s, r.X, y, core.GridVerticalSeparatorRune(), st.Foreground(theme.Active().GridBorder))
 	}
-	// The first non-empty cell on screen, and its x. The label is cell 0,
-	// never a cell here: scrolled or not, it is drawn from the left edge.
-	stop, stopX := -1, r.Right()
-	col := r.X
-	for i := g.scrollCol; i < len(g.colWidths) && col < r.Right(); i++ {
-		if i > 0 && i < len(cells) && cells[i] != "" {
-			stop, stopX = i, col
-			break
-		}
-		col += g.colWidths[i]
-	}
+	label, stop, stopX := g.groupRowLayout(cells, xOffset)
 	if len(cells) > 0 {
-		// A cell's separator sits in the column before it: the label ends one
-		// short of that, as a cell's text ends one short of its own.
-		w := stopX - r.X - 2
-		if stop < 0 {
-			w = r.W - 2
-		}
-		core.DrawTextLine(s, r.X+1, y, w, st, cells[0])
+		core.DrawTextLine(s, label.X, y, label.W, st, cells[0])
 	}
 	if stop < 0 {
 		return
@@ -316,7 +300,7 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 	if stopX > r.X {
 		core.PutRune(s, stopX-1, y, core.GridVerticalSeparatorRune(), sep)
 	}
-	col = stopX
+	col := stopX
 	for i := stop; i < len(g.colWidths) && col < r.Right(); i++ {
 		cw := g.colWidths[i]
 		if i < len(cells) {
@@ -328,4 +312,22 @@ func (g *DataGrid) drawGroupRow(s tcell.Screen, y int, cells []string, xOffset i
 		}
 		col += cw
 	}
+}
+
+// groupRowLayout shares the pinned label's clipping boundary with disclosure
+// hit testing. Aggregates scroll with their columns; the label never does.
+func (g *DataGrid) groupRowLayout(cells []string, xOffset int) (label core.Rect, stop, stopX int) {
+	left, right := g.rect.X+xOffset, g.rect.Right()
+	stop, stopX = -1, right
+	col := left
+	for i := g.scrollCol; i < len(g.colWidths) && col < right; i++ {
+		if i > 0 && i < len(cells) && cells[i] != "" {
+			stop, stopX = i, col
+			break
+		}
+		col += g.colWidths[i]
+	}
+	// Leave room for the separator and padding before the first aggregate.
+	label = core.Rect{X: left + 1, W: stopX - left - 2, H: 1}
+	return
 }

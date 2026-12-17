@@ -104,8 +104,13 @@ func (v *ValueViewer) DrawOverlay(s tcell.Screen) {
 		return
 	}
 	sw, sh := s.Size()
-	w := min(valueViewerW, max(20, sw-4))
-	h := valueViewerLines + 4 // border top/bottom + valueViewerLines text rows + 1 hint row
+	w := min(sw, valueViewerW, max(20, sw-4))
+	h := min(sh, valueViewerLines+4)
+	v.closeRect = core.Rect{}
+	if w < 4 || h < 3 {
+		v.editor.SetBounds(0, 0, 0, 0)
+		return
+	}
 	x := max(0, (sw-w)/2)
 	y := max(0, (sh-h)/2)
 	rect := core.Rect{X: x, Y: y, W: w, H: h}
@@ -117,13 +122,13 @@ func (v *ValueViewer) DrawOverlay(s tcell.Screen) {
 	titleSt := theme.On(p.DialogBg, p.DialogTitle).Bold(true)
 	core.DrawBoxTitle(s, rect, v.title, borderSt, titleSt)
 
-	v.editor.SetBounds(x+2, y+1, w-4, valueViewerLines)
+	v.editor.SetBounds(x+2, y+1, w-4, max(0, h-4))
 	v.editor.Draw(s)
 
 	// Hint text and the Close button share the last row: the button is right-aligned
 	// and the hint clipped to what is left, so they can't overlap.
 	label := valueViewerCloseLabel()
-	btnW := core.DisplayWidth(label)
+	btnW := min(core.DisplayWidth(label), max(0, w-4))
 	v.closeRect = core.Rect{X: x + w - 2 - btnW, Y: y + h - 2, W: btnW, H: 1}
 	core.DrawTextClipped(s, x+2, y+h-2, w-6-btnW, theme.StyleDialogDim(), Strings.ViewerHint)
 	btnSt := theme.StyleActiveBlock().Bold(true)

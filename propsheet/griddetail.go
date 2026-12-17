@@ -34,3 +34,27 @@ func BindGridDetail(grid *controls.DataGrid, headers []string, rows func() [][]s
 		show()
 	}
 }
+
+// BindGridMove supplies an ordered list's move command alongside BindGridDetail.
+// It commits detail edits even at a boundary, then asks move to reorder valid
+// visible indices. A refused move refreshes committed cells while retaining
+// the cursor, selection and detail display.
+// On success it redraws with widths/scroll retained, selects the destination's
+// first cell and shows its details. It neither replaces OnSelectRow nor shows
+// initial details. The caller retains model ordering, hints and Add/Remove flows.
+func BindGridMove(grid *controls.DataGrid, headers []string, rows func() [][]string,
+	commit, show func(), move func(from, to int) bool) func(delta int) bool {
+	return func(delta int) bool {
+		commit()
+		from := grid.SelectedRow()
+		to := from + delta
+		if delta == 0 || grid.SourceRow(from) < 0 || grid.SourceRow(to) < 0 || !move(from, to) {
+			grid.SetSourceKeepingSelection(headers, controls.SliceRowSource(rows()))
+			return false
+		}
+		grid.SetDataPreservingView(headers, rows())
+		grid.SetSelectedCell(to, 0)
+		show()
+		return true
+	}
+}

@@ -170,6 +170,108 @@ func TestButtonsRowWrapsWhenNarrow(t *testing.T) {
 	}
 }
 
+func TestButtonsRowKeepsHeldInputOnItsOriginalChild(t *testing.T) {
+	for _, target := range []string{"earlier button", "wrapped button", "gap", "disabled button", "callback reentry", "relayout while held"} {
+		t.Run(target, func(t *testing.T) {
+			var calls [2]int
+			var reenter func()
+			first := widgets.NewButton("First", func() {
+				calls[0]++
+				if reenter != nil {
+					reenter()
+				}
+			})
+			second := widgets.NewButton("Second", func() { calls[1]++ })
+			row := Buttons(first, second)
+			width := 50
+			if target == "wrapped button" {
+				width = first.Width()
+			}
+			if target == "disabled button" {
+				first.SetEnabled(false)
+			}
+			row.Layout(2, 1, width)
+			s := tuikittest.NewScreen(80, 6)
+			row.Draw(s, false)
+			firstX, firstY, firstOK := s.Find("[ First ]")
+			secondX, secondY, secondOK := s.Find("[ Second ]")
+			if !firstOK || !secondOK {
+				t.Fatal("setup did not draw both actual child buttons")
+			}
+			if target == "callback reentry" {
+				reenter = func() { row.HandleMouse(tuikittest.Press(secondX+2, secondY)) }
+			}
+			x, y := firstX+2, firstY
+			wantFirst := 1
+			if target == "gap" {
+				x = first.Bounds().Right()
+				wantFirst = 0
+			} else if target == "disabled button" {
+				wantFirst = 0
+			}
+			row.HandleMouse(tuikittest.Press(x, y))
+			if calls != [2]int{wantFirst, 0} {
+				t.Fatalf("fresh press did not execute only its actual button: %v", calls)
+			}
+			if target == "relayout while held" {
+				row.Layout(12, 2, first.Width())
+				s.Clear()
+				row.Draw(s, false)
+				secondX, secondY, secondOK = s.Find("[ Second ]")
+				if !secondOK || secondY == firstY {
+					t.Fatal("setup did not move the held row's actual second button onto another line")
+				}
+			}
+			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
+			if calls != [2]int{wantFirst, 0} || row.focus != 0 {
+				t.Fatalf("held input activated another actual child button: calls=%v focus=%d", calls, row.focus)
+			}
+			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
+			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if calls != [2]int{wantFirst, 1} || row.focus != 1 {
+				t.Fatalf("first fresh child press failed after an outside release: calls=%v focus=%d", calls, row.focus)
+			}
+			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
+			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if calls != [2]int{wantFirst, 2} {
+				t.Fatalf("released child retained its own old press: %v", calls)
+			}
+		})
+	}
+}
+
+func TestButtonsRowResetDuringCallbackRetiresHeldInput(t *testing.T) {
+	var form *Form
+	calls := 0
+	row := Buttons(widgets.NewButton("Reset", func() {
+		calls++
+		form.Reset()
+		form.Focus(true)
+	}))
+	form = NewForm(row)
+	form.SetBounds(1, 1, 50, 4)
+	form.Focus(true)
+	s := tuikittest.NewScreen(60, 8)
+	form.Draw(s)
+	x, y, ok := s.Find("[ Reset ]")
+	if !ok {
+		t.Fatal("setup did not draw the actual callback button")
+	}
+	form.HandleMouse(tuikittest.Press(x+2, y))
+	form.Draw(s)
+	form.HandleMouse(tuikittest.Press(x+2, y))
+	if calls != 1 {
+		t.Fatalf("held input repeated the reset callback: %d", calls)
+	}
+	form.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	form.HandleMouse(tuikittest.Press(x+2, y))
+	form.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if calls != 2 {
+		t.Fatalf("reset kept the real row or button armed after release: %d", calls)
+	}
+}
+
 // A form counts a wrapped buttons row's extra lines, so the row below it is
 // laid out under the buttons rather than over their second line.
 func TestFormLaysOutBelowWrappedButtons(t *testing.T) {

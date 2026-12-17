@@ -134,6 +134,16 @@ func TestListEditorAdd(t *testing.T) {
 
 func TestListEditorRemove(t *testing.T) {
 	fx := newLEFixture("c", "a", "b", "c")
+	type publication struct {
+		current, detail string
+		row             int
+	}
+	var published []publication
+	changed := fx.l.spec.Changed
+	fx.l.spec.Changed = func() {
+		changed()
+		published = append(published, publication{fx.current(), fx.detail.Value(), fx.l.Grid().SelectedRow()})
+	}
 	fx.refuse = "built in"
 	fx.l.remove()
 	if len(fx.items) != 3 || fx.l.Hint().Text() != "built in" {
@@ -153,6 +163,10 @@ func TestListEditorRemove(t *testing.T) {
 	fx.l.remove()
 	if want := "Select an account in the grid above to remove it."; fx.l.Hint().Text() != want {
 		t.Errorf("Remove with nothing selected: hint %q, want %q", fx.l.Hint().Text(), want)
+	}
+	want := []publication{{"b", "b-v", 1}, {"a", "a-v", 0}, {"", "", -1}}
+	if !slices.Equal(published, want) {
+		t.Errorf("removal publication = %#v, want %#v", published, want)
 	}
 }
 
