@@ -133,6 +133,9 @@ Usage and input/reset contracts: [Tabbed children](ARCHITECTURE.md#tabbed-childr
 
 `ToolRow` owns placed-cell keyboard focus, cursor and overflow activation.
 Set its `Menu`, then use `Focus` and `HandleKey` with the existing layout/draw API.
+Use `LayoutCompact` for coordinated `Shorts` fitting before overflow; supplied
+labels and alternatives remain intact for later resizing.
+Number fields preserve blank-slot and uniform positions even with a visible cap.
 
 `core.FocusGroup` owns nonmodal child traversal and immediate focus/blur;
 binding and boundary policy: [Nonmodal child focus](ARCHITECTURE.md#nonmodal-child-focus).
