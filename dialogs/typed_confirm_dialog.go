@@ -64,6 +64,7 @@ type TypedConfirmDialog struct {
 func NewTypedConfirmDialog() *TypedConfirmDialog {
 	d := &TypedConfirmDialog{}
 	d.InitModal(Strings.ConfirmTitle, typedConfirmW, typedConfirmH)
+	d.FieldGesture = &d.drag
 	return d
 }
 

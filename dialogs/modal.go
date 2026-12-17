@@ -15,6 +15,10 @@ import (
 // ModalDialog is the foundation for every pop-up window. Embed it and call
 // InitModal from the constructor.
 type ModalDialog struct {
+	// FieldGesture is the actual field capture to retire when this frame changes
+	// or hides. Bind it once; flat-ring dialogs are bound by RingMouse.
+	FieldGesture *FieldGesture
+
 	rect       core.Rect
 	reqW, reqH int // last size passed to InitModal/SetSize, pre-clamp
 	title      string
@@ -80,10 +84,14 @@ func (d *ModalDialog) recentre() {
 		return
 	}
 	sw, sh := d.screen.Size()
+	previous := d.rect
 	d.rect.W = min(d.reqW, sw)
 	d.rect.H = min(d.reqH, sh)
 	d.rect.X = max(0, (sw-d.rect.W)/2)
 	d.rect.Y = max(0, (sh-d.rect.H)/2)
+	if d.rect != previous && d.FieldGesture != nil {
+		d.FieldGesture.Cancel()
+	}
 }
 
 // Show makes the dialog visible, recentred. Showing a dialog that is not
@@ -129,7 +137,12 @@ func (d *ModalDialog) ShowOrder() uint64 { return d.shownAt }
 func (d *ModalDialog) Relayout() { d.recentre() }
 
 // Hide dismisses the dialog.
-func (d *ModalDialog) Hide() { d.visible = false }
+func (d *ModalDialog) Hide() {
+	d.visible = false
+	if d.FieldGesture != nil {
+		d.FieldGesture.Cancel()
+	}
+}
 
 // Visible reports whether the dialog is currently shown.
 func (d *ModalDialog) Visible() bool { return d.visible }

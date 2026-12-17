@@ -62,6 +62,34 @@ func (d *fieldRingRig) focusedWidgets() []core.Focusable {
 	return out
 }
 
+func TestFieldRingFrameResizeRetiresHeldField(t *testing.T) {
+	d := newFieldRingRig(t)
+	d.name.SetValue("abcdefgh")
+	mouse := func(x, y int, buttons tcell.ButtonMask) {
+		d.ring.Mouse(tcell.NewEventMouse(x, y, buttons, 0), &d.ModalDialog)
+	}
+	x, y := d.name.InputX(), d.name.Bounds().Y
+	mouse(x+1, y, tcell.Button1)
+	mouse(x+4, y, tcell.Button1)
+	if got := d.name.SelectedText(); got != "abc" {
+		t.Fatalf("setup: selection=%q, want abc", got)
+	}
+	d.SetSize(d.Rect().W-10, d.Rect().H)
+	in := d.InnerRect()
+	d.name.SetBounds(in.X+1, in.Y)
+	mouse(d.name.InputX()+7, d.name.Bounds().Y, tcell.Button1)
+	if got := d.name.SelectedText(); got != "abc" {
+		t.Errorf("the flat-ring field replayed held input after resize: %q", got)
+	}
+	mouse(0, 0, tcell.ButtonNone)
+	mouse(d.name.InputX()+1, d.name.Bounds().Y, tcell.Button1)
+	mouse(d.name.InputX()+3, d.name.Bounds().Y, tcell.Button1)
+	if got := d.name.SelectedText(); got != "ab" {
+		t.Errorf("the first fresh drag selected %q, want ab", got)
+	}
+	mouse(0, 0, tcell.ButtonNone)
+}
+
 func TestFieldRingTabWrapsThroughTheButtonRow(t *testing.T) {
 	d := newFieldRingRig(t)
 	if d.ring.FocusIdx != 0 || d.ring.BtnFocus != 1 || !d.name.Focused() {

@@ -94,8 +94,10 @@ func (d *ProgressDialog) Run(ctx context.Context, cancel context.CancelFunc, r *
 		}
 	}, func() {
 		defer close(finished)
-		defer cancel()
-		err := work(ctx, report)
+		err := func() error {
+			defer cancel()
+			return work(ctx, report)
+		}()
 		p.Post(func() {
 			cancelled := err != nil && d.Cancelling()
 			release()

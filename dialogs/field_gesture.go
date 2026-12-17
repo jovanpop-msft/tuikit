@@ -18,7 +18,7 @@ import (
 // order: it depends on what ModalDialog.ConsumeOutsideClick and a dialog's mode
 // switch do to the events the latch needs. See Release and Replay.
 type FieldGesture struct {
-	field core.MouseHandler
+	gesture core.Gesture[core.MouseHandler]
 }
 
 // Release ends the gesture, forwarding the release to whichever field claimed
@@ -33,35 +33,51 @@ type FieldGesture struct {
 // A no-op unless ev is a release and a gesture is held, so safe to call
 // unconditionally.
 func (g *FieldGesture) Release(ev *tcell.EventMouse) {
-	if ev.Buttons() != tcell.ButtonNone || g.field == nil {
+	if ev.Buttons() != tcell.ButtonNone {
 		return
 	}
-	g.field.HandleMouse(ev)
-	g.field = nil
+	f := g.Field()
+	g.gesture.Release()
+	if f != nil {
+		f.HandleMouse(ev)
+	}
 }
 
-// Replay reports whether a gesture is held, forwarding ev to its owner when it
-// is; true means the event is spoken for and HandleMouse must return.
+// Replay reports whether a gesture is held, forwarding held Button1 to its
+// owner and swallowing unrelated or retired input. True means HandleMouse
+// must return.
 //
 // Call it after ConsumeOutsideClick and before any hit-testing: hit-testing a
 // motion event would end the selection when the pointer left the field's rect,
 // and letting it reach ButtonClicked would fire a button when a selection drag
 // wandered over the button row.
 func (g *FieldGesture) Replay(ev *tcell.EventMouse) bool {
-	if g.field == nil || ev.Buttons() != tcell.Button1 {
-		return false
-	}
-	g.field.HandleMouse(ev)
-	return true
+	return g.gesture.Route(ev, func(ev *tcell.EventMouse, f core.MouseHandler) {
+		f.HandleMouse(ev)
+	})
 }
 
 // Claim gives the gesture to f and forwards the press, so the click positions
 // the cursor or starts a selection rather than only moving focus. Call it from
 // the branch whose hit-test matched f. f should be a core.DragCanceller (InputField,
-// ListBox and Editor are), or Clear cannot reach its latch.
+// ListBox and Editor are), or Cancel and Clear cannot reach its latch.
 func (g *FieldGesture) Claim(f core.MouseHandler, ev *tcell.EventMouse) {
-	g.field = f
+	if g.gesture.Cancelled() {
+		return
+	}
+	g.gesture.Arm(ev, f)
 	f.HandleMouse(ev)
+}
+
+// Cancel retires the captured field until physical release, without handing
+// the remaining press or wheel to replacement geometry. Release still reaches
+// the original field. Unlike Clear, this does not ready a new showing.
+func (g *FieldGesture) Cancel() {
+	if f, ok := g.gesture.Cancel(); ok {
+		if c, ok := f.(core.DragCanceller); ok {
+			c.CancelMouseDrag()
+		}
+	}
 }
 
 // Clear drops a held gesture without forwarding anything, and the control's own
@@ -75,15 +91,19 @@ func (g *FieldGesture) Claim(f core.MouseHandler, ev *tcell.EventMouse) {
 // its latch still set, the first press after reopening takes InputField's
 // continued-drag branch, placing the cursor without arming a new anchor.
 // A latch must not survive into the next showing (ModalDialog.Show clears the
-// dialog's own), and this is the only call that can reach the field's. Backup, Restore and Filter rebuild their
-// fields in show, discarding the stale one.
+// dialog's own). Clear also drops retirement so the new showing accepts its
+// first press. Backup, Restore and Filter rebuild their fields in show.
 func (g *FieldGesture) Clear() {
-	if c, ok := g.field.(core.DragCanceller); ok {
+	f := g.Field()
+	g.gesture.Release()
+	if c, ok := f.(core.DragCanceller); ok {
 		c.CancelMouseDrag()
 	}
-	g.field = nil
 }
 
 // Field is the control holding the gesture, or nil, for a caller or test that
 // needs more than "a gesture is in progress".
-func (g *FieldGesture) Field() core.MouseHandler { return g.field }
+func (g *FieldGesture) Field() core.MouseHandler {
+	f, _ := g.gesture.Owner()
+	return f
+}

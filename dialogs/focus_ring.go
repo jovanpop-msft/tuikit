@@ -375,6 +375,7 @@ func ForwardReleaseToFocusedField(ev *tcell.EventMouse, focused any) bool {
 func RingMouse(ev *tcell.EventMouse, d *ModalDialog, drag *FieldGesture,
 	ring []core.Focusable, focus int, buttons []string,
 	setFocus func(i int), press func(btn int)) bool {
+	d.FieldGesture = drag
 	d.TrackPress(ev)
 	if ev.Buttons() == tcell.ButtonNone {
 		for _, f := range ring {

@@ -110,3 +110,81 @@ func TestPromptAndTypedConfirmClearTheGestureOnEveryShowing(t *testing.T) {
 		t.Error("ShowTypedConfirm left a gesture armed from the previous showing")
 	}
 }
+
+func assertFieldResizeRetiresDrag(t *testing.T, d interface {
+	Draw(tcell.Screen)
+	Relayout()
+	HandleMouse(*tcell.EventMouse) bool
+	ButtonRowY() int
+	Rect() core.Rect
+	Visible() bool
+}, f *widgets.InputField, scr *tuikittest.Screen, width, height int) {
+	t.Helper()
+	d.Draw(scr)
+	bounds := f.Bounds()
+	x, y := f.InputX(), bounds.Y
+	d.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(x+4, y, tcell.Button1, 0))
+	if got := f.SelectedText(); got != "abc" {
+		t.Fatalf("setup: selection=%q, want abc", got)
+	}
+	d.Relayout()
+	d.Draw(scr)
+	d.HandleMouse(tcell.NewEventMouse(x+5, y, tcell.Button1, 0))
+	if got := f.SelectedText(); got != "abcd" {
+		t.Fatalf("unchanged layout interrupted selection: %q", got)
+	}
+	before, frame := f.SelectedText(), d.Rect()
+	scr.SetSize(width, height)
+	d.Relayout()
+	d.Draw(scr)
+	if d.Rect() == frame {
+		t.Fatal("setup: terminal resize must change the actual frame")
+	}
+	d.HandleMouse(tcell.NewEventMouse(f.InputX()+7, f.Bounds().Y, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(f.InputX()+7, f.Bounds().Y, tcell.WheelDown, 0))
+	if got := f.SelectedText(); got != before {
+		t.Errorf("held input changed selection after resize: %q -> %q", before, got)
+	}
+	r := d.Rect()
+	for x := r.X; x < r.Right(); x++ {
+		d.HandleMouse(tcell.NewEventMouse(x, d.ButtonRowY(), tcell.Button1, 0))
+		if !d.Visible() {
+			t.Fatal("the retired field drag activated a dialog button")
+		}
+	}
+	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	d.HandleMouse(tcell.NewEventMouse(f.InputX()+1, f.Bounds().Y, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(f.InputX()+3, f.Bounds().Y, tcell.Button1, 0))
+	if got := f.SelectedText(); got != "ab" {
+		t.Errorf("first fresh drag after release selected %q, want ab", got)
+	}
+	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+}
+
+func TestModalFieldResizeRetiresHeldInput(t *testing.T) {
+	t.Run("prompt", func(t *testing.T) {
+		scr := tuikittest.NewScreen(120, 40)
+		d := withScreen(NewPromptDialog(), scr)
+		d.ShowPrompt("Rename", "New name:", "Name:", "abcdefgh", nil)
+		assertFieldResizeRetiresDrag(t, d, d.input, scr, 90, 30)
+	})
+	t.Run("typed confirm", func(t *testing.T) {
+		scr := tuikittest.NewScreen(120, 40)
+		d := withScreen(NewTypedConfirmDialog(), scr)
+		d.ShowTypedConfirm("Confirm", "Type the name", "abcdefgh", nil)
+		d.input.SetValue("abcdefgh")
+		assertFieldResizeRetiresDrag(t, d, d.input, scr, 90, 30)
+	})
+	t.Run("clipping without field movement", func(t *testing.T) {
+		scr := tuikittest.NewScreen(promptW, 40)
+		d := withScreen(NewPromptDialog(), scr)
+		d.ShowPrompt("Rename", "New name:", "Name:", "abcdefgh", nil)
+		d.Draw(scr)
+		bounds := d.input.Bounds()
+		assertFieldResizeRetiresDrag(t, d, d.input, scr, promptW-10, 40)
+		if d.input.Bounds() != bounds {
+			t.Fatal("setup: this case must change clipping without moving the field")
+		}
+	})
+}

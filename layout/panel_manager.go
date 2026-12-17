@@ -649,6 +649,18 @@ func (pm *PanelManager) HandleKey(ev *tcell.EventKey) bool {
 	return false
 }
 
+// FocusedClipboardTarget follows keyboard ownership: the tab dropdown has no
+// text target; otherwise the active panel resolves its own focused child.
+func (pm *PanelManager) FocusedClipboardTarget() core.ClipboardTarget {
+	if pm.comboOpen {
+		return nil
+	}
+	if host, ok := pm.ActivePanel().(core.ClipboardHost); ok {
+		return host.FocusedClipboardTarget()
+	}
+	return nil
+}
+
 // OverlayActive reports whether the tab drop-down or the active panel's own
 // overlay (OverlayPanel) is open. While it is, a host gives the PanelManager
 // first refusal of every mouse event, wherever it lands (core.Overlay): the

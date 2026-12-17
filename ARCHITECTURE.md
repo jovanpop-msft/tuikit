@@ -109,7 +109,8 @@ or owns a timer:
   report from a finished job, releases the dialog on a panic, and reports
   `cancelled` only when Cancel was pressed *and* the work failed — a write that
   completed before the cancel reached it is a success
-  (`dialogs/progress_run_test.go`).
+  (`dialogs/progress_run_test.go`). The work context is released before posting
+  completion, so `done` cannot overtake cleanup; panic still releases it.
 
 ## Mouse gestures
 
@@ -327,6 +328,14 @@ is non-local:
   (`CancelMouseDrag`): a dialog that reuses its fields and was
   dismissed mid-drag handed back a latched field whose next press armed no
   anchor.
+
+`FieldGesture.Cancel` instead retires the captured original control through
+`core.Gesture`, swallowing held motion and wheel until its physical release.
+Bind the actual capture to `ModalDialog.FieldGesture`; effective frame changes
+and Hide cancel it. `RingMouse` binds its supplied capture automatically.
+Clipping changes count even when the child field's logical bounds do not move.
+An unchanged layout preserves selection dragging. Keep `Clear` for a new
+showing: using it for resize would admit the old press as a new click.
 
 Seven dialogs hand-rolled this; `FieldGesture` holds it once. Hand-rolled
 copies dragged to the button row and pressed it — accepting a rename or a

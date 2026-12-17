@@ -94,6 +94,7 @@ type FileDialog struct {
 func NewFileDialog() *FileDialog {
 	d := &FileDialog{}
 	d.InitModal(Strings.OpenFileTitle, fileDialogW, fileDialogH)
+	d.FieldGesture = &d.drag
 	// Both labels padded to the wider, so the two fields line up whatever the
 	// host's Strings say.
 	labelW := max(core.DisplayWidth(Strings.PathLabel), core.DisplayWidth(Strings.FileLabel))
