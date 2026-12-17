@@ -59,6 +59,7 @@ type PromptDialog struct {
 func NewPromptDialog() *PromptDialog {
 	d := &PromptDialog{}
 	d.InitModal(Strings.PromptTitle, promptW, promptH)
+	d.FieldGesture = &d.drag
 	return d
 }
 

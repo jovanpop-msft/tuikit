@@ -3,6 +3,7 @@ package dialogs
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,6 +175,31 @@ func TestProgressRunUninterruptibleIgnoresCancel(t *testing.T) {
 	h.drainUntil(t, func() bool { return finished }, "done")
 	if ctx.Err() == nil {
 		t.Error("the context was not released once the work returned")
+	}
+}
+
+func TestProgressRunCancelsBeforePostingDone(t *testing.T) {
+	h := newRunHost()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelling, releaseCancel := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	finished := false
+	h.d.Run(ctx, func() {
+		once.Do(func() {
+			close(cancelling)
+			<-releaseCancel
+			cancel()
+		})
+	}, h.r, h.p, ProgressJob{Title: "T", What: "t"},
+		func(context.Context, ProgressReport) error { return nil },
+		func(error, bool) { finished = true })
+	<-cancelling
+	h.p.Drain()
+	early := finished
+	close(releaseCancel)
+	h.drainUntil(t, func() bool { return finished && ctx.Err() != nil }, "cancel and done")
+	if early {
+		t.Error("done ran before the worker released its context")
 	}
 }
 

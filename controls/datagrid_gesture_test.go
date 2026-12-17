@@ -113,6 +113,55 @@ func TestDataGridCancelMouseDragPreservesViewAndTakesFreshPress(t *testing.T) {
 	}
 }
 
+func TestDataGridSelectionReplacementRejectsHeldWheel(t *testing.T) {
+	for _, callback := range []string{"select", "activate"} {
+		t.Run(callback, func(t *testing.T) {
+			g := newTestDataGrid()
+			g.SetCellCursor(true)
+			g.SetData([]string{"Text"}, [][]string{{"OLD_FIRST"}, {"OLD_SECOND"}})
+			g.SetColumnWidth(0, 30)
+			rows := make([][]string, 50)
+			for i := range rows {
+				rows[i] = []string{fmt.Sprintf("NEW_ROW_%02d", i)}
+			}
+			calls := 0
+			replace := func() {
+				calls++
+				g.SetData([]string{"Text"}, rows)
+				g.SetColumnWidth(0, 30)
+			}
+			if callback == "select" {
+				g.OnSelectRow = func(int) { replace() }
+			} else {
+				g.OnActivateCell = func(int, int) { replace() }
+			}
+			s := tuikittest.NewScreen(40, 10)
+			g.Draw(s)
+			x, y, found := s.Find("OLD_SECOND")
+			if !found {
+				t.Fatal("setup: the actual second old row is not drawn")
+			}
+			mouse(g, x, y, tcell.Button1)
+			if calls != 1 || g.Row(0)[0] != "NEW_ROW_00" {
+				t.Fatal("the press did not replace the source through its callback")
+			}
+			mouse(g, x, y, tcell.WheelDown)
+			s.Clear()
+			g.Draw(s)
+			if _, _, found := s.Find("NEW_ROW_00"); !found || g.ScrollRow() != 0 {
+				t.Fatal("the old press's wheel scrolled replacement rows")
+			}
+			mouse(g, x, y, tcell.ButtonNone)
+			mouse(g, x, y, tcell.WheelDown)
+			s.Clear()
+			g.Draw(s)
+			if _, _, found := s.Find("NEW_ROW_00"); found || g.ScrollRow() == 0 {
+				t.Fatal("the first independent wheel after release did not scroll")
+			}
+		})
+	}
+}
+
 func TestDataGridCancelMouseDragInsideCallbacksDoesNotResumeInput(t *testing.T) {
 	for _, callback := range []string{"select", "activate", "select-before-activate", "drag-select", "right-select", "header"} {
 		t.Run(callback, func(t *testing.T) {

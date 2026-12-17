@@ -315,6 +315,8 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 			}
 			return true
 		}
+		// Selection and activation callbacks can replace the source inside press.
+		g.gesture.Arm(ev, gridInert)
 		z, doubleRow := g.press(ev)
 		if generation != g.mouseGeneration {
 			return true

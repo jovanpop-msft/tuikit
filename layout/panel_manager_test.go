@@ -10,7 +10,59 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
+	"github.com/radix29/tuikit/widgets"
 )
+
+type clipboardPanel struct {
+	fakePanel
+	target core.ClipboardTarget
+}
+
+func (p *clipboardPanel) FocusedClipboardTarget() core.ClipboardTarget { return p.target }
+
+func TestPanelManagerClipboardFollowsKeyboardOwner(t *testing.T) {
+	for _, framed := range []bool{false, true} {
+		t.Run(fmt.Sprint(framed), func(t *testing.T) {
+			pm := NewPanelManager()
+			pm.SetFramed(framed)
+			pm.SetBounds(0, 0, 80, 12)
+			host, ok := any(pm).(core.ClipboardHost)
+			if !ok {
+				t.Fatal("PanelManager does not resolve its keyboard owner's clipboard")
+			}
+			if got := host.FocusedClipboardTarget(); got != nil {
+				t.Fatal("empty manager exposed a clipboard target")
+			}
+			fields := []*widgets.InputField{
+				widgets.NewInputField("First:", 10, false),
+				widgets.NewInputField("Second:", 10, false),
+			}
+			for i, field := range fields {
+				pm.AddPanel(&clipboardPanel{fakePanel: fakePanel{title: fmt.Sprint(i)}, target: field})
+			}
+			pm.SetActiveIndex(0)
+			if host.FocusedClipboardTarget() != fields[0] {
+				t.Fatal("selected child lost its clipboard target")
+			}
+			arrow := pm.arrowRect()
+			pm.HandleMouse(tuikittest.Press(arrow.X+1, arrow.Y))
+			pm.HandleMouse(tuikittest.Release(arrow.X+1, arrow.Y))
+			pm.HandleKey(tuikittest.Key(tcell.KeyDown))
+			if !pm.comboOpen || host.FocusedClipboardTarget() != nil {
+				t.Fatal("tab-list chrome exposed a background child")
+			}
+			pm.HandleKey(tuikittest.Key(tcell.KeyEscape))
+			host.FocusedClipboardTarget().Paste("fresh")
+			if fields[0].Value() != "" || fields[1].Value() != "fresh" {
+				t.Fatal("fresh paste did not resolve the newly selected child")
+			}
+			pm.SetActiveIndex(pm.AddPanel(&fakePanel{title: "No clipboard"}))
+			if host.FocusedClipboardTarget() != nil {
+				t.Fatal("a non-clipboard panel exposed the previous child")
+			}
+		})
+	}
+}
 
 func TestComboScrollbarGestureStaysOwnedAfterClose(t *testing.T) {
 	for _, framed := range []bool{false, true} {
