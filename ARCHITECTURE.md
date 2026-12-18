@@ -928,7 +928,8 @@ tuikit/
 │               navigation keys (ScrollKey: End keeps the column), both
 │               scrollbars and their drag latches),
 │               linepane.go (LinePane: a read-only line pane's scroll
-│               offset, clamp, inset draw, "more" hint and
+│               offset, clamp, inset draw, "more" hint, optional omitted-record
+│               formatter and
 │               LineWheel),
 │               wrap_hanging.go (WrapHanging: wrap keeping spacing, hung
 │               under a line's second column),
@@ -968,6 +969,9 @@ tuikit/
 ├── widgets/    InputField, DropDown, CheckBox, Button, RadioBox, Spinner — one file each;
 │               button_group.go (owned/borrowed action groups), button_layout.go
 │               (shared widths, split-row geometry and clamped/wrapping stepping);
+│               state_region.go (passive StateRegion: one host snapshot per
+│               draw/measure/query, wrapping, clipping, live severity styles
+│               and elapsed/spinner output; host owns background and timers);
 │               progress_bar.go (DrawProgressBar: a determinate █/░ bar
 │               with a trailing percentage, negative = indeterminate)
 ├── layout/     Panel interface, PanelManager (tabs), Splitter — panel.go,
@@ -1018,7 +1022,8 @@ tuikit/
 │               field_ring.go (FieldRing: such a dialog's focus/button
 │               state and its Key/Mouse/clipboard wiring in one value),
 │               section_heading.go (DrawSectionHeading: a bold title over a
-│               rule — propsheet's Section rows and page titles use it too),
+│               rule — propsheet's Section rows and page titles use it too;
+│               DrawSectionRule is the distinct one-row caption-in-rule shape),
 │               task_progress.go (DrawTaskProgress: a loop.Task's bar,
 │               elapsed/remaining times and message, the message wrapped over
 │               every row left; TaskMessage, its default wording)
@@ -1048,7 +1053,9 @@ tuikit/
 │               grid_tabs.go (owned read-only DataGrids and source-change
 │               cleanup over TabGroup),
 │               header_bar.go (data-driven identification/status/title and
-│               raised action, with shared draw/hit geometry), treeview.go (with an
+│               raised action, with shared draw/hit geometry; RightContent
+│               measures and places a passive child without an upward import),
+│               treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
 │               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
 │               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected

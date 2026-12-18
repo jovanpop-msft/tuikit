@@ -6,6 +6,13 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
+// HeaderContent is a passive child measured and placed by HeaderBar.
+type HeaderContent interface {
+	PreferredWidth(maxWidth int) int
+	SetBounds(x, y, w, h int)
+	Draw(tcell.Screen)
+}
+
 // HeaderBar draws plain identification/status data, optionally as a panel
 // title with a raised action. Data formatting and action gates remain host-owned.
 // Title uses the current active/inactive title styles instead of Style,
@@ -17,6 +24,9 @@ type HeaderBar struct {
 	ActionLabel                                   string
 	ActionDisabled                                bool
 	OnAction                                      func()
+	// RightContent replaces Right with an actual passive child. The header
+	// owns its bounds and reserves the same caption/action space.
+	RightContent HeaderContent
 
 	rect core.Rect
 }
@@ -59,6 +69,9 @@ func (h *HeaderBar) styles() (bar, left, right tcell.Style) {
 // Draw fits the left and right text around an optional action without overlap.
 func (h *HeaderBar) Draw(s tcell.Screen) {
 	r := h.rect
+	if h.RightContent != nil {
+		h.RightContent.SetBounds(r.X, r.Y, 0, 0)
+	}
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -68,13 +81,19 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 	if !action.IsZero() {
 		r.W = action.X - r.X
 	}
-	right, rightCaption := h.Right, h.RightCaption
+	right, rightCaption, content := h.Right, h.RightCaption, h.RightContent
 	if r.H == 1 && h.Status != "" {
 		right, rightCaption, rightStyle = h.Status, "", style.Foreground(theme.Active().Warning)
+		content = nil
 	}
+	rightWidth := core.DisplayWidth(right)
+	if content != nil {
+		rightWidth = core.Clamp(content.PreferredWidth(max(0, r.W-1)), 0, max(0, r.W-1))
+	}
+	hasRight := content != nil && rightWidth > 0 || content == nil && right != ""
 	leftWidth, caption := max(r.W-2, 0), ""
-	if right != "" {
-		leftWidth = max(r.W-3-core.DisplayWidth(right), 0)
+	if hasRight {
+		leftWidth = max(r.W-3-rightWidth, 0)
 		label := rightCaption + ": "
 		if rightCaption != "" && core.DisplayWidth(h.Left)+core.DisplayWidth(label) <= leftWidth {
 			caption = label
@@ -82,12 +101,17 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 		}
 	}
 	core.DrawTextClipped(s, r.X+1, r.Y, leftWidth, leftStyle, h.Left)
-	if right != "" {
+	if hasRight {
 		if caption != "" {
-			width := max(r.W-1-core.DisplayWidth(right), 0)
+			width := max(r.W-1-rightWidth, 0)
 			core.DrawTextRight(s, r.X, r.Y, width, style, caption)
 		}
-		core.DrawTextRight(s, r.X, r.Y, r.W-1, rightStyle, right)
+		if content != nil {
+			content.SetBounds(r.Right()-1-rightWidth, r.Y, rightWidth, 1)
+			content.Draw(s)
+		} else {
+			core.DrawTextRight(s, r.X, r.Y, r.W-1, rightStyle, right)
+		}
 	}
 	if r.H > 1 && h.SecondLine != "" {
 		width := max(r.W-2, 0)

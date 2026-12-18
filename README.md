@@ -23,7 +23,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 |---|---|
 | `theme` | Colour palette (Default, Light, MC, MCRetro) and `tcell.Style` helpers |
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
-| `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`/`ButtonGroup`, `RadioBox`, `Spinner`, progress bar |
+| `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`/`ButtonGroup`, `RadioBox`, `Spinner`, passive `StateRegion`, progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar |
 | `containers` | `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
@@ -81,6 +81,11 @@ One line each; the detail is in `ARCHITECTURE.md` § Design-principle detail.
 - **Package-level settings belong to the UI goroutine**, set before the first Draw: `theme.SetPalette`, `editor.SetDefaultIndentWidth`, `propsheet.ApplyingSpinner`, and the translatable `controls.Strings`, `dialogs.Strings`, `propsheet.Strings`.
 
 ## Using it
+
+`widgets.StateRegion` presents host-owned status snapshots with wrapping,
+clipping, severity and optional elapsed/spinner output. It owns no timer or
+operation. `controls.HeaderBar.RightContent` measures and places a passive child
+without overlapping its title, caption or action.
 
 Resolve Copy with `core.ClipboardCopyText(target)` and menu availability with
 `core.ClipboardCanCopy(target)`. DataGrid supplies `core.ClipboardCopySource`

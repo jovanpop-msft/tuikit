@@ -1,12 +1,41 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
 )
+
+func TestLinePaneOmittedCountsTheReplacedRow(t *testing.T) {
+	hintStyle := tcell.StyleDefault.Bold(true)
+	counts := []int{}
+	p := LinePane{Omitted: func(count int) (string, tcell.Style) {
+		counts = append(counts, count)
+		return fmt.Sprintf("%d omitted", count), hintStyle
+	}}
+	lines := []string{"one", "two", "three", "four", "five"}
+	b := NewBuffer(18, 5)
+	for _, h := range []int{1, 2, 3} {
+		b.Fill('~', tcell.StyleDefault)
+		r := Rect{X: 1, Y: 1, W: 15, H: h}
+		p.Draw(b, r, tcell.StyleDefault, lines, nil)
+		want := len(lines) - (h - 1)
+		if counts[len(counts)-1] != want ||
+			!strings.Contains(b.Row(h), fmt.Sprintf("%d omitted", want)) ||
+			b.StyleAt(2, h) != hintStyle || b.RuneAt(1, h+1) != '~' {
+			t.Fatalf("height %d lost records from its count or escaped bounds:\n%s", h, paneRows(b))
+		}
+	}
+	before := len(counts)
+	p.ScrollBy(100, len(lines), 3)
+	p.Draw(b, Rect{W: 18, H: 3}, tcell.StyleDefault, lines, nil)
+	if len(counts) != before || b.Text(1, 2, 4) != "five" {
+		t.Fatal("the last records were not reachable without an omitted hint")
+	}
+}
 
 func paneRows(b *Buffer) string {
 	rows := b.Rows()

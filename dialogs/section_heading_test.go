@@ -1,11 +1,46 @@
 package dialogs
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDrawSectionRuleClipsTheCaptionInsideItsRule(t *testing.T) {
+	for _, width := range []int{0, 1, 2, 6, 24} {
+		s := tuikittest.NewScreen(30, 3)
+		s.Fill('~', tcell.StyleDefault)
+		DrawSectionRule(s, 2, 1, width, "Custom Properties")
+		if s.RuneAt(1, 1) != '~' || s.RuneAt(2+width, 1) != '~' || s.RuneAt(2, 0) != '~' {
+			t.Fatalf("caption escaped width %d:\n%s", width, s.Snapshot())
+		}
+		if width > 0 && s.StyleAt(2, 1) != theme.StyleDialogLine() {
+			t.Fatal("rule did not use the live dialog style")
+		}
+	}
+	for _, tc := range []struct {
+		title, want string
+		width       int
+	}{
+		{"Custom Properties", " Custom Properties ", 24},
+		{"Custom Properties", " Cu…", 6},
+		{"界界", " 界…", 6},
+	} {
+		s := tuikittest.NewScreen(30, 3)
+		s.Fill('~', tcell.StyleDefault)
+		DrawSectionRule(s, 2, 1, tc.width, tc.title)
+		if got := s.Text(3, 1, tc.width-2); !strings.HasPrefix(got, tc.want) {
+			t.Fatalf("width %d title %q: caption = %q, want prefix %q", tc.width, tc.title, got, tc.want)
+		}
+		if s.StyleAt(4, 1) != theme.StyleDialogHighlight() ||
+			s.RuneAt(2+tc.width-1, 1) != '─' || s.RuneAt(2+tc.width, 1) != '~' {
+			t.Fatalf("caption lost its highlight or rule boundary:\n%s", s.Snapshot())
+		}
+	}
+}
 
 func TestDrawSectionHeadingDrawsABoldTitleOverARule(t *testing.T) {
 	s := tuikittest.NewScreen(20, 4)

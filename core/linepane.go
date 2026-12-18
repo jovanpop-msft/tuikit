@@ -18,6 +18,9 @@ import (
 type LinePane struct {
 	Scroll int    // the first line drawn
 	More   string // drawn dim bottom-right while lines are hidden below; "" for none
+	// Omitted replaces the final row with a formatted hidden-line count when
+	// content overflows. Unlike More, it does not paint over a displayed record.
+	Omitted func(count int) (string, tcell.Style)
 }
 
 // MaxScroll is the largest Scroll that keeps n lines filling h rows: zero
@@ -87,7 +90,12 @@ func (p *LinePane) Draw(s tcell.Screen, r Rect, base tcell.Style, lines []string
 	}
 	FillRect(s, r, ' ', base)
 	p.ScrollTo(p.Scroll, len(lines), r.H)
-	for row := range min(r.H, len(lines)-p.Scroll) {
+	shown := min(r.H, len(lines)-p.Scroll)
+	omitted := p.Omitted != nil && p.CanDown(len(lines), r.H)
+	if omitted {
+		shown--
+	}
+	for row := range shown {
 		i := p.Scroll + row
 		st := base
 		if style != nil {
@@ -95,7 +103,10 @@ func (p *LinePane) Draw(s tcell.Screen, r Rect, base tcell.Style, lines []string
 		}
 		DrawTextClipped(s, r.X+1, r.Y+row, r.W-2, st, lines[i])
 	}
-	if p.More != "" && p.CanDown(len(lines), r.H) {
+	if omitted {
+		text, style := p.Omitted(len(lines) - p.Scroll - shown)
+		DrawTextClipped(s, r.X+1, r.Y+shown, r.W-2, style, text)
+	} else if p.More != "" && p.CanDown(len(lines), r.H) {
 		DrawTextRight(s, r.X, r.Y+r.H-1, r.W-1, base.Foreground(theme.Active().TextDim), p.More)
 	}
 }
