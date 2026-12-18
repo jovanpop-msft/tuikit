@@ -137,7 +137,7 @@ Use `LayoutCompact` for coordinated `Shorts` fitting before overflow; supplied
 labels and alternatives remain intact for later resizing.
 Number fields preserve blank-slot and uniform positions even with a visible cap.
 
-`core.FocusGroup` owns nonmodal child traversal and immediate focus/blur;
+`core.FocusGroup` binds nonmodal child traversal, focus, overlays and clipboard;
 binding and boundary policy: [Nonmodal child focus](ARCHITECTURE.md#nonmodal-child-focus).
 
 ## Adding a control

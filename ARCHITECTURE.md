@@ -210,6 +210,12 @@ Consequences:
   latched and swallowing its next press. A dialog driving a flat focus ring
   forwards it to its focused text field with
   `dialogs.ForwardReleaseToFocusedField`.
+  Flat child compositions use `core.ReleaseMouse`, with children ordered by
+  overlay priority. It snapshots the open popup before delivery, gives only
+  that child the real position, and resets every sibling off-screen. A popup
+  closing during delivery cannot expose siblings to hover from the same event.
+  Hidden children still need an explicit off-screen release, outside the
+  visible composition.
 - A host that opens a dialog from a press (a context-menu item) drops the
   held `Button1` when its modal layer changes mid-gesture; otherwise
   twitching before release fires whatever dialog button is under the pointer.
@@ -626,9 +632,21 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
 It synchronizes focus on activation, selection, rebinding and eligibility
 changes, without waiting for Draw. Zero-extent Bounded children are skipped;
 Available adds host visibility policy. Rebinding blurs removed controls.
-There is no layout, drawing, data acquisition or application lifetime ownership.
+There is no layout, content drawing, data acquisition or application lifetime
+ownership.
 
-HandleKey offers the actual child first. HandleNavigation only traverses plain
+The same registrations bind OverlayChild, DrawOverlay, ReleaseMouse,
+CancelMouseDrag and FocusedClipboardTarget. Additional latch-bearing children,
+such as splitters, can join ReleaseMouse without becoming focus stops.
+Release and cancellation reach all registered children, including unavailable
+ones. An already-open popup retains input and drawing ownership even when its
+keyboard stop becomes unavailable; passive overlays use eligible children.
+Only the input-owning popup draws above the composition. Clipboard resolution
+prioritizes the open popup, then an outer-focused child, and honors a nested
+ClipboardHost's nil answer without falling back to an embedded target.
+Hosts retain their gesture owner and wheel policy.
+
+HandleKey offers an open popup first, then the actual child. HandleNavigation only traverses plain
 Tab/Backtab, so a host can let Form traverse rows but reserve Tab to leave an
 editor. Both use `core.TabDirection`, including advanced Tab+Shift reporting,
 without taking Ctrl/Alt chords. FocusEntry enters the first/last eligible stop
