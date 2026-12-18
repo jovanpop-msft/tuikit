@@ -33,9 +33,8 @@ type Pin struct {
 	Caption string
 	Rows    []ReadoutRow
 
-	// Snapshot marks a pin on a current-sample chart (PlotHit.Snapshot): one
-	// bucket, no time axis, so nothing drifts and the caption follows the
-	// newest sample.
+	// Snapshot marks a pin on a single-sample chart (PlotHit.Snapshot):
+	// no time axis or drift; the caption follows the chart's selected sample.
 	Snapshot bool
 
 	// Col and Row are the pinned point: the bucket's column and the clicked
@@ -49,7 +48,7 @@ type Pin struct {
 // PinAt pins the bucket under a click at screen (x, y), or returns nil when
 // the click is outside vp's View, misses every plot, or hits a column with no
 // sample. hits are the last draw's, in canvas cells; timeAt names bucket idx
-// of a chart (a snapshot chart asks for 0).
+// of a chart (a snapshot chart asks for its SnapshotIndex).
 func PinAt(hits []PlotHit, vp *core.Viewport, x, y int, timeAt func(idx int) string) *Pin {
 	if !vp.View.Contains(x, y) {
 		return nil
@@ -85,7 +84,7 @@ func (p *Pin) Refresh(hits []PlotHit, vp *core.Viewport, indexOf func(time strin
 	if !ok {
 		return false
 	}
-	idx := 0
+	idx := hit.SnapshotIndex
 	if !p.Snapshot {
 		idx = indexOf(p.Time)
 	}

@@ -320,6 +320,18 @@ the host. Standalone mouse handling owns its latch; `HandleMouseWithFresh`
 uses the enclosing router's fresh/held verdicts. Both need outside releases;
 resize/cancellation discards continued held input until release.
 
+Passive reports compose `containers.ChartSections` over the actual `HeaderBar`,
+`charts.Panel` and chart/widget renderers. Sections own stacking, bottom clipping
+and readable equal-width panel fallback. `Height` uses the same body measurement
+as drawing: a panel's `ContentRows` reserves its title, external legend and
+advisory too, so growing content does not hide a following section. Panels
+return the actual chart's `DrawHit` geometry; no assumed plot/time-row offsets.
+Snapshot hits and refreshed pins retain the selected `StackedBar.Index`,
+with zero as the default.
+`widgets.PassiveTable` owns fixed columns, headings, cell clipping, numeric
+alignment and empty text. It requests only visible formatted rows and adds no
+focus, selection, input or viewport. Hosts retain data, units, ranking and caps.
+
 `DataGrid.CancelMouseDrag` releases grid and actual viewer/menu child capture
 without changing cursor, selection, scroll or widths, or dismissing overlays.
 It also clears passive tooltip and interrupted click-pairing state. A cancellation
@@ -933,6 +945,8 @@ tuikit/
 │               EventMouse.Name; ReleaseNowhere: a release that resets
 │               latches without lighting hover)
 ├── widgets/    InputField, DropDown, CheckBox, Button, RadioBox, Spinner — one file each;
+│               passive_table.go (PassiveTable: fixed columns, formatted visible
+│               rows and empty text; no focus, selection or scrolling),
 │               progress_bar.go (DrawProgressBar: a determinate █/░ bar
 │               with a trailing percentage, negative = indeterminate)
 ├── layout/     Panel interface, PanelManager (tabs), Splitter — panel.go,
@@ -951,6 +965,8 @@ tuikit/
 │               field, readout and splitter; layout, focus, clipping and original
 │               gesture-owner routing), info_pane.go (InfoPane: LinePane control,
 │               identity/width cache, passive drawing and shared scroll bounds),
+│               chart_section.go (ChartSections: measured section/panel stacking,
+│               readable columns, clipping and actual plot-hit aggregation),
 │               choice_selector.go (controlled typed inline/popup binding),
 │               choice_picker.go (persistent ToolRow picker and value clipping)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
@@ -1056,6 +1072,8 @@ tuikit/
 │               axis.go, legend.go, common.go (Series, stacked-run composition),
 │               history.go, stacked_history.go, barchart.go, stacked_bar.go,
 │               vbar.go, kpi.go, panel_title.go (a chart panel's heading row),
+│               panel.go (Panel: title, external legend, advisory and measured
+│               content; chart DrawHit adapters retain actual frame geometry),
 │               section_bar.go (a dashboard section's title strip with
 │               right-aligned KPIs), plot_hit.go (PlotHit: map a click on a
 │               drawn plot back to a bucket and the value drawn there),
