@@ -20,3 +20,13 @@ func DrawSectionHeading(s tcell.Screen, x, y, w int, title string) int {
 	core.DrawHLine(s, x, y+1, w, theme.StyleDialogLine())
 	return y + 2
 }
+
+// DrawSectionRule sets a highlighted caption into a single-row dialog rule.
+func DrawSectionRule(s tcell.Screen, x, y, w int, title string) {
+	if w <= 0 {
+		return
+	}
+	core.DrawHLine(s, x, y, w, theme.StyleDialogLine())
+	core.DrawTextClipped(s, x+1, y, max(0, w-2), theme.StyleDialogHighlight(),
+		core.Truncate(" "+title+" ", max(0, w-2)))
+}
