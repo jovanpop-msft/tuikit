@@ -1,10 +1,14 @@
 package propsheet
 
 import (
+	"slices"
+	"strconv"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // FormDialog hosts one persistent Form and a modal button row. The caller
@@ -24,7 +28,6 @@ type FormDialog struct {
 	OnButton             func(int)
 	OnCancel             func()
 	buttonsFocused       bool
-	btnFocus             int
 	gesture              core.Gesture[core.Focusable]
 	mouseDepth           int
 }
@@ -37,7 +40,30 @@ func NewFormDialog(title string, w, h int, form *Form, buttons []string) *FormDi
 		PaddingX: 1, PaddingTop: 1,
 	}
 	d.InitModal(title, w, h)
+	d.syncButtons()
 	return d
+}
+
+func (d *FormDialog) syncButtons() {
+	group := d.ButtonGroup()
+	if group != nil && slices.Equal(group.Labels(), d.Buttons) {
+		return
+	}
+	actions := make([]widgets.ButtonAction, len(d.Buttons))
+	for i, label := range d.Buttons {
+		actions[i] = widgets.ButtonAction{
+			ID: widgets.ButtonID(strconv.Itoa(i)), Label: label,
+			Run: func() { d.fireButton(i) },
+		}
+	}
+	if group == nil {
+		group = widgets.NewButtonGroup(actions)
+		group.SetOptions(dialogs.ModalButtonOptions("0", d.cancel, d.focusForm))
+		d.SetButtonGroup(group)
+	} else {
+		group.SetActions(actions)
+	}
+	group.Focus(d.buttonsFocused)
 }
 
 // Show resets interaction, retaining the actual rows, values and callbacks.
@@ -48,10 +74,12 @@ func (d *FormDialog) Show() {
 	} else {
 		d.gesture.Release()
 	}
-	d.btnFocus = 0
+	d.syncButtons()
+	d.ModalDialog.Show()
+	d.ButtonGroup().SetFocusedID("0")
 	d.buttonsFocused = d.InitialButton >= 0 && len(d.Buttons) > 0
 	if d.buttonsFocused {
-		d.btnFocus = core.Clamp(d.InitialButton, 0, len(d.Buttons)-1)
+		d.ButtonGroup().SetFocusedID(widgets.ButtonID(strconv.Itoa(core.Clamp(d.InitialButton, 0, len(d.Buttons)-1))))
 	} else {
 		d.Form.Focus(true)
 		if d.Form.FocusedRow() == nil && len(d.Buttons) > 0 {
@@ -59,7 +87,7 @@ func (d *FormDialog) Show() {
 			d.Form.Focus(false)
 		}
 	}
-	d.ModalDialog.Show()
+	d.ButtonGroup().Focus(d.buttonsFocused)
 	d.layout()
 }
 
@@ -74,6 +102,7 @@ func (d *FormDialog) Hide() {
 func (d *FormDialog) CancelMouseDrag() {
 	d.gesture.Cancel()
 	d.Form.CancelMouseDrag()
+	d.ButtonGroup().CancelMouseDrag()
 }
 
 // Relayout fits both the modal and its persistent body to a resized screen.
@@ -99,7 +128,10 @@ func (d *FormDialog) layout() {
 // FocusedButton returns the button holding focus, or -1 while the form does.
 func (d *FormDialog) FocusedButton() int {
 	if d.Visible() && d.buttonsFocused {
-		return d.btnFocus
+		i, err := strconv.Atoi(string(d.ButtonGroup().FocusedID()))
+		if err == nil && i < len(d.Buttons) {
+			return i
+		}
 	}
 	return -1
 }
@@ -121,7 +153,9 @@ func (d *FormDialog) Draw(s tcell.Screen) {
 		core.DrawTextClipped(s, inner.X+1, d.ButtonRowY()-3, max(0, inner.W-2), style, d.Status)
 	}
 	d.DrawSeparator(s)
-	d.DrawButtons(s, d.Buttons, d.FocusedButton())
+	d.syncButtons()
+	d.ButtonGroup().Focus(d.buttonsFocused)
+	d.DrawButtonGroup(s)
 	d.Form.DrawOverlay(s)
 }
 
@@ -135,7 +169,9 @@ func (d *FormDialog) focusForm(dir int) {
 	if !found && len(d.Buttons) > 0 {
 		return
 	}
-	d.buttonsFocused, d.btnFocus = false, 0
+	d.buttonsFocused = false
+	d.ButtonGroup().SetFocusedID("0")
+	d.ButtonGroup().Focus(false)
 	d.Form.Focus(true)
 }
 
@@ -159,14 +195,16 @@ func (d *FormDialog) HandleKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	d.CancelMouseDrag()
+	d.syncButtons()
 	if d.buttonsFocused {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(d.Buttons), nil,
-			func() { d.fireButton(d.btnFocus) }, d.cancel, d.focusForm)
+		d.ButtonGroup().Focus(true)
+		return d.ButtonGroup().HandleKey(ev)
 	}
 	return dialogs.FieldRingKey(ev, d.Form, func() { d.fireButton(0) }, d.cancel, func(dir int) {
 		if len(d.Buttons) > 0 {
 			d.Form.Focus(false)
 			d.buttonsFocused = true
+			d.ButtonGroup().Focus(true)
 		} else {
 			d.focusForm(dir)
 		}
@@ -204,11 +242,12 @@ func (d *FormDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		d.gesture.Arm(ev, nil)
 		return true
 	}
-	if i := d.ButtonClicked(ev, d.Buttons); i >= 0 {
+	d.syncButtons()
+	if ev.Buttons() == tcell.Button1 && d.FreshPress(ev) && d.ButtonGroup().HitTest(ev.Position()) {
 		d.gesture.Arm(ev, nil)
 		d.Form.Focus(false)
-		d.buttonsFocused, d.btnFocus = true, i
-		d.fireButton(i)
+		d.buttonsFocused = true
+		d.HandleButtonGroupMouse(ev)
 		return true
 	}
 	x, y := ev.Position()

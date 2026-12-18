@@ -6,6 +6,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // ---------------------------------------------------------------------------
@@ -42,7 +43,9 @@ type ModalDialog struct {
 	// sbDragging is true while a content scrollbar an embedding dialog draws is
 	// dragged (see ScrollbarDrag); separate from press, reset alongside it in
 	// both places.
-	sbDragging bool
+	sbDragging     bool
+	buttonGroup    *widgets.ButtonGroup
+	buttonDispatch int
 }
 
 // InitModal sets up the dialog's title and requested size. Call it from the
@@ -92,6 +95,7 @@ func (d *ModalDialog) recentre() {
 	if d.rect != previous && d.FieldGesture != nil {
 		d.FieldGesture.Cancel()
 	}
+	d.layoutButtonGroup()
 }
 
 // Show makes the dialog visible, recentred. Showing a dialog that is not
@@ -107,13 +111,18 @@ func (d *ModalDialog) recentre() {
 // that began before the dialog opened.
 func (d *ModalDialog) Show() {
 	d.recentre()
-	d.press.Clear()
-	d.fresh, d.tracked = false, nil
+	if d.buttonDispatch == 0 {
+		d.press.Clear()
+		d.fresh, d.tracked = false, nil
+	}
 	d.sbDragging = false
 	if !d.visible {
 		d.shownAt = showSeq.Add(1)
 	}
 	d.visible = true
+	if d.buttonGroup != nil && d.buttonDispatch == 0 {
+		d.buttonGroup.Reset()
+	}
 }
 
 // showSeq numbers every Show across all dialogs, for ShowOrder. Atomic only so
@@ -139,6 +148,9 @@ func (d *ModalDialog) Relayout() { d.recentre() }
 // Hide dismisses the dialog.
 func (d *ModalDialog) Hide() {
 	d.visible = false
+	if d.buttonGroup != nil {
+		d.buttonGroup.CancelMouseDrag()
+	}
 	if d.FieldGesture != nil {
 		d.FieldGesture.Cancel()
 	}
@@ -189,6 +201,9 @@ func (d *ModalDialog) TrackPress(ev *tcell.EventMouse) {
 	d.tracked = ev
 	if d.press.Release(ev) {
 		d.sbDragging = false
+		if d.buttonGroup != nil {
+			d.buttonGroup.HandleMouseWithFresh(ev, false)
+		}
 	}
 	d.fresh = d.press.Fresh(ev)
 }
@@ -299,14 +314,7 @@ func (d *ModalDialog) ButtonRowStartX(labels []string) int {
 
 // ButtonRowWidth is how many columns a button row occupies, gaps included.
 func (d *ModalDialog) ButtonRowWidth(labels []string) int {
-	total := 0
-	for i, label := range labels {
-		if i > 0 {
-			total += 2
-		}
-		total += core.DisplayWidth("[ " + label + " ]")
-	}
-	return total
+	return widgets.ButtonGroupWidth(labels)
 }
 
 // DrawButtons renders a row of buttons at ButtonRowY, right-aligned within
@@ -352,9 +360,10 @@ func (d *ModalDialog) drawButtonGroup(s tcell.Screen, x, y int, labels []string,
 		if i < len(disabled) && disabled[i] {
 			st = disabledStyle
 		}
-		text := "[ " + label + " ]"
-		core.DrawText(s, col, y, st, text)
-		col += core.DisplayWidth(text) + 2
+		b := widgets.NewButton(label, nil)
+		b.SetBounds(col, y)
+		b.DrawWithStyle(s, st)
+		col += b.Width() + 2
 	}
 }
 
@@ -396,15 +405,7 @@ func (d *ModalDialog) buttonGroupHit(ev *tcell.EventMouse, x, y int, labels []st
 
 // ButtonLayout places a split button row's two groups (see SplitButtonLayout).
 // Drawing and hit-testing share it, so clicks land where the buttons show.
-type ButtonLayout struct {
-	LeftX, LeftY   int // where the left group starts
-	RightX, RightY int // where the right-aligned group starts; RightY is ButtonRowY
-
-	// GapX, GapW are the free columns on the right group's row left of it: after
-	// the left group when they share the row, from the left margin when it
-	// dropped below. A dialog draws status there (a spinner, "Connecting...").
-	GapX, GapW int
-}
+type ButtonLayout = widgets.ButtonLayout
 
 // SplitButtonLayout lays out a button row whose left group (e.g. a destructive
 // button) sits at the left margin and whose right group is right-aligned as
@@ -413,23 +414,7 @@ type ButtonLayout struct {
 // below, which is blank by the button-row rule; they never overlap. A group
 // wider than the box on its own is cut at the border by DrawBase's clip.
 func (d *ModalDialog) SplitButtonLayout(left, right []string) ButtonLayout {
-	marginX := d.InnerRect().X + 1
-	l := ButtonLayout{
-		LeftX: marginX, LeftY: d.ButtonRowY(),
-		RightX: d.ButtonRowStartX(right), RightY: d.ButtonRowY(),
-	}
-	if len(left) == 0 {
-		l.GapX = marginX
-	} else if lw := d.ButtonRowWidth(left); marginX+lw+1 <= l.RightX {
-		// One free column between the groups is enough to tell them apart;
-		// the gap shrinks to that before the left group gives up its row.
-		l.GapX = marginX + lw + 2
-	} else {
-		l.LeftY = d.ButtonRowY() + 1
-		l.GapX = marginX
-	}
-	l.GapW = max(0, l.RightX-2-l.GapX)
-	return l
+	return widgets.LayoutButtonRow(modalButtonBounds(d.rect, d.ButtonRowY()), left, right)
 }
 
 // DrawSplitButtons draws a split button row laid out by SplitButtonLayout.

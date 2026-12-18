@@ -3,6 +3,7 @@ package dialogs
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // focus_ring.go holds the operations over a hand-rolled dialog's focus ring:
@@ -278,12 +279,7 @@ func RingStep(fields []core.Focusable, cur, dir int) int {
 // StepButton is the next enabled button from i in dir, or i at either end of
 // the row. disabled may be nil or shorter than the row.
 func StepButton(i, dir, n int, disabled []bool) int {
-	for j := i + dir; j >= 0 && j < n; j += dir {
-		if j >= len(disabled) || !disabled[j] {
-			return j
-		}
-	}
-	return i
+	return widgets.StepButton(i, dir, n, false, func(j int) bool { return !buttonDisabled(disabled, j) })
 }
 
 // StepButtonWrap is StepButton on a row that wraps: the next enabled button
@@ -292,13 +288,7 @@ func StepButton(i, dir, n int, disabled []bool) int {
 // ends of the row are where Tab and Backtab take over. disabled may be nil or
 // shorter than the row.
 func StepButtonWrap(i, dir, n int, disabled []bool) int {
-	for k := 1; k < n; k++ {
-		j := ((i+k*dir)%n + n) % n
-		if j >= len(disabled) || !disabled[j] {
-			return j
-		}
-	}
-	return i
+	return widgets.StepButton(i, dir, n, true, func(j int) bool { return !buttonDisabled(disabled, j) })
 }
 
 // ForwardReleaseToFocusedField hands a release to the dialog's focused field so
