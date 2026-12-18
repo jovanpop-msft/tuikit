@@ -1089,7 +1089,8 @@ tuikit/
 │               for none that never reads back as a value), buttonsrow.go,
 │               status_action.go (StatusAction: host-controlled button feedback),
 │               gridrow.go, editorrow.go, togglegrid.go, griddetail.go
-│               (BindGridDetail: detail rows following a grid's selection;
+│               (BindGridSelection: source-aware read-only selection binding;
+│               BindGridDetail: editable detail rows following a grid's selection;
 │               BindGridMove: commit, bounded typed move and preserving reselect),
 │               listeditor.go (ListEditor: BindGridDetail + Add/Remove),
 │               pendingedits.go (PendingEdits: the rows as loaded and as
@@ -1099,8 +1100,10 @@ tuikit/
 │               its row), filterindex.go (FilterIndex: a filter box's
 │               view over a grid's list — rows map through it; its
 │               FilterRow's onFilter is where the host clears the detail
-│               on an empty result), staticblock.go (StaticBlock: detail rows filled
-│               from a selection, cleared as one), form.go,
+│               on an empty result), filtergrid.go (FilterGrid: actual filter/grid
+│               rows, typed visible selection and no-selection binding),
+│               staticblock.go (StaticBlock: detail rows filled from a selection,
+│               cleared as one; BindGrid follows native source-row selection), form.go,
 │               form_dialog.go (FormDialog: retained single-form modal with a
 │               shared footer/status layout, focus, capture and clipboard routing),
 │               form_tooltip.go (default passive previews for clipped static values,
@@ -1245,6 +1248,9 @@ preserved. Held parent presses survive source resets until release. Pending
 double-clicks are cleared when the data source changes.
 When this row is visible, plain Up from the first data row gives it keyboard
 focus; Enter invokes the parent action and Down returns to the first data row.
+At H=3, only parent chrome fits: DataGrid normalizes keyboard focus to it and
+allows only plain Enter, without moving the remembered data cursor. Open menus
+and value viewers take priority; dismissal does not establish parent focus.
 The remembered data cursor is separate: `SelectedRow`, `SelectedCell` and
 `SelectionBounds` report -1 while parent-focused, and selected-row/copy APIs
 report no data selection. Plain source replacement and explicit data-selection

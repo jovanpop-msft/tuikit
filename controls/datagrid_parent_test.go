@@ -407,6 +407,77 @@ func TestParentKeyboardNavigationAndDataIsolation(t *testing.T) {
 	}
 }
 
+func TestParentOnlyKeyboardKeepsHiddenCursor(t *testing.T) {
+	parentPalette(t, theme.MCRetro)
+	for _, navigable := range []bool{true, false} {
+		t.Run(fmt.Sprint(navigable), func(t *testing.T) {
+			g := newTestDataGrid()
+			g.SetCellCursor(true)
+			g.SetData([]string{"Name", "Value"}, [][]string{{"one", "a"}, {"two", "b"}})
+			g.SetSelectedCell(1, 1)
+			parents, selections, activations := 0, 0, 0
+			g.OnParentClick = func() { parents++ }
+			g.CanNavigateParent = func() bool { return navigable }
+			g.OnSelectRow = func(int) { selections++ }
+			g.OnActivateCell = func(int, int) { activations++ }
+			g.SetBounds(0, 0, 40, 3)
+			for _, key := range []tcell.Key{
+				tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp,
+				tcell.KeyPgDn, tcell.KeyUp, tcell.KeyLeft, tcell.KeyRight,
+			} {
+				if parentKey(g, key) {
+					t.Errorf("parent-only key %v reported a data action", key)
+				}
+				if row, col := g.CursorCell(); row != 1 || col != 1 {
+					t.Fatalf("key %v changed the hidden cursor to %d/%d", key, row, col)
+				}
+				if g.SelectedRow() != -1 || g.SelectedCellsText() != "" {
+					t.Fatalf("key %v exposed the hidden data selection", key)
+				}
+			}
+			for _, mod := range []tcell.ModMask{tcell.ModShift, tcell.ModCtrl, tcell.ModAlt} {
+				if g.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", mod)) {
+					t.Fatal("modified parent-only Enter reported an action")
+				}
+			}
+			g.SetBounds(0, 0, 40, 10)
+			if g.SelectedRow() != -1 {
+				t.Fatal("growing the grid lost deliberate parent focus")
+			}
+			g.SetBounds(0, 0, 40, 3)
+			if !parentKey(g, tcell.KeyEnter) || parents != boolCount(navigable) ||
+				selections != 0 || activations != 0 {
+				t.Fatalf("parent-only Enter: parents=%d selections=%d activations=%d",
+					parents, selections, activations)
+			}
+		})
+	}
+}
+
+func TestParentOnlyKeyboardDefersToOverlay(t *testing.T) {
+	parentPalette(t, theme.MCRetro)
+	g := newTestDataGrid()
+	g.SetCellCursor(true)
+	g.SetData([]string{"Name", "Value"}, [][]string{{"one", "a"}, {"two", "b"}})
+	g.SetSelectedCell(1, 1)
+	parents := 0
+	g.OnParentClick = func() { parents++ }
+	g.ShowValue()
+	if !g.OverlayActive() {
+		t.Fatal("fixture did not open the actual value viewer")
+	}
+	g.SetBounds(0, 0, 40, 3)
+	if !parentKey(g, tcell.KeyEscape) || g.OverlayActive() {
+		t.Fatal("parent-only handling blocked viewer dismissal")
+	}
+	if g.SelectedRow() != 1 || parents != 0 {
+		t.Fatal("overlay dismissal normalized parent focus or navigated early")
+	}
+	if !parentKey(g, tcell.KeyEnter) || parents != 1 {
+		t.Fatal("first key after dismissal did not activate the visible parent")
+	}
+}
+
 func TestParentKeyboardUsesOnlyVisibleParentSetting(t *testing.T) {
 	custom := theme.Default
 	custom.GridShowParentRow = true

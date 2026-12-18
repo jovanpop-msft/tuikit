@@ -61,6 +61,12 @@ func (g *DataGrid) handleParentKey(ev *tcell.EventKey) (bound, acted bool) {
 	if !g.parentRowVisible() {
 		return false, false
 	}
+	if g.dataRows() == 0 {
+		g.focusParentRow()
+		if ev.Key() != tcell.KeyEnter {
+			return true, false
+		}
+	}
 	if !g.parentRowFocused() {
 		if ev.Key() == tcell.KeyUp && ev.Modifiers() == tcell.ModNone && g.selRow == 0 {
 			g.focusParentRow()
