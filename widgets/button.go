@@ -56,7 +56,12 @@ func (b *Button) Draw(s tcell.Screen) {
 	case b.focused:
 		st = theme.StyleButtonActive()
 	}
-	core.DrawText(s, b.rect.X, b.rect.Y, st, "[ "+b.label+" ]")
+	b.DrawWithStyle(s, st)
+}
+
+// DrawWithStyle shares button presentation with modal and read-only form rows.
+func (b *Button) DrawWithStyle(s tcell.Screen, style tcell.Style) {
+	core.DrawText(s, b.rect.X, b.rect.Y, style, "[ "+b.label+" ]")
 }
 
 // HandleKey processes keyboard input.

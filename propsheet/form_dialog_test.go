@@ -129,6 +129,42 @@ func TestFormDialogCallbackReopenRetiresTheOldPress(t *testing.T) {
 	}
 }
 
+func TestFormDialogCallbackReopenResetsDefaultFooter(t *testing.T) {
+	d, s, field, _ := formDialogRig(t, -1)
+	var calls []int
+	d.OnButton = func(i int) {
+		calls = append(calls, i)
+		if len(calls) == 1 {
+			d.Hide()
+			d.Show()
+			d.Draw(s)
+		}
+	}
+	x, y, ok := s.Find("[ Cancel ]")
+	if !ok {
+		t.Fatal("Cancel button was not rendered")
+	}
+	x += 2
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if len(calls) != 1 || calls[0] != 1 || !d.Visible() || !field.Focused() {
+		t.Fatalf("reopen setup failed: calls=%v visible=%v fieldFocused=%v",
+			calls, d.Visible(), field.Focused())
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if len(calls) != 1 {
+		t.Fatal("reopen reused the original held press")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	d.HandleKey(tuikittest.Key(tcell.KeyBacktab))
+	if got := d.FocusedButton(); got != 0 {
+		t.Fatalf("reopened footer selected %d, want default 0", got)
+	}
+	d.HandleKey(tuikittest.Key(tcell.KeyEnter))
+	if len(calls) != 2 || calls[1] != 0 {
+		t.Fatalf("reopened default dispatched %v, want [1 0]", calls)
+	}
+}
+
 func TestFormDialogStatusAndOverlaysRemainSeparateFromContent(t *testing.T) {
 	row := Select("Mode", []string{"Alpha", "Beta", "Gamma"}, 0)
 	d := NewFormDialog("Choice", 60, 10, NewForm(row), []string{"Accept", "Cancel"})
