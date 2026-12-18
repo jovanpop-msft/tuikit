@@ -104,6 +104,13 @@ func (f *Form) CancelMouseDrag() {
 			f.rowMouse(i, tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 		}
 	}
+	if f.mouseDepth == 0 {
+		for _, row := range f.rows {
+			if r, ok := row.(interface{ resetInteraction() }); ok {
+				r.resetInteraction()
+			}
+		}
+	}
 }
 
 // Add appends more rows.

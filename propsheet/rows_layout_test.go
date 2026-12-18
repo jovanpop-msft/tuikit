@@ -159,7 +159,7 @@ func TestButtonsRowWrapsWhenNarrow(t *testing.T) {
 				if readOnly {
 					continue
 				}
-				x, y := r.pos[2].X+2, r.pos[2].Y
+				x, y := r.buttons[2].Bounds().X+2, r.buttons[2].Bounds().Y
 				r.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
 				r.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
 				if !*removed {
@@ -223,14 +223,14 @@ func TestButtonsRowKeepsHeldInputOnItsOriginalChild(t *testing.T) {
 				}
 			}
 			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
-			if calls != [2]int{wantFirst, 0} || row.focus != 0 {
-				t.Fatalf("held input activated another actual child button: calls=%v focus=%d", calls, row.focus)
+			if calls != [2]int{wantFirst, 0} || row.group.FocusedID() != "0" {
+				t.Fatalf("held input activated another actual child button: calls=%v focus=%s", calls, row.group.FocusedID())
 			}
 			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
 			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
-			if calls != [2]int{wantFirst, 1} || row.focus != 1 {
-				t.Fatalf("first fresh child press failed after an outside release: calls=%v focus=%d", calls, row.focus)
+			if calls != [2]int{wantFirst, 1} || row.group.FocusedID() != "1" {
+				t.Fatalf("first fresh child press failed after an outside release: calls=%v focus=%s", calls, row.group.FocusedID())
 			}
 			row.HandleMouse(tuikittest.Press(secondX+2, secondY))
 			row.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))

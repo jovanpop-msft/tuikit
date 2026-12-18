@@ -10,6 +10,82 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
+func TestFormCancelMouseDragWithButtonsRow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		inCallback bool
+	}{
+		{name: "outside-callback"},
+		{name: "inside-callback", inCallback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var f *Form
+			calls := 0
+			row := Buttons(widgets.NewButton("Run", func() {
+				calls++
+				if tc.inCallback {
+					f.CancelMouseDrag()
+				}
+			}))
+			rows := []Row{Static("Top marker", "retained")}
+			for range 8 {
+				rows = append(rows, Static("Before", "retained"))
+			}
+			rows = append(rows, row)
+			f = NewForm(rows...)
+			f.SetBounds(1, 1, 40, 3)
+			f.Focus(true)
+			if !f.FocusRow(len(rows) - 1) {
+				t.Fatal("could not focus the actual buttons row")
+			}
+			s := tuikittest.NewScreen(50, 8)
+			f.Draw(s)
+			x, y, ok := s.Find("[ Run ]")
+			if !ok {
+				t.Fatal("actual button was not rendered")
+			}
+			if _, _, visible := s.Find("Top marker"); visible {
+				t.Fatal("fixture did not establish a scrolled viewport")
+			}
+			before := s.Snapshot()
+			press := func() {
+				f.HandleMouse(tcell.NewEventMouse(x+2, y, tcell.Button1, 0))
+			}
+			press()
+			if calls != 1 {
+				t.Fatalf("initial press: calls=%d, want 1", calls)
+			}
+			if !tc.inCallback {
+				f.CancelMouseDrag()
+			}
+			s.Clear()
+			f.Draw(s)
+			if !f.Focused() || f.FocusedRow() != row || !row.Focused() {
+				t.Fatal("cancellation changed retained focus")
+			}
+			if got := s.Snapshot(); got != before {
+				t.Fatal("cancellation changed the retained viewport")
+			}
+			// Outside a callback this is independent reuse without the old
+			// release; inside the callback it is the original held press.
+			press()
+			want := 2
+			if tc.inCallback {
+				want = 1
+			}
+			if calls != want {
+				t.Fatalf("press after cancellation: calls=%d, want %d", calls, want)
+			}
+			f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			press()
+			if calls != want+1 {
+				t.Fatalf("first press after release: calls=%d, want %d", calls, want+1)
+			}
+			f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+		})
+	}
+}
+
 func TestFormCancelMouseDragPreservesStateAndAcceptsANewPress(t *testing.T) {
 	var rows []Row
 	for range 20 {

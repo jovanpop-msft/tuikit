@@ -159,6 +159,27 @@ inside a widget).
 
 ### The dialog button row
 
+`widgets.ButtonGroup` owns stable action IDs, selected action, layout, drawing
+and dispatch. It reuses Button presentation and the pure split-row layout and
+step helpers in `button_layout.go`. Borrowed Buttons retain their live gates
+and handlers, with focus derived from the group. Form rows retain left wrapping,
+oversized-button overflow and their different read-only/disabled styles.
+The enclosing Form still owns its content clip.
+
+Bind a retained modal group with `ModalDialog.SetButtonGroup`, draw it with
+`DrawButtonGroup` and route mouse input through `HandleButtonGroupMouse`.
+`ModalButtonOptions` supplies field/footer traversal or wrapping buttons-only
+navigation. Hosts supply handlers, gates, mode changes and default/cancel policy.
+Split groups share one focus/ID space and report their actual status gap.
+Clipped modal button portions cannot receive input. Existing index-based modal
+APIs remain available and reuse the same geometry, renderer and stepping.
+FormDialog uses the group internally while preserving its index-based callbacks.
+
+Action replacement, resizing and cancellation retire held input. The modal
+consumes a hit before callbacks, including callbacks that replace or reopen it;
+reentry cannot activate another group with the same press. New independent
+showings reset input, and outside releases restore the first fresh action.
+
 `ModalDialog`'s button row sees the whole gesture: every event passes
 `TrackPress` (via `ConsumeOutsideClick` and `ButtonClicked`), which calls
 `Fresh` on every `Button1`, so only a gesture's first press can click a button
@@ -945,8 +966,8 @@ tuikit/
 │               EventMouse.Name; ReleaseNowhere: a release that resets
 │               latches without lighting hover)
 ├── widgets/    InputField, DropDown, CheckBox, Button, RadioBox, Spinner — one file each;
-│               passive_table.go (PassiveTable: fixed columns, formatted visible
-│               rows and empty text; no focus, selection or scrolling),
+│               button_group.go (owned/borrowed action groups), button_layout.go
+│               (shared widths, split-row geometry and clamped/wrapping stepping);
 │               progress_bar.go (DrawProgressBar: a determinate █/░ bar
 │               with a trailing percentage, negative = indeterminate)
 ├── layout/     Panel interface, PanelManager (tabs), Splitter — panel.go,
@@ -980,6 +1001,8 @@ tuikit/
 │             readout a host's F3 shares)/KeyDiagnostics (a Log of the
 │             key and mouse events tcell decodes)/FileDialog
 │             — FileDialog (every file-path prompt) is file_dialog.go (state),
+│               modal_buttons.go (retained native action-group binding and
+│               modal keyboard presets),
 │               _draw, _input, _complete (path completion), and file_system.go:
 │               the FileSystem it browses (LocalFileSystem by default; Windows/
 │               Posix path rules for a remote one — see ShowOpenOn/ShowSaveOn,
