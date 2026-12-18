@@ -11,6 +11,77 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestFormSetRowsRetiresInputAndPreservesTheCurrentView(t *testing.T) {
+	rows := make([]Row, 20)
+	for i := range rows {
+		rows[i] = Static(fmt.Sprintf("Property %d", i), fmt.Sprintf("old-%d", i))
+	}
+	f := NewForm(rows...)
+	f.SetAutoLabelWidth(true)
+	f.SetReadOnly(true)
+	f.SetBounds(2, 1, 45, 5)
+	f.Focus(true)
+	f.FocusRow(10)
+	screen := tuikittest.NewScreen(50, 12)
+	f.Draw(screen)
+	f.HandleMouse(tuikittest.Press(20, 1))
+	focus, scroll := f.focus, f.scroll
+	for i := range rows {
+		rows[i] = Static(fmt.Sprintf("Property %d", i), fmt.Sprintf("new-%d", i))
+	}
+	f.SetRows(rows...)
+	rows[focus] = Static("caller mutation", "must not replace installed rows")
+	f.Draw(screen)
+	copied, _ := f.CopyText()
+	if !f.Focused() || !f.ReadOnly() || f.focus != focus || f.scroll != scroll ||
+		copied != fmt.Sprintf("new-%d", focus) {
+		t.Fatal("refresh lost focus, scroll, values or read-only configuration")
+	}
+	if _, _, visible := screen.Find(fmt.Sprintf("new-%d", focus)); !visible {
+		t.Fatal("the refreshed focused property was not rendered")
+	}
+	f.HandleMouse(tuikittest.Press(20, 4))
+	f.HandleMouse(tcell.NewEventMouse(20, 4, tcell.WheelDown, 0))
+	if f.focus != focus || f.scroll != scroll {
+		t.Fatal("held input reached replacement rows")
+	}
+	f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	f.HandleMouse(tuikittest.Press(20, 4))
+	f.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if f.focus == focus {
+		t.Fatal("a fresh press could not select a replacement property")
+	}
+	f.SetRows()
+	f.Draw(screen)
+	if f.FocusedRow() != nil {
+		t.Fatal("empty replacement retained a detached row")
+	}
+	if _, _, visible := screen.Find("new-"); visible {
+		t.Fatal("empty replacement retained rendered values")
+	}
+}
+
+func TestFormSetRowsUnfocusedShrinkRetainsAValidTraversalPosition(t *testing.T) {
+	f := NewForm(Static("First", "one"), Static("Second", "two"), Static("Last", "three"))
+	f.FocusLast()
+	replacement := Static("Replacement", "value")
+	f.SetRows(replacement)
+	if f.Focused() {
+		t.Fatal("replacing rows focused an inactive form")
+	}
+	if f.FocusPrev() || f.FocusNext() || f.FocusedRow() != replacement {
+		t.Fatal("shrinking retained an invalid traversal position")
+	}
+	f.SetRows()
+	if f.FocusPrev() || f.FocusNext() || f.FocusedRow() != nil {
+		t.Fatal("empty replacement retained an invalid traversal position")
+	}
+	f.SetRows(replacement)
+	if !f.FocusNext() || f.FocusedRow() != replacement {
+		t.Fatal("an unfocused form could not traverse newly installed rows")
+	}
+}
+
 func TestFormReverseTabEncodings(t *testing.T) {
 	for _, ev := range []*tcell.EventKey{
 		tcell.NewEventKey(tcell.KeyBacktab, "", 0),

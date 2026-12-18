@@ -74,6 +74,21 @@ func NewForm(rows ...Row) *Form {
 	return f
 }
 
+// SetRows replaces rows and retires their input, retaining row-index focus,
+// scroll and configuration. Call Reset first when the record identity changes.
+func (f *Form) SetRows(rows ...Row) {
+	rows = slices.Clone(rows)
+	focus, scroll, focused, gesture := f.focus, f.scroll, f.formFocused, f.gesture
+	f.Reset()
+	f.rows = rows
+	f.focus, f.scroll, f.gesture = min(focus, len(rows)-1), scroll, gesture
+	f.gesture.Cancel()
+	f.heights, f.measured = nil, false
+	f.applyReadOnlyDraw(rows)
+	f.resolveLabelWidths()
+	f.Focus(focused)
+}
+
 // Reset blurs the form and clears focus, scrolling, hit bands and mouse capture
 // for a new showing. Rows, values, callbacks and configuration are retained.
 // Inside a mouse callback, the old press stays retired until physical release.

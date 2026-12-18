@@ -5,10 +5,11 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// GridTab declares one read-only grid page and its remembered order.
+// GridTab declares a read-only grid page or a borrowed content child.
 type GridTab struct {
 	Label, Text string
 	Sort        GridSort
+	Content     TabContent // nil constructs the usual owned DataGrid
 }
 
 type GridTabsOptions struct {
@@ -20,7 +21,7 @@ type GridTabsOptions struct {
 	OnSortChanged func(int, GridSort)
 }
 
-// GridTabs constructs read-only DataGrids under the existing TabGroup.
+// GridTabs constructs read-only DataGrids and hosts borrowed children under TabGroup.
 // Loading, row identity, cache policy and resource lifetime belong to its host.
 type GridTabs struct {
 	*TabGroup
@@ -43,6 +44,10 @@ func (g *GridTabs) SetPages(pages []GridTab) {
 	content := make([]TabPage, len(pages))
 	grids := make([]*DataGrid, len(pages))
 	for i, page := range pages {
+		if page.Content != nil {
+			content[i] = TabPage{Label: page.Label, Text: page.Text, Content: page.Content}
+			continue
+		}
 		grid := NewDataGrid()
 		grid.SetCellCursor(true)
 		grid.SetFrameEdges(true, true)
@@ -61,26 +66,33 @@ func (g *GridTabs) SetPages(pages []GridTab) {
 	}
 	g.TabGroup.SetPages(content)
 	for _, old := range g.grids {
-		old.OnSourceChanging, old.OnSortChanged = nil, nil
-		old.DismissOverlay()
+		if old != nil {
+			old.OnSourceChanging, old.OnSortChanged = nil, nil
+			old.DismissOverlay()
+		}
 	}
 	g.grids = grids
 }
 
-// Grid exposes the actual page control for data, status and error updates.
+// Grid exposes the actual grid, or nil for a borrowed content page.
 func (g *GridTabs) Grid(index int) *DataGrid { return g.grids[index] }
 
-// InvalidatePage leaves readable rows in place but ends input against their old identity.
+// InvalidatePage retires page input. Owned grids keep their rows and show status;
+// borrowed children retain their content and the host supplies their status.
 func (g *GridTabs) InvalidatePage(index int, status string) {
 	g.CancelPageInput(index)
-	g.Grid(index).DismissOverlay()
-	g.Grid(index).SetStatus(status)
+	if grid := g.Grid(index); grid != nil {
+		grid.DismissOverlay()
+		grid.SetStatus(status)
+	}
 }
 
 func (g *GridTabs) DrawContent(s tcell.Screen) {
 	for _, grid := range g.grids {
-		grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
-		grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
+		if grid != nil {
+			grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
+			grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
+		}
 	}
 	g.TabGroup.DrawContent(s)
 }

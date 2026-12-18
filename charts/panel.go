@@ -14,6 +14,11 @@ type Panel struct {
 	Content func(tcell.Screen, core.Rect)
 	Legend  []LegendItem
 	Warning string
+	// Message replaces plot/content with a single dimmed status line.
+	Message string
+	// Clear repaints the allocated surface, including padding. Leave false
+	// when a parent canvas owns that background.
+	Clear bool
 	// ContentRows requests enough inner rows when composed in ChartSections.
 	// Zero leaves height to the section's fixed allocation.
 	ContentRows int
@@ -38,6 +43,12 @@ func (p Panel) Height() int {
 }
 
 func (p Panel) Draw(s tcell.Screen, r core.Rect) []PlotHit {
+	if r.W <= 0 || r.H <= 0 {
+		return nil
+	}
+	if p.Clear {
+		core.FillRect(s, r, ' ', theme.StylePanel())
+	}
 	inner := r
 	if p.Title != "" {
 		inner = DrawPanelTitle(s, r, p.Title)
@@ -54,7 +65,10 @@ func (p Panel) Draw(s tcell.Screen, r core.Rect) []PlotHit {
 		DrawLegend(s, core.Rect{X: inner.X, Y: inner.Bottom() - 1, W: inner.W, H: 1}, p.Legend)
 		inner.H--
 	}
-	if p.Plot != nil {
+	if p.Message != "" {
+		core.DrawTextClipped(s, inner.X, inner.Y, inner.W,
+			theme.StylePanel().Foreground(theme.Active().TextDim), p.Message)
+	} else if p.Plot != nil {
 		hit := p.Plot(s, inner)
 		hit.Title = p.Title
 		if hit.Plot.W > 0 && hit.Plot.H > 0 && len(hit.Series) > 0 {

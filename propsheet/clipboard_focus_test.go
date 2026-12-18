@@ -10,6 +10,40 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestStandaloneFormStaticCopyFollowsRefreshAndFocus(t *testing.T) {
+	first, empty := Static("Identity", "full \u754c e\u0301 value"), Static("Empty", "")
+	form := NewForm(first, empty)
+	form.SetReadOnly(true)
+	form.Focus(true)
+	target := form.FocusedClipboardTarget()
+	if text, ok := core.ClipboardCopyText(target); !ok || text != first.Value() ||
+		target.HasSelection() || target.CanCut() || target.CanPaste() || target.CanSelectAll() {
+		t.Fatal("a standalone readout lost value Copy or exposed text editing")
+	}
+	target.Paste("not allowed")
+	target.Cut()
+	if first.Value() != "full \u754c e\u0301 value" {
+		t.Fatal("clipboard edits changed a read-only property")
+	}
+	form.FocusNext()
+	if text, ok := core.ClipboardCopyText(form.FocusedClipboardTarget()); !ok || text != "" {
+		t.Fatal("a copyable empty property was confused with no copy target")
+	}
+	replacement := Static("Identity", "refreshed")
+	form.SetRows(replacement)
+	form.FocusFirst()
+	if form.FocusedClipboardTarget() == target {
+		t.Fatal("a replacement property retained the detached clipboard target")
+	}
+	if text, ok := core.ClipboardCopyText(form.FocusedClipboardTarget()); !ok || text != "refreshed" {
+		t.Fatal("the readout copied a retired property's value")
+	}
+	form.Focus(false)
+	if form.FocusedClipboardTarget() != nil {
+		t.Fatal("an unfocused readout exposed a property clipboard target")
+	}
+}
+
 // TestRightClickFocusesTheCopyableRowUnderIt: FocusClipboardTargetAt is a
 // right-click's click-to-focus. It must land on the row drawn there, leave a
 // grid's own right-click menu alone, and keep the field's selection, which the
