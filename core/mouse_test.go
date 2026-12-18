@@ -45,3 +45,81 @@ func TestReleaseNowhere(t *testing.T) {
 		t.Errorf("modifiers = %v, want %v", r.Modifiers(), ev.Modifiers())
 	}
 }
+
+type releaseChild struct {
+	open    bool
+	handled bool
+	events  []*tcell.EventMouse
+	onMouse func()
+}
+
+func (c *releaseChild) OverlayActive() bool { return c.open }
+func (c *releaseChild) HandleMouse(ev *tcell.EventMouse) bool {
+	c.events = append(c.events, ev)
+	if c.onMouse != nil {
+		c.onMouse()
+	}
+	return c.handled
+}
+
+func TestReleaseMouseKeepsPopupOwnershipThroughoutDelivery(t *testing.T) {
+	first := &releaseChild{open: true, handled: true}
+	second := &releaseChild{open: true}
+	last := &releaseChild{}
+	first.onMouse = func() { first.open = false }
+	ev := tcell.NewEventMouse(17, 8, tcell.ButtonNone, tcell.ModCtrl|tcell.ModShift)
+	if !ReleaseMouse(ev, nil, first, second, last) {
+		t.Fatal("handled popup release was lost")
+	}
+	if len(first.events) != 1 || first.events[0] != ev {
+		t.Fatal("the highest-priority popup did not receive the original event")
+	}
+	for _, sibling := range []*releaseChild{second, last} {
+		if len(sibling.events) != 1 {
+			t.Fatal("a handled event prevented a sibling's latch reset")
+		}
+		got := sibling.events[0]
+		if x, y := got.Position(); x != -1 || y != -1 {
+			t.Fatalf("sibling received popup position (%d, %d)", x, y)
+		}
+		if got.Buttons() != tcell.ButtonNone || got.Modifiers() != ev.Modifiers() {
+			t.Fatal("sibling reset changed the release buttons or modifiers")
+		}
+	}
+}
+
+func TestReleaseMouseSnapshotsOverlayBeforeSiblingCallbacks(t *testing.T) {
+	popup := &releaseChild{open: true}
+	sibling := &releaseChild{onMouse: func() { popup.open = false }}
+	ev := tcell.NewEventMouse(9, 3, tcell.ButtonNone, 0)
+	if ReleaseMouse(ev, sibling, popup) {
+		t.Fatal("unhandled releases were reported as handled")
+	}
+	if len(popup.events) != 1 || popup.events[0] != ev {
+		t.Fatal("an earlier child changed the snapshotted release owner")
+	}
+	if x, _ := sibling.events[0].Position(); x != -1 {
+		t.Fatal("a child beneath a later popup received the real position")
+	}
+}
+
+func TestReleaseMouseWithoutPopupPreservesHoverAndPressOwnership(t *testing.T) {
+	a, b := &releaseChild{}, &releaseChild{handled: true}
+	for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.Button2, tcell.WheelDown} {
+		if ReleaseMouse(tcell.NewEventMouse(3, 5, button, 0), a, b) {
+			t.Fatal("release routing claimed a press or wheel event")
+		}
+	}
+	if len(a.events) != 0 || len(b.events) != 0 {
+		t.Fatal("release routing delivered a press or wheel event")
+	}
+	ev := tcell.NewEventMouse(3, 5, tcell.ButtonNone, 0)
+	if !ReleaseMouse(ev, a, b) {
+		t.Fatal("a later child's handled result was lost")
+	}
+	for _, child := range []*releaseChild{a, b} {
+		if len(child.events) != 1 || child.events[0] != ev {
+			t.Fatal("ordinary hover was not delivered unchanged to every child")
+		}
+	}
+}
