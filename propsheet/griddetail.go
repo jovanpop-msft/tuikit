@@ -2,6 +2,18 @@ package propsheet
 
 import "github.com/radix29/tuikit/controls"
 
+// BindGridSelection connects read-only dependent content to the accepted
+// selection. show receives a source-row index, or -1 to clear empty, error or
+// parent selections. It runs initially and on navigation, without committing
+// edits or redrawing the source. It replaces OnSelectRow; the returned refresh
+// also follows silent programmatic source/selection changes.
+func BindGridSelection(grid *controls.DataGrid, show func(sourceRow int)) func() {
+	refresh := func() { show(grid.SourceRow(grid.SelectedRow())) }
+	grid.OnSelectRow = func(row int) { show(grid.SourceRow(row)) }
+	refresh()
+	return refresh
+}
+
 // BindGridDetail connects detail rows to a DataGrid's selection: the
 // grid-plus-detail shape of a page whose rows each carry settings edited below
 // the grid. ListEditor is built on it; a page with no Add/Remove, or rows that

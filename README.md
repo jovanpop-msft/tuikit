@@ -32,7 +32,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `charts` | Terminal charts (history, bar, stacked, KPI) |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
 | `loop` | Async plumbing: `Poster`, `Latest`, `Runner`, `Tasks` |
-| `propsheet` | Multi-page `PropertySheet`, single-page `FormDialog`, and reusable `Form` rows |
+| `propsheet` | `PropertySheet`, `FormDialog`, reusable `Form` rows, typed `FilterGrid` and grid/detail bindings |
 | `tuikittest` | Test kit for `_test` files only |
 | `examples/` | Runnable programs (`spindemo`) |
 

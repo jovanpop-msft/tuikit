@@ -1060,7 +1060,8 @@ tuikit/
 │               Select that shows a value its list lacks, with a stand-in
 │               for none that never reads back as a value), buttonsrow.go,
 │               gridrow.go, editorrow.go, togglegrid.go, griddetail.go
-│               (BindGridDetail: detail rows following a grid's selection;
+│               (BindGridSelection: source-aware read-only selection binding;
+│               BindGridDetail: editable detail rows following a grid's selection;
 │               BindGridMove: commit, bounded typed move and preserving reselect),
 │               listeditor.go (ListEditor: BindGridDetail + Add/Remove),
 │               pendingedits.go (PendingEdits: the rows as loaded and as
@@ -1070,8 +1071,10 @@ tuikit/
 │               its row), filterindex.go (FilterIndex: a filter box's
 │               view over a grid's list — rows map through it; its
 │               FilterRow's onFilter is where the host clears the detail
-│               on an empty result), staticblock.go (StaticBlock: detail rows filled
-│               from a selection, cleared as one), form.go,
+│               on an empty result), filtergrid.go (FilterGrid: actual filter/grid
+│               rows, typed visible selection and no-selection binding),
+│               staticblock.go (StaticBlock: detail rows filled from a selection,
+│               cleared as one; BindGrid follows native source-row selection), form.go,
 │               form_dialog.go (FormDialog: retained single-form modal with a
 │               shared footer/status layout, focus, capture and clipboard routing),
 │               form_tooltip.go (default passive previews for clipped static values,
