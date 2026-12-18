@@ -1248,6 +1248,9 @@ preserved. Held parent presses survive source resets until release. Pending
 double-clicks are cleared when the data source changes.
 When this row is visible, plain Up from the first data row gives it keyboard
 focus; Enter invokes the parent action and Down returns to the first data row.
+At H=3, only parent chrome fits: DataGrid normalizes keyboard focus to it and
+allows only plain Enter, without moving the remembered data cursor. Open menus
+and value viewers take priority; dismissal does not establish parent focus.
 The remembered data cursor is separate: `SelectedRow`, `SelectedCell` and
 `SelectionBounds` report -1 while parent-focused, and selected-row/copy APIs
 report no data selection. Plain source replacement and explicit data-selection
