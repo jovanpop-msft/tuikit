@@ -42,6 +42,16 @@ SetConfig and a new Show retire captured actions. The host resolves the existing
 menu anchor and retains data acquisition, domain validation and persistence;
 there is no second renderer, input router or loading lifecycle.
 
+## Property action feedback
+
+`propsheet.StatusAction` binds an ordinary Button and optional StaticRow.
+It reads the host's busy predicate, sets busy text before Run and formats
+accepted completion feedback. Run returns acceptance; a refusal clears busy
+text, while a missing Run leaves the row untouched. The host owns the latch,
+execution, showing guards and write side effects; call Complete on the UI
+goroutine only after accepting the result. No worker, timer or second latch
+lives in the binding.
+
 ## Controlled single choices
 
 `containers.ChoiceSelector` binds typed values to existing ToolRow cells and
@@ -1059,6 +1069,7 @@ tuikit/
 │               preservingselect.go (SelectPreserving/PreservingItems: a
 │               Select that shows a value its list lacks, with a stand-in
 │               for none that never reads back as a value), buttonsrow.go,
+│               status_action.go (StatusAction: host-controlled button feedback),
 │               gridrow.go, editorrow.go, togglegrid.go, griddetail.go
 │               (BindGridDetail: detail rows following a grid's selection;
 │               BindGridMove: commit, bounded typed move and preserving reselect),
