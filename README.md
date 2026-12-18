@@ -29,7 +29,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
 | `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |
-| `charts` | Terminal charts (history, bar, stacked, KPI) |
+| `charts` | Terminal charts (history, bar, stacked, KPI), cached `ChartCanvas` with viewport/input and readout hooks |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
 | `loop` | Async plumbing: `Poster`, `Latest`, `Runner`, `Tasks` |
 | `propsheet` | Multi-page `PropertySheet`, single-page `FormDialog`, reusable `Form` rows, typed `FilterGrid`, grid/detail bindings and `StatusAction` button feedback |

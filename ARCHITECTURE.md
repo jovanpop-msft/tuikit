@@ -308,6 +308,18 @@ view onto a canvas scrolled in both axes uses `core.Viewport`, whose
 `HandleScrollbars` latches one bar on a fresh press and gives it every later
 `Button1` until `Release`, so a drag crossing the other bar stays on its own.
 
+`charts.ChartCanvas[K comparable]` composes that viewport with `core.Buffer`.
+It owns canvas sizing, a cache keyed by the host's accepted render key, render
+dimensions and live palette, hit replacement, blitting, scrollbars and canvas
+input. `DrawChart` receives the accepted key and returns the actual `PlotHit`s;
+`Readout` runs after rendering, hit replacement, pan/clamp, blit and bars, with
+a flag saying whether this Draw rebuilt the buffer. Its buffer and hit getters
+are borrowed presentation state. `Invalidate` releases both while keeping offsets.
+Providers do not load data; source identity, projection and pin policy stay with
+the host. Standalone mouse handling owns its latch; `HandleMouseWithFresh`
+uses the enclosing router's fresh/held verdicts. Both need outside releases;
+resize/cancellation discards continued held input until release.
+
 `DataGrid.CancelMouseDrag` releases grid and actual viewer/menu child capture
 without changing cursor, selection, scroll or widths, or dismissing overlays.
 It also clears passive tooltip and interrupted click-pairing state. A cancellation
@@ -1037,8 +1049,10 @@ tuikit/
 │               Document through LineStateAt; Enter's extra indent is
 │               SetIndentRule's
 ├── charts/     Terminal charts from generic series data
-│             — rendered into a core.Buffer, then blitted/scrolled; scale.go (nice-number
-│               scales, ticks, formatting), glyph.go (eighth-block ramps),
+│             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
+│               hit replacement, scrollbars/input and ordered readout callback),
+│               scale.go (nice-number scales, ticks, formatting),
+│               glyph.go (eighth-block ramps),
 │               axis.go, legend.go, common.go (Series, stacked-run composition),
 │               history.go, stacked_history.go, barchart.go, stacked_bar.go,
 │               vbar.go, kpi.go, panel_title.go (a chart panel's heading row),
