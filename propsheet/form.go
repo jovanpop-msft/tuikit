@@ -74,18 +74,25 @@ func NewForm(rows ...Row) *Form {
 	return f
 }
 
-// SetRows replaces rows and retires their input, retaining row-index focus,
-// scroll and configuration. Call Reset first when the record identity changes.
+// SetRows replaces rows and retires input, retaining a borrowed focused field
+// when present, otherwise row-index focus, scroll and configuration.
+// Call Reset first when the record identity changes.
 func (f *Form) SetRows(rows ...Row) {
 	rows = slices.Clone(rows)
+	field := f.FocusedField()
 	focus, scroll, focused, gesture := f.focus, f.scroll, f.formFocused, f.gesture
 	f.Reset()
 	f.rows = rows
-	f.focus, f.scroll, f.gesture = min(focus, len(rows)-1), scroll, gesture
+	f.focus, f.scroll = min(focus, len(rows)-1), scroll
+	f.CancelMouseDrag()
+	f.gesture = gesture
 	f.gesture.Cancel()
 	f.heights, f.measured = nil, false
 	f.applyReadOnlyDraw(rows)
 	f.resolveLabelWidths()
+	if field != nil {
+		f.FocusField(field)
+	}
 	f.Focus(focused)
 }
 
@@ -305,6 +312,9 @@ func (f *Form) FocusNext() bool {
 	for i := f.focus + 1; i < len(f.rows); i++ {
 		if f.focusableAt(i) {
 			f.setFocus(i)
+			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
+				row.FocusEntry(false)
+			}
 			return true
 		}
 	}
@@ -317,6 +327,9 @@ func (f *Form) FocusPrev() bool {
 	for i := f.focus - 1; i >= 0; i-- {
 		if f.focusableAt(i) {
 			f.setFocus(i)
+			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
+				row.FocusEntry(true)
+			}
 			return true
 		}
 	}
@@ -364,6 +377,13 @@ func (f *Form) FocusCopyableAt(x, y int) bool {
 			continue
 		}
 		row := f.rows[b.row]
+		if child, ok := row.(core.ClipboardFocuser); ok && f.focusableAt(b.row) {
+			if child.FocusClipboardTargetAt(x, y) {
+				f.setFocus(b.row)
+				return true
+			}
+			continue
+		}
 		if _, grid := row.(*GridRow); grid {
 			return false
 		}
@@ -386,6 +406,37 @@ func (f *Form) FocusedRow() Row {
 		return nil
 	}
 	return f.rows[f.focus]
+}
+
+// FocusedField returns the actual borrowed widget, including nested columns.
+func (f *Form) FocusedField() Field {
+	if row, ok := f.FocusedRow().(*FieldRow); ok {
+		return row.Field
+	}
+	if row, ok := f.FocusedRow().(interface{ FocusedField() Field }); ok {
+		return row.FocusedField()
+	}
+	return nil
+}
+
+// FocusField selects an eligible borrowed widget without changing outer focus.
+func (f *Form) FocusField(field Field) bool {
+	for i, row := range f.rows {
+		if !f.focusableAt(i) {
+			continue
+		}
+		match := false
+		if r, ok := row.(*FieldRow); ok {
+			match = r.Field == field
+		} else if r, ok := row.(interface{ FocusField(Field) bool }); ok {
+			match = r.FocusField(field)
+		}
+		if match {
+			f.setFocus(i)
+			return true
+		}
+	}
+	return false
 }
 
 // FocusedClipboardTarget returns the actual focused row or its borrowed field.

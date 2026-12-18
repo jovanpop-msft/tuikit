@@ -5,7 +5,7 @@ import (
 	"github.com/radix29/tuikit/core"
 )
 
-// Field is a single-line widget borrowed by a Form.
+// Field is a widget borrowed by an ordinary Form.
 type Field interface {
 	core.Focusable
 	core.Bounded
@@ -33,10 +33,15 @@ func NewFieldRow(field Field) *FieldRow {
 	return r
 }
 
-func (r *FieldRow) Height(int) int { return 1 }
+func (r *FieldRow) Height(int) int {
+	if sized, ok := r.Field.(interface{ Height() int }); ok {
+		return max(1, sized.Height())
+	}
+	return 1
+}
 
 func (r *FieldRow) Layout(x, y, w int) {
-	r.rect = core.Rect{X: x, Y: y, W: max(0, w), H: 1}
+	r.rect = core.Rect{X: x, Y: y, W: max(0, w), H: r.Height(w)}
 	r.Field.SetBounds(x, y)
 	if sized, ok := r.Field.(interface {
 		Width() int
