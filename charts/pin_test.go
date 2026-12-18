@@ -156,6 +156,39 @@ func TestPinRefreshSnapshotFollowsTheNewestSample(t *testing.T) {
 	}
 }
 
+func TestPinRefreshSnapshotFollowsTheSelectedSample(t *testing.T) {
+	b := core.NewBuffer(40, 8)
+	vp := &core.Viewport{View: b.Rect(), ContentW: 40, ContentH: 8}
+	series := []Series{
+		{Label: "long", Values: []float64{2, 4}, Color: colA},
+		{Label: "short", Values: []float64{3}, Color: colB},
+	}
+	noIndex := func(string) int { t.Error("a snapshot pin looked its time up"); return -1 }
+	var p *Pin
+	for _, index := range []int{1, 1, 0} {
+		hits := (Panel{
+			Title: "composition",
+			Plot:  (StackedBar{Series: series, Index: index}).DrawHit,
+		}).Draw(b, b.Rect())
+		if len(hits) != 1 {
+			t.Fatal("the rendered snapshot has no hit")
+		}
+		if p == nil {
+			p = PinAt(hits, vp, hits[0].Plot.X, hits[0].Plot.Y, pinTimeAt)
+			if p == nil {
+				t.Fatal("the rendered snapshot could not be pinned")
+			}
+		} else if !p.Refresh(hits, vp, noIndex, pinTimeAt) {
+			t.Fatal("the selected snapshot pin closed during refresh")
+		}
+		if p.Time != pinTimeAt(index) || len(p.Rows) != 2 ||
+			p.Rows[0].Value != FormatValue(float64(2+2*index)) ||
+			p.Rows[1].Value != FormatValue(float64(3-3*index)) {
+			t.Fatalf("selected sample %d: pin time %q, rows %+v", index, p.Time, p.Rows)
+		}
+	}
+}
+
 // Draw calls the time out on the axis and puts the box beside the point.
 func TestPinDrawCalloutAndBox(t *testing.T) {
 	hits, vp := pinFixture()

@@ -17,10 +17,12 @@ type PlotHit struct {
 	// too short for one; where a host names the pinned column's moment.
 	TimeRow core.Rect
 
-	// Snapshot marks a chart of one current sample, not a history: each series
-	// has one value describing one instant, so every column resolves to index
-	// 0 (else it would answer only on the rightmost column).
+	// Snapshot marks a chart of one sample, not a history: every plotted
+	// column resolves to SnapshotIndex.
 	Snapshot bool
+
+	// SnapshotIndex selects the sample; ignored unless Snapshot is true.
+	SnapshotIndex int
 }
 
 // Bucket is the index of the bucket drawn at screen column x, or -1 when x
@@ -30,7 +32,7 @@ func (h PlotHit) Bucket(x int) int {
 		if x < h.Plot.X || x >= h.Plot.Right() {
 			return -1
 		}
-		return 0
+		return h.SnapshotIndex
 	}
 	return BucketAt(h.Plot, x, BucketCount(h.Series))
 }
