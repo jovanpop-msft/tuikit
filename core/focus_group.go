@@ -14,9 +14,9 @@ type FocusStop[T comparable] struct {
 	Available func() bool
 }
 
-// FocusGroup owns nonmodal child focus. Tab leaves at either boundary unless
-// Wrap is set. Boundary traversal prepares the opposite entry for the next visit.
-// The zero value is an unfocused empty group.
+// FocusGroup binds nonmodal child focus, overlays and clipboard targets.
+// Tab leaves at either boundary unless Wrap is set. Boundary traversal prepares
+// the opposite entry for the next visit. The zero value is an empty group.
 type FocusGroup[T comparable] struct {
 	Wrap     bool
 	stops    []FocusStop[T]
@@ -104,6 +104,72 @@ func (g *FocusGroup[T]) Child() Focusable {
 	return nil
 }
 
+// OverlayChild returns the first registered child with an open overlay.
+// Keyboard eligibility can change while a popup still owns input.
+func (g *FocusGroup[T]) OverlayChild() Focusable {
+	for _, stop := range g.stops {
+		if overlay, ok := stop.Control.(interface{ OverlayActive() bool }); ok &&
+			overlay.OverlayActive() {
+			return stop.Control
+		}
+	}
+	return nil
+}
+
+func (g *FocusGroup[T]) OverlayActive() bool { return g.OverlayChild() != nil }
+
+// DrawOverlay draws borrowed children's overlays after the host's content.
+func (g *FocusGroup[T]) DrawOverlay(s tcell.Screen) {
+	if overlay, ok := g.OverlayChild().(Overlay); ok {
+		overlay.DrawOverlay(s)
+		return
+	}
+	for i, stop := range g.stops {
+		if overlay, ok := stop.Control.(Overlay); ok && g.available(i) {
+			overlay.DrawOverlay(s)
+		}
+	}
+}
+
+// ReleaseMouse resets every registered child's latches, including children
+// that became unavailable during the gesture. Extra children, such as splitters,
+// participate without becoming keyboard focus stops.
+func (g *FocusGroup[T]) ReleaseMouse(ev *tcell.EventMouse, extra ...MouseHandler) bool {
+	children := make([]MouseHandler, 0, len(g.stops)+len(extra))
+	for _, stop := range g.stops {
+		if child, ok := stop.Control.(MouseHandler); ok {
+			children = append(children, child)
+		}
+	}
+	return ReleaseMouse(ev, append(children, extra...)...)
+}
+
+func (g *FocusGroup[T]) CancelMouseDrag() {
+	for _, stop := range g.stops {
+		if child, ok := stop.Control.(DragCanceller); ok {
+			child.CancelMouseDrag()
+		}
+	}
+}
+
+// FocusedClipboardTarget resolves the popup first, then the focused child.
+// A child's ClipboardHost answer, including nil, takes priority over its own
+// ClipboardTarget capability.
+func (g *FocusGroup[T]) FocusedClipboardTarget() ClipboardTarget {
+	child := g.OverlayChild()
+	if child == nil {
+		if !g.focused {
+			return nil
+		}
+		child = g.Child()
+	}
+	if host, ok := child.(ClipboardHost); ok {
+		return host.FocusedClipboardTarget()
+	}
+	target, _ := child.(ClipboardTarget)
+	return target
+}
+
 func (g *FocusGroup[T]) enter(i int, reverse bool) {
 	g.selected = g.stops[i].ID
 	g.Sync()
@@ -150,6 +216,9 @@ func (g *FocusGroup[T]) HandleNavigation(ev *tcell.EventKey) bool {
 
 // HandleKey offers the actual child first, then the group's traversal.
 func (g *FocusGroup[T]) HandleKey(ev *tcell.EventKey) bool {
+	if child, ok := g.OverlayChild().(KeyHandler); ok {
+		return child.HandleKey(ev)
+	}
 	g.Sync()
 	if child, ok := g.Child().(KeyHandler); ok && child.HandleKey(ev) {
 		return true

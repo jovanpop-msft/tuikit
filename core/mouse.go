@@ -16,6 +16,40 @@ func ReleaseNowhere(ev *tcell.EventMouse) *tcell.EventMouse {
 	return tcell.NewEventMouse(-1, -1, tcell.ButtonNone, ev.Modifiers())
 }
 
+// ReleaseMouse delivers ButtonNone to every child, including off-bounds ones.
+// Children are ordered by overlay priority. Only the first open overlay receives
+// the real pointer position; siblings receive ReleaseNowhere to clear latches
+// and hover without reacting beneath it. The owner is captured before delivery,
+// so closing the popup cannot expose a sibling to the same event.
+func ReleaseMouse(ev *tcell.EventMouse, children ...MouseHandler) bool {
+	if ev.Buttons() != tcell.ButtonNone {
+		return false
+	}
+	owner := -1
+	for i, child := range children {
+		if overlay, ok := child.(MouseOverlay); ok && overlay.OverlayActive() {
+			owner = i
+			break
+		}
+	}
+	base := ev
+	if owner >= 0 {
+		base = ReleaseNowhere(ev)
+	}
+	handled := false
+	for i, child := range children {
+		if child == nil {
+			continue
+		}
+		childEv := base
+		if i == owner {
+			childEv = ev
+		}
+		handled = child.HandleMouse(childEv) || handled
+	}
+	return handled
+}
+
 // MouseEventName is EventKey.Name()'s counterpart for a mouse event, which
 // tcell lacks: the modifiers the terminal delivered, then the button —
 // "Ctrl+Shift+Button1", "WheelUp", "Release" (no button held). For a key or

@@ -200,15 +200,11 @@ func (v *GridDetailView) FocusedClipboardTarget() core.ClipboardTarget {
 func (v *GridDetailView) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		v.gesture.Release()
-		handled := v.Splitter.HandleMouse(ev)
+		children := []core.MouseHandler{v.Grid, v.Splitter}
 		if v.Field != nil {
-			fieldEvent := ev
-			if v.OverlayActive() {
-				fieldEvent = core.ReleaseNowhere(ev)
-			}
-			handled = v.Field.HandleMouse(fieldEvent) || handled
+			children = append(children, v.Field)
 		}
-		return v.Grid.HandleMouse(ev) || handled
+		return core.ReleaseMouse(ev, children...)
 	}
 	if v.gesture.Cancelled() {
 		return true

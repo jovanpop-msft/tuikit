@@ -32,7 +32,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `charts` | Terminal charts (history, bar, stacked, KPI) |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
 | `loop` | Async plumbing: `Poster`, `Latest`, `Runner`, `Tasks` |
-| `propsheet` | `PropertySheet`, `FormDialog`, reusable `Form` rows, typed `FilterGrid` and grid/detail bindings |
+| `propsheet` | Multi-page `PropertySheet`, single-page `FormDialog`, reusable `Form` rows, typed `FilterGrid`, grid/detail bindings and `StatusAction` button feedback |
 | `tuikittest` | Test kit for `_test` files only |
 | `examples/` | Runnable programs (`spindemo`) |
 
@@ -137,7 +137,7 @@ Use `LayoutCompact` for coordinated `Shorts` fitting before overflow; supplied
 labels and alternatives remain intact for later resizing.
 Number fields preserve blank-slot and uniform positions even with a visible cap.
 
-`core.FocusGroup` owns nonmodal child traversal and immediate focus/blur;
+`core.FocusGroup` binds nonmodal child traversal, focus, overlays and clipboard;
 binding and boundary policy: [Nonmodal child focus](ARCHITECTURE.md#nonmodal-child-focus).
 
 ## Adding a control

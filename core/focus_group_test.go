@@ -111,3 +111,32 @@ func TestFocusGroupSkipsChildrenWithoutGeometry(t *testing.T) {
 		t.Fatal("restoring geometry did not restore actual child focus")
 	}
 }
+
+type focusOverlayChild struct {
+	focusGroupChild
+	open bool
+	keys int
+}
+
+func (c *focusOverlayChild) OverlayActive() bool { return c.open }
+func (c *focusOverlayChild) HandleKey(*tcell.EventKey) bool {
+	c.keys++
+	c.open = false
+	return true
+}
+
+func TestFocusGroupPopupPrecedesSelectedChildAndTraversal(t *testing.T) {
+	first := new(focusGroupChild)
+	popup := &focusOverlayChild{open: true}
+	var g FocusGroup[int]
+	g.SetStops(FocusStop[int]{ID: 1, Control: first},
+		FocusStop[int]{ID: 2, Control: popup})
+	g.Focus(true)
+	if !g.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) ||
+		popup.keys != 1 || g.Selected() != 1 {
+		t.Fatal("Tab traversed beneath the bound child's open popup")
+	}
+	if !g.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) || g.Selected() != 2 {
+		t.Fatal("normal traversal did not recover after the popup closed")
+	}
+}
