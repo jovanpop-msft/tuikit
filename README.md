@@ -90,6 +90,12 @@ without overlapping its title, caption or action.
 Resolve Copy with `core.ClipboardCopyText(target)` and menu availability with
 `core.ClipboardCanCopy(target)`. DataGrid supplies `core.ClipboardCopySource`
 without changing its existing viewer-only clipboard methods.
+Form's focused StaticRow also copies its full value, including an empty value,
+without claiming a text selection or permitting edits.
+
+GridTabs can mix owned grids with actual borrowed `GridTab.Content` children,
+such as Forms. `Form.SetRows` replaces data while retaining positional focus,
+scroll and configuration, and retires the previous rows' input ([contracts](ARCHITECTURE.md)).
 
 The host defines its domain types, wires controls with callbacks, embeds
 `dialogs.ModalDialog` in its dialogs, implements `layout.Panel` for its panes,

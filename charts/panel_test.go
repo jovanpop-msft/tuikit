@@ -37,6 +37,9 @@ func TestPanelReservesChromeBeforeRenderingAndReturnsActualHit(t *testing.T) {
 	if !strings.Contains(b.Row(11), "metric") || !strings.Contains(b.Row(12), "advisory") {
 		t.Fatal("chart overwrote its legend or advisory")
 	}
+	if text, _, _ := b.Get(2, 4); text != "!" {
+		t.Fatal("default panel repainted the parent-owned gutter")
+	}
 	for _, point := range [][2]int{{1, 4}, {30, 4}, {3, 2}, {3, 13}} {
 		if text, _, _ := b.Get(point[0], point[1]); text != "!" {
 			t.Fatal("panel wrote outside its rectangle")
@@ -125,5 +128,65 @@ func TestPanelUntitledContentAndTinyBounds(t *testing.T) {
 	}
 	if len(received) != 1 {
 		t.Fatal("hidden content was invoked without usable geometry")
+	}
+}
+
+func TestPanelClearsOwnedSurfaceAndMessageReplacesItsRenderer(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	b := core.NewBuffer(40, 12)
+	r := core.Rect{X: 3, Y: 2, W: 32, H: 7}
+	b.Fill('!', theme.StylePanel())
+	p := Panel{Title: "report", Clear: true, Content: (BarChart{
+		Bars: []Bar{{Label: "retired", Value: 12, Color: colA}},
+	}).Draw}
+	p.Draw(b, r)
+	if !strings.Contains(b.Row(r.Y+1), "retired") {
+		t.Fatal("the real bar child was not drawn")
+	}
+	p.Plot = func(tcell.Screen, core.Rect) PlotHit {
+		t.Fatal("a message invoked the covered plot provider")
+		return PlotHit{}
+	}
+	p.Message = "Loading \u754c e\u0301"
+	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro} {
+		theme.SetPalette(palette)
+		if hits := p.Draw(b, r); len(hits) != 0 {
+			t.Fatal("a message returned retired plot hits")
+		}
+		if !strings.Contains(b.Row(r.Y+1), p.Message) ||
+			strings.Contains(strings.Join(b.Rows(), "\n"), "retired") {
+			t.Fatal("the message lost text or retained its previous chart")
+		}
+		_, style, _ := b.Get(r.X+1, r.Y+1)
+		if style.GetForeground() != theme.Active().TextDim {
+			t.Fatal("message style did not resolve the current palette")
+		}
+	}
+	for y := range b.Rect().H {
+		for x := range b.Rect().W {
+			cell, _, _ := b.Get(x, y)
+			if !r.Contains(x, y) && cell != "!" {
+				t.Fatalf("clearing escaped panel bounds at %d,%d", x, y)
+			}
+			if r.Contains(x, y) && cell == "!" {
+				t.Fatalf("owned padding was not cleared at %d,%d", x, y)
+			}
+		}
+	}
+	for _, tiny := range []core.Rect{
+		{X: 1, Y: 1, W: 0, H: 4}, {X: 1, Y: 1, W: 1, H: 1},
+		{X: 1, Y: 1, W: 2, H: 2}, {X: 1, Y: 1, W: 8, H: 0},
+	} {
+		b.Fill('!', theme.StylePanel())
+		p.Draw(b, tiny)
+		for y := range b.Rect().H {
+			for x := range b.Rect().W {
+				cell, _, _ := b.Get(x, y)
+				if tiny.Contains(x, y) == (cell == "!") {
+					t.Fatalf("tiny panel %+v lost its clearing/clipping boundary at %d,%d", tiny, x, y)
+				}
+			}
+		}
 	}
 }

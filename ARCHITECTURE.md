@@ -739,14 +739,18 @@ unrelated keys to a child, including when a sibling holds keyboard focus.
 Replacing pages also removes the old explicit controls' focus and geometry;
 their application resources remain borrowed.
 
-`GridTabs` specializes the composition below for read-only DataGrids.
+`GridTabs` specializes the composition below for read-only DataGrids, with
+optional actual borrowed GridTab.Content children for mixed pages.
 GridTab descriptors supply labels/captions and remembered GridSort values;
 GridTabsOptions supplies shared alignment/copy/value/activation/sort callbacks
 and an optional HeaderBar. A supplied header keeps its title and spacer at tiny
 sizes without application layout flags.
-It constructs real DataGrids, not another renderer or input router. Grid(index)
+Without Content it constructs real DataGrids, not another renderer or input router. Grid(index)
 exposes the actual control: call its SetView, SetError, SetStatus and Data rather
-than mirroring those APIs on the container. The source-change hook and
+than mirroring those APIs on the container. A borrowed-content page has no
+hidden grid and Grid(index) returns nil. The host updates that actual child's
+data/status and calls CancelPageInput before replacing its source.
+The source-change hook and
 InvalidatePage own cancellation/dismissal before changing source identity.
 Programmatic page switches still retain their page's popup.
 SetPages replaces the owned presentation controls and dismisses old overlays;
@@ -1412,8 +1416,14 @@ testing; Form supplies immediate native focus, row scrolling and capture.
 When its bounds change, a focused Form reveals its current row; unchanged
 bounds leave wheel scrolling alone. Hosts do not repeat this resize handling.
 `Form.Reset` releases all retained rows and clears interaction state for a new
-showing without replacing rows, values, callbacks or configuration. Passive
-content retains an inert left press until release, and an open overlay blocks
+showing without replacing rows, values, callbacks or configuration.
+`Form.SetRows` instead replaces rows, retaining positional focus, scroll and
+configuration. Removed positions clamp even while unfocused. It releases old
+rows and retires a held gesture until release. Call Reset first for a different
+record identity. StaticRow implements read-only ClipboardTarget and
+ClipboardCopySource, so a standalone focused Form can copy the full field value,
+including an empty value, without pretending to have a text selection.
+Passive content retains an inert left press until release, and an open overlay blocks
 click-through even when its native handler declines a button.
 Native row adapters forward focus and releases even while offscreen or gated.
 A Reset from a mouse callback retires that press until physical release.

@@ -206,6 +206,19 @@ func (r *StaticRow) Layout(x, y, w int) { r.x, r.y, r.w = x, y, w }
 func (r *StaticRow) Focusable() bool    { return true }
 func (r *StaticRow) CopyText() string   { return r.value }
 
+// Field-value Copy does not claim a text selection or permit edits.
+func (r *StaticRow) ClipboardCopyText() (string, bool) { return r.value, true }
+func (r *StaticRow) CanClipboardCopy() bool            { return true }
+func (r *StaticRow) HasSelection() bool                { return false }
+func (r *StaticRow) SelectedText() string              { return "" }
+func (r *StaticRow) Cut() string                       { return "" }
+func (r *StaticRow) Paste(string)                      {}
+func (r *StaticRow) SelectAll()                        {}
+func (r *StaticRow) CanCopy() bool                     { return true }
+func (r *StaticRow) CanCut() bool                      { return false }
+func (r *StaticRow) CanPaste() bool                    { return false }
+func (r *StaticRow) CanSelectAll() bool                { return false }
+
 // Browsable keeps the row focusable on a read-only form too, for Ctrl+C: it has
 // nothing to edit, so focus is all it ever had.
 func (r *StaticRow) Browsable() bool { return true }
