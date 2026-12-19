@@ -640,47 +640,24 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 // collapses, otherwise the selection jumps to the parent. '-' only collapses.
 func (tv *TreeView) HandleKey(ev *tcell.EventKey) bool {
 	inner := tv.rect.Inner(1)
-	switch ev.Key() {
-	case tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd:
-		// An empty tree has no row to move to: PgDn's min(len-1, …) is -1, and Draw
-		// then indexes nodes[-1].
-		if len(tv.nodes) == 0 {
-			return false
+	if op, i, nav := core.TreeNav(ev, len(tv.nodes), tv.navRow, tv.sel, inner.H); nav {
+		switch op {
+		case core.TreeNavSelect:
+			return tv.moveTo(i, inner.H)
+		case core.TreeNavExpand:
+			return tv.expandSelected()
+		case core.TreeNavCollapse:
+			return tv.collapseSelected()
 		}
+		return false
 	}
 	switch ev.Key() {
-	case tcell.KeyUp:
-		return tv.moveTo(tv.sel-1, inner.H)
-	case tcell.KeyDown:
-		return tv.moveTo(tv.sel+1, inner.H)
-	case tcell.KeyPgUp:
-		return tv.moveTo(tv.sel-max(1, inner.H), inner.H) // a page is at least one row
-	case tcell.KeyPgDn:
-		return tv.moveTo(tv.sel+max(1, inner.H), inner.H)
-	case tcell.KeyHome:
-		return tv.moveTo(0, inner.H)
-	case tcell.KeyEnd:
-		return tv.moveTo(len(tv.nodes)-1, inner.H)
 	case tcell.KeyEnter:
 		// Enter is "do the default thing with this node"; Right only ever expands, so
 		// the activation hook hangs off Enter alone.
 		return tv.activateSelected() || tv.toggleExpand()
-	case tcell.KeyRight:
-		return tv.expandSelected()
-	case tcell.KeyLeft, tcell.KeyBackspace, tcell.KeyBackspace2:
-		return tv.collapseSelected() || tv.selectParent(inner.H)
-	case tcell.KeyF10:
-		// Shift+F10 is the cross-platform "open context menu" convention and the
-		// binding most macOS terminal apps use (no dedicated context-menu key).
-		if ev.Modifiers()&tcell.ModShift != 0 {
-			return tv.openContextMenuAtSelection()
-		}
-	case tcell.KeyMenu:
-		// The dedicated Menu/Application key on most Windows and Linux keyboards.
-		return tv.openContextMenuAtSelection()
 	}
-	if ev.Modifiers()&tcell.ModCtrl != 0 && core.EvRune(ev) == ' ' {
-		// Ctrl+Space: an always-available third way, beside Shift+F10 and Menu.
+	if core.IsContextMenuKey(ev) {
 		return tv.openContextMenuAtSelection()
 	}
 	switch core.EvRune(ev) {
@@ -763,22 +740,10 @@ func (tv *TreeView) collapseSelected() bool {
 	return true
 }
 
-// selectParent moves the selection to the selected node's parent, scrolled
-// into an h-row view, and reports whether it moved. The parent is the nearest
-// row above with a smaller Depth: nodes is the flattened visible list, so a
-// shown child's parent always precedes it, and Depth needs no ID lookup (a
-// top-level node's Parent is the zero ID, which may be a real node's).
-func (tv *TreeView) selectParent(h int) bool {
-	n := tv.SelectedNode()
-	if n == nil {
-		return false
-	}
-	for i := tv.sel - 1; i >= 0; i-- {
-		if tv.nodes[i].Depth < n.Depth {
-			return tv.moveTo(i, h)
-		}
-	}
-	return false
+// navRow is node i's shape for core.TreeNav.
+func (tv *TreeView) navRow(i int) core.TreeNavRow {
+	n := tv.nodes[i]
+	return core.TreeNavRow{Depth: n.Depth, HasKids: n.HasKids, Expanded: n.Expanded}
 }
 
 // ensureVisible scrolls the selection into an h-row view. It does nothing for

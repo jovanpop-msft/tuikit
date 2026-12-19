@@ -622,6 +622,11 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   rows together; it publishes both before clamping horizontal scroll.
   Hosts with other row widths can use
   the same formatter without adopting TreeView's input policy.
+- **Tree navigation keys share `core.TreeNav`.** Up, Down, PgUp, PgDn, Home,
+  End, Right and Left/Backspace map to select, expand or collapse on a
+  flattened row list. `TreeView.HandleKey` and any host that draws its own tree
+  rows call it, so the keys mean the same thing in every tree. Report
+  `Expanded` only for a row with children.
 - **Tree padding stays outside logical content.** `SetContentLeftPadding`
   defaults to zero; roots inherit it unless `SetRootContentLeftPadding`
   overrides it. Per-depth text rects drive drawing, horizontal scrolling,
@@ -982,6 +987,8 @@ tuikit/
 │               treeprefix.go (AppendTreePrefix: connected branches and
 │               optional expansion markers; PrefixColumns: the shared
 │               draw/hit-test geometry, including configurable level width),
+│               tree_nav.go (TreeNav: the navigation keys of a flattened
+│               tree, shared by TreeView and hosts that draw their own rows),
 │               runecol.go (rune index ↔ display column), wordutil.go (word
 │               boundaries for Editor and InputField), clip_screen.go
 │               (ClipScreen: a tcell.Screen that drops writes outside a clip
@@ -1021,11 +1028,20 @@ tuikit/
 │               passive_table.go, fact_list.go (formatted passive tables and
 │               column-major label/value readouts; no input or viewport);
 │               progress_bar.go (DrawProgressBar: a determinate █/░ bar
-│               with a trailing percentage, negative = indeterminate)
+│               with a trailing percentage, negative = indeterminate;
+│               DrawProgressBarStyled: done, rest and label styles)
 ├── layout/     Panel interface, PanelManager (tabs), Splitter — panel.go,
 │               panel_manager.go, splitter.go, title_bar.go (DrawTitleBar:
 │               a panel's one-row title, active/inactive, optional
-│               right-aligned cell)
+│               right-aligned cell), title_frame.go (TitleFrame: an optional
+│               title row above one child — the plain title bar, or a host
+│               TitleFrameHeader such as controls.HeaderBar, satisfied without
+│               an import; the child gets the clamped body rect and a clipped
+│               content draw, its overlay unclipped; Focus is forwarded only to
+│               children that implement it; SetTitleRow relayouts at once;
+│               HandleHeaderMouse gives a press to a header that implements
+│               HandleMouseWithFresh, such as HeaderBar's action, only while
+│               the title row shows)
 │               PanelManager.SetFramed opts into one continuous border sharing
 │               the tab row; default false preserves the unframed layout.
 │               Framed children lose two columns and one additional row.

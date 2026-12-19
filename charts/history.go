@@ -165,10 +165,10 @@ func ColumnAt(plot core.Rect, idx, buckets int) int {
 func BucketCount(series []Series) int { return maxLen(series) }
 
 // legendRowsFor resolves a chart's LegendRows field: negative suppresses
-// the legend, zero asks for one row when there is anything to name.
-func legendRowsFor(requested int, series []Series) int {
+// the legend, zero asks for one row when there are entries to name.
+func legendRowsFor(requested, entries int) int {
 	switch {
-	case requested < 0 || len(series) == 0:
+	case requested < 0 || entries == 0:
 		return 0
 	case requested == 0:
 		return 1

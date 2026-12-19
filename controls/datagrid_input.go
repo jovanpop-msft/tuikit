@@ -56,7 +56,7 @@ func (g *DataGrid) HandleKey(ev *tcell.EventKey) bool {
 	// case. Opened from the keyboard, the menu starts on its first item, so
 	// Enter acts at once and Down moves to the second; a right-click leaves the
 	// highlight to the pointer.
-	if isContextMenuKey(ev) && g.cellCursor && g.rows.Len() > 0 && !g.editable() {
+	if core.IsContextMenuKey(ev) && g.cellCursor && g.rows.Len() > 0 && !g.editable() {
 		x, y := g.selectionScreenPos()
 		if g.showCellContextMenu(x, y) {
 			g.ctxMenu.SetHover(stepSelectableItem(g.ctxMenu.Items(), -1, 1))
@@ -843,16 +843,4 @@ func (g *DataGrid) activateCell() bool {
 	}
 	g.OnActivateCell(g.selRow, g.selCol)
 	return true
-}
-
-// isContextMenuKey reports whether ev is a key that opens the context menu of
-// what is selected: Ctrl+Space, Shift+F10 or the Menu key.
-func isContextMenuKey(ev *tcell.EventKey) bool {
-	switch {
-	case ev.Key() == tcell.KeyMenu:
-		return true
-	case ev.Key() == tcell.KeyF10:
-		return ev.Modifiers()&tcell.ModShift != 0
-	}
-	return ev.Modifiers()&tcell.ModCtrl != 0 && core.EvRune(ev) == ' '
 }

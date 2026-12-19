@@ -60,7 +60,7 @@ func (b StackedBar) Draw(s tcell.Screen, r core.Rect) core.Rect {
 	// legend none, so on a rect too short for both the original figure would place
 	// the legend below r, and DrawLegend, which fills whatever rect it is handed,
 	// would paint over the panel beneath.
-	legendRows := legendRowsFor(b.LegendRows, b.Series)
+	legendRows := legendRowsFor(b.LegendRows, len(b.Series))
 	barRows := max(b.Rows, 1)
 	if barRows+legendRows > r.H {
 		barRows = max(r.H-legendRows, 1)

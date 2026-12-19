@@ -21,6 +21,13 @@ const ProgressBarLabelWidth = 5
 // Like Spinner it is stateless and never takes focus, so it is a function, not
 // a widget value: the host redraws it from its own progress state.
 func DrawProgressBar(s tcell.Screen, x, y, w, pct int, st tcell.Style) {
+	DrawProgressBarStyled(s, x, y, w, pct, st, st, st)
+}
+
+// DrawProgressBarStyled is DrawProgressBar with its own style for the done
+// cells, the remaining cells and the percentage, for a host that colours the
+// done part (a plan's live progress row).
+func DrawProgressBarStyled(s tcell.Screen, x, y, w, pct int, done, rest, label tcell.Style) {
 	barW := w - ProgressBarLabelWidth
 	if barW < 1 {
 		return
@@ -31,13 +38,13 @@ func DrawProgressBar(s tcell.Screen, x, y, w, pct int, st tcell.Style) {
 		filled = barW * pct / 100
 	}
 	for i := range barW {
-		ch := '░'
+		ch, st := '░', rest
 		if i < filled {
-			ch = '█'
+			ch, st = '█', done
 		}
 		core.PutRune(s, x+i, y, ch, st)
 	}
 	if pct >= 0 {
-		core.DrawText(s, x+barW+1, y, st, strconv.Itoa(pct)+"%")
+		core.DrawText(s, x+barW+1, y, label, strconv.Itoa(pct)+"%")
 	}
 }
