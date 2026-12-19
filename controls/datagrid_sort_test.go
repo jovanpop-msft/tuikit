@@ -71,6 +71,7 @@ func TestDataGridHeaderClickFiresOncePerPress(t *testing.T) {
 	for range 3 {
 		g.HandleMouse(tcell.NewEventMouse(x, 0, tcell.Button1, tcell.ModNone))
 	}
+
 	if len(clicks) != 1 || clicks[0] != 1 {
 		t.Fatalf("clicks = %v after one held press, want [1]", clicks)
 	}
@@ -83,6 +84,44 @@ func TestDataGridHeaderClickFiresOncePerPress(t *testing.T) {
 	g.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, tcell.ModNone))
 	if len(clicks) != 2 || clicks[1] != 0 {
 		t.Fatalf("clicks = %v after a second press on column 0, want [1 0]", clicks)
+	}
+}
+
+func TestDataGridHeaderClicksRequirePaintedHeader(t *testing.T) {
+	for _, height := range []int{1, 2, 3, 4} {
+		for _, custom := range []bool{false, true} {
+			t.Run(fmt.Sprintf("height=%d/custom=%v", height, custom), func(t *testing.T) {
+				g := newTestDataGrid()
+				g.SetView(GridData{Columns: []string{"Name"}, Rows: SliceRowSource{{"b"}, {"a"}}, Sortable: true})
+				g.SetBounds(0, 0, 40, height)
+				clicks := 0
+				if custom {
+					g.OnHeaderClick = func(int) { clicks++ }
+				}
+				screen := tuikittest.NewScreen(40, 10)
+				g.Draw(screen)
+				painted := strings.Contains(headerText(screen, 40), "Name")
+				if painted != (height >= 3) {
+					t.Fatal("fixture did not paint the expected header")
+				}
+				g.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+				if got := clicks > 0 || g.Sort().Column != ""; got != painted {
+					t.Fatalf("header action=%v, painted=%v", got, painted)
+				}
+				if !painted {
+					g.SetBounds(0, 0, 40, 10)
+					g.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+					if clicks != 0 || g.Sort().Column != "" {
+						t.Fatal("held invisible press acted after growing the grid")
+					}
+					g.HandleMouse(tcell.NewEventMouse(1, 0, tcell.ButtonNone, 0))
+					g.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+					if clicks == 0 && g.Sort().Column == "" {
+						t.Fatal("first fresh header click after growing was lost")
+					}
+				}
+			})
+		}
 	}
 }
 

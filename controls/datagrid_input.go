@@ -296,6 +296,9 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	if !g.rect.Contains(mx, my) {
 		return false
 	}
+	if g.rect.H < 3 && my == g.rect.Y && ev.Buttons()&(tcell.Button1|tcell.Button2) != 0 {
+		return false
+	}
 	if ev.Buttons() == tcell.Button1 {
 		if g.onParentCell(mx, my) {
 			g.gesture.Arm(ev, gridInert)
