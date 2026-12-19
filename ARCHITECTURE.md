@@ -52,7 +52,8 @@ deactivation and content relayout moving an owner retire its gesture until
 physical release; an internal splitter drag preserves its owner.
 
 `FocusOnWheel`, `ForwardHeldWheel` and `Wrap` express the report's local policy,
-not the outer application's routing policy. Callback slots supply passive
+not the outer application's routing policy. Held-wheel forwarding targets the
+captured content child, never a splitter drag. Callback slots supply passive
 header/chart/hint content or one fresh action, never an old child router.
 ToolRow owns its action gates; ReportNode.Disabled is whole-row presentation.
 SQL, loading, row meaning, timers and Close remain with the host. A report

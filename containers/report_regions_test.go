@@ -355,3 +355,33 @@ func TestReportRegionsLayeredChildDrawsPopupOnlyInOverlayPhase(t *testing.T) {
 		t.Fatal("actual nested TabGroup popup did not paint exactly once after report content")
 	}
 }
+
+func TestReportRegionsHeldWheelDoesNotMoveCapturedSplitter(t *testing.T) {
+	for _, forward := range []bool{false, true} {
+		t.Run(fmt.Sprint(forward), func(t *testing.T) {
+			a, b := &reportFixture{}, &reportFixture{}
+			split := layout.NewStackSplitter("")
+			r := NewReportRegions[int](&ReportNode{
+				Splitter: split,
+				First:    &ReportNode{Child: a},
+				Second:   &ReportNode{Child: b},
+			})
+			r.ForwardHeldWheel = forward
+			r.SetBounds(0, 0, 60, 30)
+			before := split.SplitPos()
+			r.HandleMouse(tcell.NewEventMouse(3, before, tcell.Button1, 0))
+			r.HandleMouse(tcell.NewEventMouse(3, before+4, tcell.WheelDown, 0))
+			if split.SplitPos() != before || len(a.mouse) != 0 || len(b.mouse) != 0 {
+				t.Fatal("held wheel resized the captured splitter or reached another child")
+			}
+			r.HandleMouse(tcell.NewEventMouse(3, before+2, tcell.Button1, 0))
+			if split.SplitPos() != before+2 {
+				t.Fatal("swallowing the wheel lost the original splitter drag")
+			}
+			r.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if split.Dragging() || r.InteractionBusy() {
+				t.Fatal("physical release did not finish the splitter gesture")
+			}
+		})
+	}
+}

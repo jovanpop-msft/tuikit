@@ -212,7 +212,7 @@ func (r *ReportRegions[T]) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 		const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
-		if r.ForwardHeldWheel && ev.Buttons()&wheels != 0 {
+		if r.ForwardHeldWheel && owner.Splitter == nil && ev.Buttons()&wheels != 0 {
 			return r.mouseChild(owner, ev)
 		}
 		r.gesture.Route(ev, func(ev *tcell.EventMouse, n *ReportNode) { r.mouseChild(n, ev) })
