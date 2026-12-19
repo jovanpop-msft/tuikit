@@ -220,9 +220,11 @@ func (g *TabGroup) DrawOverlay(s tcell.Screen) {
 
 func (g *TabGroup) handlePageKey(ev *tcell.EventKey) bool {
 	g.layoutPage()
+	g.checkOverlayOwner()
 	child, _ := g.ActiveContent().(core.KeyHandler)
 	if g.OverlayActive() {
 		handled := child != nil && child.HandleKey(ev)
+		g.checkOverlayOwner()
 		return handled || g.OverlayActive()
 	}
 	if g.HandleNavigation(ev) {
@@ -273,6 +275,17 @@ func (g *TabGroup) cancelPageGesture() {
 		return
 	}
 	if owner, cancelled := g.gesture.Cancel(); cancelled {
+		// An overlay capture retires its actual recipient, not the page now at
+		// its index, and keeps it for the release without displacing an older
+		// pending retiredPage.
+		if child := g.overlayChild; child != nil {
+			if cancel, ok := child.(core.DragCanceller); ok {
+				cancel.CancelMouseDrag()
+			} else {
+				child.HandleMouse(core.ReleaseNowhere(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)))
+			}
+			return
+		}
 		child := g.pageContent(owner)
 		if cancel, ok := child.(core.DragCanceller); ok {
 			g.retiredPage, _ = child.(core.MouseHandler)
@@ -292,7 +305,10 @@ func (g *TabGroup) sendPageMouse(index int, ev *tcell.EventMouse) {
 	}
 }
 
-func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
+func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh, standalone bool) bool {
+	if g.overlayChild != nil {
+		return g.routeOverlayCapture(ev)
+	}
 	if ev.Buttons() == tcell.ButtonNone && g.retiredPage != nil {
 		child := g.retiredPage
 		var current core.MouseHandler
@@ -331,13 +347,19 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 		return true
 	}
 	if g.OverlayActive() {
-		switch ev.Buttons() {
-		case tcell.Button1, tcell.Button2:
-			g.gesture.ArmButton(ev, g.Active, ev.Buttons())
+		if ev.Buttons() == tcell.Button1 && !fresh {
+			return true
 		}
 		child, _ := g.ActiveContent().(core.MouseHandler)
-		handled := child != nil && child.HandleMouse(ev)
-		if handled || g.OverlayActive() {
+		if child != nil && (ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2) {
+			if g.offerOverlay(ev, child) {
+				return true
+			}
+			if !standalone || ev.Buttons() != tcell.Button1 {
+				return false
+			}
+			// Standalone only: the closed overlay's fresh press routes once below.
+		} else if (child != nil && child.HandleMouse(ev)) || g.OverlayActive() {
 			return true
 		}
 	}
@@ -372,4 +394,90 @@ func (g *TabGroup) handlePageMouse(ev *tcell.EventMouse, fresh bool) bool {
 		return true
 	}
 	return ev.Buttons() != tcell.ButtonNone && g.rect.Contains(x, y)
+}
+
+// offerOverlay arms a provisional capture for child before its single offer
+// and reports whether the event is spent. A reset or cancellation during the
+// callback wins; only an unhandled, uncancelled offer that leaves no overlay
+// open clears its own capture.
+func (g *TabGroup) offerOverlay(ev *tcell.EventMouse, child core.MouseHandler) bool {
+	resets := g.resets
+	g.gesture.ArmButton(ev, g.Active, ev.Buttons())
+	g.overlayChild = child
+	handled := child.HandleMouse(ev)
+	switch {
+	case g.resets != resets || g.gesture.Cancelled():
+		return true
+	case handled || g.OverlayActive():
+		g.checkOverlayOwner()
+		return true
+	}
+	g.overlayChild = nil
+	g.gesture.Release()
+	return false
+}
+
+// overlayOwned reports whether the captured child still owns the open overlay.
+func (g *TabGroup) overlayOwned() bool {
+	return any(g.ActiveContent()) == any(g.overlayChild) && g.OverlayActive()
+}
+
+// checkOverlayOwner retires a live overlay capture that lost its overlay. A
+// retired capture stays retired even if the same child reopens one.
+func (g *TabGroup) checkOverlayOwner() {
+	if g.overlayChild != nil && !g.gesture.Cancelled() && !g.overlayOwned() {
+		g.cancelPageGesture()
+	}
+}
+
+// routeOverlayCapture consumes every event of an overlay-origin press. While
+// live, only the captured button's resends and wheel events reach the
+// original recipient, regardless of freshness.
+func (g *TabGroup) routeOverlayCapture(ev *tcell.EventMouse) bool {
+	if ev.Buttons() == tcell.ButtonNone {
+		g.releaseOverlayCapture(ev)
+		return true
+	}
+	g.layoutPage()
+	g.checkOverlayOwner()
+	child := g.overlayChild
+	if child == nil || g.gesture.Cancelled() {
+		return true
+	}
+	routed := false
+	g.gesture.Route(ev, func(ev *tcell.EventMouse, _ int) {
+		routed = true
+		child.HandleMouse(ev)
+	})
+	const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
+	if !routed && ev.Buttons()&wheels != 0 {
+		child.HandleMouse(ev)
+	}
+	g.checkOverlayOwner()
+	return true
+}
+
+// releaseOverlayCapture clears the capture before delivering its release once
+// to the original recipient, a distinct current page and an older pending
+// retiredPage. Only a still-live original sees the real coordinates.
+func (g *TabGroup) releaseOverlayCapture(ev *tcell.EventMouse) {
+	original := g.overlayChild
+	live := !g.gesture.Cancelled() && g.overlayOwned()
+	current, _ := g.ActiveContent().(core.MouseHandler)
+	older := g.retiredPage
+	g.overlayChild, g.retiredPage = nil, nil
+	g.gesture.Release()
+	nowhere := core.ReleaseNowhere(ev)
+	if live {
+		original.HandleMouse(ev)
+	} else {
+		original.HandleMouse(nowhere)
+	}
+	sent := []core.MouseHandler{original}
+	for _, child := range []core.MouseHandler{current, older} {
+		if child != nil && !slices.Contains(sent, child) {
+			sent = append(sent, child)
+			child.HandleMouse(nowhere)
+		}
+	}
 }

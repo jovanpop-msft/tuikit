@@ -133,6 +133,11 @@ type TabGroup struct {
 	contentFocused bool
 	gesture        core.Gesture[int]
 	retiredPage    core.MouseHandler
+	// overlayChild is the actual recipient of an overlay-origin capture; the
+	// gesture keeps only its page index for CancelPageInput. It stays set while
+	// the capture is retired, until the release or an explicit reset.
+	overlayChild core.MouseHandler
+	resets       int // counts CancelMouseDrag calls, so an in-flight offer sees a reset
 }
 
 // NewTabGroup builds a page-tab composition from data and an activation handler.
@@ -469,7 +474,7 @@ func (n TabNavigation) HandleKey(ev *tcell.EventKey, active, count int, focused 
 func (g *TabGroup) HandleMouse(ev *tcell.EventMouse) bool {
 	if g.pages != nil {
 		g.press.Release(ev)
-		return g.handlePageMouse(ev, g.press.Fresh(ev))
+		return g.handlePageMouse(ev, g.press.Fresh(ev), true)
 	}
 	if g.press.Release(ev) {
 		return false
@@ -482,7 +487,7 @@ func (g *TabGroup) HandleMouse(ev *tcell.EventMouse) bool {
 // The host handles BarView().RightRect() first if the right cell is actionable.
 func (g *TabGroup) HandleMouseWithFresh(ev *tcell.EventMouse, fresh bool) bool {
 	if g.pages != nil {
-		return g.handlePageMouse(ev, fresh)
+		return g.handlePageMouse(ev, fresh, false)
 	}
 	return g.handleChromeMouse(ev, fresh)
 }
@@ -529,6 +534,18 @@ func (g *TabGroup) handleChromeMouse(ev *tcell.EventMouse, fresh bool) bool {
 
 // CancelMouseDrag clears captured input when hidden or shown again.
 func (g *TabGroup) CancelMouseDrag() {
+	g.resets++
+	if child := g.overlayChild; child != nil {
+		// Clear before cleanup: the child may be resetting from its own callback.
+		g.overlayChild = nil
+		g.gesture.Release()
+		g.press.Clear()
+		if g.retiredPage == child {
+			g.retiredPage = nil
+		}
+		child.HandleMouse(core.ReleaseNowhere(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)))
+		return
+	}
 	g.cancelPageGesture()
 	g.gesture.Release()
 	g.press.Clear()

@@ -20,6 +20,11 @@ type reportFixture struct {
 	keys       int
 	overlay    bool
 	overlays   int
+	// opens records the overlay state at each mouse delivery; next answers the
+	// next non-release event once; trace, when set, records delivery order.
+	opens []bool
+	next  func(*tcell.EventMouse) bool
+	trace *[]*reportFixture
 }
 
 func (c *reportFixture) SetBounds(x, y, w, h int) {
@@ -48,6 +53,14 @@ func (c *reportFixture) HandleKey(ev *tcell.EventKey) bool {
 }
 func (c *reportFixture) HandleMouse(ev *tcell.EventMouse) bool {
 	c.mouse = append(c.mouse, ev)
+	c.opens = append(c.opens, c.overlay)
+	if c.trace != nil {
+		*c.trace = append(*c.trace, c)
+	}
+	if next := c.next; next != nil && ev.Buttons() != tcell.ButtonNone {
+		c.next = nil
+		return next(ev)
+	}
 	return true
 }
 

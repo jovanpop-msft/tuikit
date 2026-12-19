@@ -342,6 +342,19 @@ Consequences:
 right presses too. Switching or replacing their child retires held input until
 release, so a release on another page cannot strand the original child's latch.
 
+An overlay-origin press (Button1/Button2 while a child's popup is open) in
+ReportRegions or a paged TabGroup arms a provisional capture for the
+actual recipient *before* its single offer; only an unhandled offer that leaves
+no overlay open clears it. Until release, that capture consumes every event:
+the captured button's resends and wheel ticks reach only that recipient. A
+capture whose recipient loses its overlay retires (cancel/ReleaseNowhere) and
+stays retired until `ButtonNone`, even if the same child reopens one. On
+release only a still-live original recipient gets the real coordinates; every
+other child gets `ReleaseNowhere`. `TabGroup.CancelMouseDrag` is the explicit
+reset of such a capture. A standalone `TabGroup.HandleMouse` re-routes a fresh
+`Button1` declined by the overlay once, in the same call, to the page below;
+`HandleMouseWithFresh` leaves that to its host.
+
 ### One owner per press inside a widget
 
 A widget with several drag zones is a router too. `DataGrid` (cells, row

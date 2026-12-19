@@ -29,6 +29,9 @@ type ReportRegions[T comparable] struct {
 	rect    core.Rect
 	gesture core.Gesture[*ReportNode]
 	guard   core.OverlayGuard[core.Focusable]
+	// overlay is the registered node of an overlay-origin capture's actual
+	// recipient. It stays set while the capture is retired, until the release.
+	overlay *ReportNode
 }
 
 func NewReportRegions[T comparable](tree *ReportNode, stops ...ReportStop[T]) *ReportRegions[T] {
@@ -165,6 +168,13 @@ func (r *ReportRegions[T]) DrawContent(s tcell.Screen) {
 func (r *ReportRegions[T]) DrawOverlay(s tcell.Screen) { r.focus.DrawOverlay(s) }
 
 func (r *ReportRegions[T]) HandleKey(ev *tcell.EventKey) bool {
+	r.checkOverlayOwner()
+	handled := r.handleKey(ev)
+	r.checkOverlayOwner()
+	return handled
+}
+
+func (r *ReportRegions[T]) handleKey(ev *tcell.EventKey) bool {
 	if child, ok := r.OverlayChild().(core.KeyHandler); ok {
 		return child.HandleKey(ev)
 	}
@@ -183,18 +193,12 @@ func (r *ReportRegions[T]) HandleKey(ev *tcell.EventKey) bool {
 }
 
 func (r *ReportRegions[T]) HandleMouse(ev *tcell.EventMouse) bool {
+	if r.overlay != nil {
+		return r.routeOverlayCapture(ev)
+	}
 	if ev.Buttons() == tcell.ButtonNone {
 		r.gesture.Release()
-		children := make([]core.MouseHandler, 0, len(r.nodes))
-		for _, n := range r.nodes {
-			if child, ok := n.Child.(core.MouseHandler); ok {
-				children = append(children, child)
-			}
-			if n.Splitter != nil {
-				children = append(children, n.Splitter)
-			}
-		}
-		return core.ReleaseMouse(ev, children...)
+		return core.ReleaseMouse(ev, r.releaseRecipients()...)
 	}
 	if r.gesture.Cancelled() {
 		return true
@@ -205,6 +209,9 @@ func (r *ReportRegions[T]) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if overlay, ok := r.OverlayChild().(core.MouseHandler); ok {
+		if !held && (ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2) {
+			return r.offerOverlay(ev, overlay)
+		}
 		return overlay.HandleMouse(ev)
 	}
 	if held {
@@ -270,4 +277,107 @@ func (r *ReportRegions[T]) mouseChild(n *ReportNode, ev *tcell.EventMouse) bool 
 		return child.HandleMouse(ev)
 	}
 	return false
+}
+
+func (r *ReportRegions[T]) releaseRecipients() []core.MouseHandler {
+	children := make([]core.MouseHandler, 0, len(r.nodes))
+	for _, n := range r.nodes {
+		if child, ok := n.Child.(core.MouseHandler); ok {
+			children = append(children, child)
+		}
+		if n.Splitter != nil {
+			children = append(children, n.Splitter)
+		}
+	}
+	return children
+}
+
+// offerOverlay arms a provisional capture with the recipient's registered node
+// before its single offer and reports whether the event is spent. A callback
+// cancellation keeps the capture retired; only an unhandled, uncancelled offer
+// that leaves no overlay open clears its own capture.
+func (r *ReportRegions[T]) offerOverlay(ev *tcell.EventMouse, child core.MouseHandler) bool {
+	var node *ReportNode
+	for _, stop := range r.stops {
+		if any(stop.Node.Child) == any(child) {
+			node = stop.Node
+			break
+		}
+	}
+	r.gesture.ArmButton(ev, node, ev.Buttons())
+	r.overlay = node
+	handled := child.HandleMouse(ev)
+	switch {
+	case r.gesture.Cancelled():
+		return true
+	case handled || r.OverlayActive():
+		r.checkOverlayOwner()
+		return true
+	}
+	r.overlay = nil
+	r.gesture.Release()
+	return false
+}
+
+// overlayOwned reports whether the captured child is still the overlay recipient.
+func (r *ReportRegions[T]) overlayOwned() bool {
+	return any(r.OverlayChild()) == any(r.overlay.Child)
+}
+
+// checkOverlayOwner retires a live overlay capture whose recipient lost the
+// overlay. A retired capture stays retired even if the same child reopens one.
+func (r *ReportRegions[T]) checkOverlayOwner() {
+	if r.overlay == nil || r.gesture.Cancelled() || r.overlayOwned() {
+		return
+	}
+	r.gesture.Cancel()
+	if child, ok := r.overlay.Child.(core.DragCanceller); ok {
+		child.CancelMouseDrag()
+	}
+}
+
+// routeOverlayCapture consumes every event of an overlay-origin press. While
+// live, only the captured button's resends and wheel events reach the
+// original recipient directly, without the ordinary guard or node hook.
+func (r *ReportRegions[T]) routeOverlayCapture(ev *tcell.EventMouse) bool {
+	if ev.Buttons() == tcell.ButtonNone {
+		return r.releaseOverlayCapture(ev)
+	}
+	r.checkOverlayOwner()
+	child, ok := r.overlay.Child.(core.MouseHandler)
+	if !ok || r.gesture.Cancelled() {
+		return true
+	}
+	routed := false
+	r.gesture.Route(ev, func(ev *tcell.EventMouse, _ *ReportNode) {
+		routed = true
+		child.HandleMouse(ev)
+	})
+	const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
+	if !routed && ev.Buttons()&wheels != 0 {
+		child.HandleMouse(ev)
+	}
+	r.checkOverlayOwner()
+	return true
+}
+
+// releaseOverlayCapture clears the capture before the ordinary release fan-out.
+// Only a still-live original recipient sees the real coordinates.
+func (r *ReportRegions[T]) releaseOverlayCapture(ev *tcell.EventMouse) bool {
+	var original any
+	if !r.gesture.Cancelled() && r.overlayOwned() {
+		original = r.overlay.Child
+	}
+	r.overlay = nil
+	r.gesture.Release()
+	nowhere := core.ReleaseNowhere(ev)
+	handled := false
+	for _, child := range r.releaseRecipients() {
+		childEv := nowhere
+		if original != nil && any(child) == original {
+			childEv = ev
+		}
+		handled = child.HandleMouse(childEv) || handled
+	}
+	return handled
 }
