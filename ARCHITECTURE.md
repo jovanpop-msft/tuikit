@@ -106,6 +106,14 @@ block the producer; `Tick` is the redraw clock a spinner drawn from elapsed
 time needs, stopped when the caller closes `done` (`loop/runner_test.go`). Like `Poster`, it is plumbing the
 host calls, not a control: the rule below still holds.
 
+`loop.RunLatest` composes Latest and Runner for one result, including errors.
+Call it on the UI goroutine with a request snapshot. Work runs in the
+background; acceptance, application and optional panic repair run through Post.
+The current context is released before acceptance, including rejected results
+and panics without a repair. Superseded completions and repairs do nothing.
+Cancel permits a queued result; Abandon rejects it. The host retains loading
+indicators, source lifetime, domain errors and reporting. No control starts work.
+
 **Async state is data, not goroutines.** No tuikit control spawns a goroutine
 or owns a timer:
 
@@ -352,6 +360,9 @@ with zero as the default.
 `widgets.PassiveTable` owns fixed columns, headings, cell clipping, numeric
 alignment and empty text. It requests only visible formatted rows and adds no
 focus, selection, input or viewport. Hosts retain data, units, ranking and caps.
+`widgets.FactList` supplies the distinct column-major label/value layout, with
+fixed pair/label widths, trailing blank cells and symmetric horizontal padding.
+Both clear retired content and resolve styles from the current palette.
 
 `DataGrid.CancelMouseDrag` releases grid and actual viewer/menu child capture
 without changing cursor, selection, scroll or widths, or dismissing overlays.
@@ -980,6 +991,8 @@ tuikit/
 │               state_region.go (passive StateRegion: one host snapshot per
 │               draw/measure/query, wrapping, clipping, live severity styles
 │               and elapsed/spinner output; host owns background and timers);
+│               passive_table.go, fact_list.go (formatted passive tables and
+│               column-major label/value readouts; no input or viewport);
 │               progress_bar.go (DrawProgressBar: a determinate █/░ bar
 │               with a trailing percentage, negative = indeterminate)
 ├── layout/     Panel interface, PanelManager (tabs), Splitter — panel.go,
@@ -1136,6 +1149,8 @@ tuikit/
 │               screen's Fini against a wake in flight), latest.go (Latest:
 │               a latest-only load's token + cancel — Begin supersedes and
 │               cancels the run in flight, Done drops a stale result),
+│               latest_run.go (RunLatest: one-result Latest/Runner/Post binding,
+│               host acceptance and current panic repair),
 │               runner.go (Runner: the background side — Go/GoRepair/Recover
 │               start or guard a goroutine so a panic is reported, not fatal;
 │               GoOnce a single-flight run whose latch a panic releases;
