@@ -959,7 +959,7 @@ func (tr *ToolRow) cell(i int) ToolCell {
 // they keep their numbers there, as in the Uniform layout, so a cell after
 // them (a function-key bar's 10Quit) is not renumbered by a narrower row;
 // More counts the slots ahead of the first cell it holds, whose number it
-// takes.
+// takes. Kept cells after More also inherit those preceding blank slots.
 func (tr *ToolRow) position(i int) int {
 	c := tr.cell(i)
 	number := 1
@@ -978,6 +978,8 @@ func (tr *ToolRow) position(i int) int {
 			if len(tr.Hidden) > 0 {
 				ahead = tr.Hidden[0]
 			}
+		} else if !tr.More.Rect.IsZero() && tr.More.Rect.X < c.Rect.X && len(tr.Hidden) > 0 {
+			ahead = max(ahead, tr.Hidden[0])
 		}
 		for _, other := range tr.Cells[:ahead] {
 			if other.Label == "" {

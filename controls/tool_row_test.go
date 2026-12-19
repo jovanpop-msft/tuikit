@@ -294,6 +294,76 @@ func TestToolRowCappedNumbersKeepBlankAndUniformPositions(t *testing.T) {
 	}
 }
 
+func TestToolRowKeptActionsAfterMoreKeepDistinctBlankSlotNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		labels     []string
+		kept       []int
+		width, cap int
+		numbers    map[int]int
+	}{
+		{"kept-prefix", []string{"Help", "", "First hidden action", "Second hidden action"},
+			[]int{0}, 40, 2, map[int]int{-1: 2, 0: 3}},
+		{"multiple-kept", []string{"Help", "Save", "", "First hidden action", "Second hidden action", "", "Quit"},
+			[]int{0, 1, 6}, 60, 4, map[int]int{-1: 2, 0: 3, 1: 4, 6: 6}},
+		{"separated-kept", []string{"Help", "", "Save", "", "First hidden action", "Second hidden action"},
+			[]int{0, 2}, 60, 3, map[int]int{-1: 3, 0: 4, 2: 5}},
+		{"width-only", []string{"Help", "", "First hidden action", "Second hidden action"},
+			[]int{0}, 24, 0, map[int]int{-1: 2, 0: 3}},
+	} {
+		for _, uniform := range []bool{false, true} {
+			for _, compact := range []bool{false, true} {
+				t.Run(tc.name+"/uniform="+strconv.FormatBool(uniform)+"/compact="+strconv.FormatBool(compact), func(t *testing.T) {
+					tr := newTestToolRow(tc.labels...)
+					tr.Numbered, tr.Uniform, tr.MaxVisible = true, uniform, tc.cap
+					for _, i := range tc.kept {
+						tr.Cells[i].KeepVisible = true
+					}
+					ran := -1
+					for i := range tr.Cells {
+						tr.Cells[i].Action = func() { ran = i }
+					}
+					r := core.Rect{X: 3, Y: 1, W: tc.width, H: 1}
+					if compact {
+						tr.LayoutCompact(r, "")
+					} else {
+						tr.Layout(r, "")
+					}
+					if tr.Uniformed() || tr.More.Rect.IsZero() || len(tr.Hidden) == 0 {
+						t.Fatal("fixture did not overflow into packed layout")
+					}
+					s := tuikittest.NewScreen(r.Right()+2, 3)
+					tr.DrawStatus(s, r, nil)
+					for i, number := range tc.numbers {
+						cell := tr.cell(i)
+						if cell.Rect.IsZero() {
+							t.Fatalf("expected visible action %d", i)
+						}
+						if got := strings.TrimSpace(s.Text(cell.Rect.X, r.Y, tr.numberWidth())); got != strconv.Itoa(number) {
+							t.Fatalf("action %d rendered number %q, want %d: %q", i, got, number, s.Row(r.Y))
+						}
+						for _, shortcut := range []bool{false, true} {
+							ran = -1
+							var menu recordingMenu
+							var handled bool
+							if shortcut {
+								handled = tr.RunPosition(number, &menu, r)
+							} else {
+								handled = tr.Press(r, cell.Rect.X, r.Y, &menu, r)
+							}
+							if !handled || ran != i || (i < 0 && len(menu.items) != len(tr.Hidden)) ||
+								(i >= 0 && len(menu.items) != 0) {
+								t.Fatalf("action %d, shortcut=%v: handled=%v, ran=%d, menu=%v",
+									i, shortcut, handled, ran, menu.items)
+							}
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestToolRowMaxVisibleCanHideKeptCells(t *testing.T) {
 	for _, overflow := range []bool{false, true} {
 		for _, prefix := range []string{"", "Mode:"} {

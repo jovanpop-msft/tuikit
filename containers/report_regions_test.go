@@ -1,0 +1,387 @@
+package containers
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
+)
+
+type reportFixture struct {
+	rect       core.Rect
+	placements int
+	draws      int
+	focused    bool
+	mouse      []*tcell.EventMouse
+	keys       int
+	overlay    bool
+	overlays   int
+}
+
+func (c *reportFixture) SetBounds(x, y, w, h int) {
+	c.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	c.placements++
+}
+func (c *reportFixture) Bounds() core.Rect { return c.rect }
+func (c *reportFixture) Draw(s tcell.Screen) {
+	c.draws++
+	core.FillRect(s, c.rect, 'x', theme.StylePanel())
+}
+func (c *reportFixture) Focus(on bool)       { c.focused = on }
+func (c *reportFixture) Focused() bool       { return c.focused }
+func (c *reportFixture) OverlayActive() bool { return c.overlay }
+func (c *reportFixture) DrawOverlay(tcell.Screen) {
+	if c.overlay {
+		c.overlays++
+	}
+}
+func (c *reportFixture) HandleKey(ev *tcell.EventKey) bool {
+	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
+		return false
+	}
+	c.keys++
+	return true
+}
+func (c *reportFixture) HandleMouse(ev *tcell.EventMouse) bool {
+	c.mouse = append(c.mouse, ev)
+	return true
+}
+
+func TestReportRegionsNestedLayoutOwnsEachChildAndTinyRecovery(t *testing.T) {
+	a, b, c := &reportFixture{}, &reportFixture{}, &reportFixture{}
+	one, two := layout.NewStackSplitter("one"), layout.NewStackSplitter("two")
+	na, nb, nc := &ReportNode{Child: a}, &ReportNode{Child: b}, &ReportNode{Child: c}
+	r := NewReportRegions(&ReportNode{Rows: 2, First: &ReportNode{}, Second: &ReportNode{
+		Splitter: one, First: na, Second: &ReportNode{Splitter: two, First: nb, Second: nc},
+	}}, ReportStop[int]{ID: 0, Node: na}, ReportStop[int]{ID: 1, Node: nb}, ReportStop[int]{ID: 2, Node: nc})
+	for _, h := range []int{30, 0, 1, 2, 3, 8, 30} {
+		before := a.placements
+		r.SetBounds(5, 7, 80, h)
+		if a.placements != before+1 || b.placements != a.placements || c.placements != a.placements {
+			t.Fatal("a layout pass did not place every actual child exactly once")
+		}
+		for _, child := range []*reportFixture{a, b, c} {
+			if child.rect.H < 0 || child.rect.W != 80 || child.rect.Y < 7 || child.rect.Bottom() > 7+h {
+				t.Fatalf("height %d: invalid child bounds %+v", h, child.rect)
+			}
+		}
+	}
+	if a.rect != one.FirstRect() || b.rect != two.FirstRect() || c.rect != two.SecondRect() {
+		t.Fatal("grown child bounds do not use the actual retained splitters")
+	}
+	one.SetCollapsed(layout.CollapseSecond)
+	r.Relayout()
+	if b.rect.H != 0 || c.rect.H != 0 || b.rect.Y != one.Bounds().Bottom() || c.rect.Y != one.Bounds().Bottom() {
+		t.Fatal("collapsed nested children lost their empty edge anchor")
+	}
+}
+
+func TestReportRegionsContentSizedSectionsReserveHeaderAndHint(t *testing.T) {
+	top, bottom := &reportFixture{}, &reportFixture{}
+	rows := 1
+	a := &ReportNode{Child: top, Title: func() string { return "Top" }, TitleMinRows: 5, Compact: true}
+	b := &ReportNode{Child: bottom, Title: func() string { return "Bottom" }}
+	body := &ReportNode{First: a, Second: b, Measure: func(int) int { return rows + 4 }, MinRows: 5, MaxShare: 0.5}
+	r := NewReportRegions(&ReportNode{Rows: 3, First: &ReportNode{}, Second: &ReportNode{
+		Rows: 1, FromEnd: true, First: body, Second: &ReportNode{},
+	}}, ReportStop[bool]{Node: a, Available: func(rect core.Rect) bool { return rect.H > 3 }},
+		ReportStop[bool]{ID: true, Node: b, Available: func(rect core.Rect) bool { return rect.H > 3 }})
+	for _, h := range []int{7, 8, 9, 10, 24} {
+		t.Run(fmt.Sprint(h), func(t *testing.T) {
+			r.SetBounds(2, 4, 80, h)
+			if top.rect.Y < 7 || top.rect.Bottom() > 4+h-1 || bottom.rect.Bottom() > 4+h-1 {
+				t.Fatalf("grid overlaps reserved header/hint: top=%+v bottom=%+v", top.rect, bottom.rect)
+			}
+			if bottom.rect.H == 0 && bottom.rect.Y != 4+h-1 {
+				t.Fatal("hidden bottom section lost its end-of-body anchor")
+			}
+		})
+	}
+	before := top.rect.H
+	rows = 6
+	r.Relayout()
+	if top.rect.H <= before || bottom.rect.H <= 0 {
+		t.Fatal("content height did not propagate without an outer resize")
+	}
+}
+
+func TestReportRegionsCaptureReleaseResizeAndHeldWheelPolicies(t *testing.T) {
+	for _, forward := range []bool{false, true} {
+		a, b := &reportFixture{}, &reportFixture{}
+		na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
+		split := layout.NewStackSplitter("")
+		r := NewReportRegions(&ReportNode{Splitter: split, First: na, Second: nb},
+			ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
+		r.ForwardHeldWheel = forward
+		r.SetBounds(0, 0, 60, 30)
+		press := func(y int, buttons tcell.ButtonMask) { r.HandleMouse(tcell.NewEventMouse(3, y, buttons, 0)) }
+		press(a.rect.Y+2, tcell.Button1)
+		ratio := split.Ratio()
+		press(split.SplitPos()+2, tcell.Button1)
+		press(b.rect.Y+2, tcell.WheelDown)
+		if len(b.mouse) != 0 || split.Ratio() != ratio || len(a.mouse) != 2+boolInt(forward) {
+			t.Fatal("held input escaped its original child or changed the held-wheel policy")
+		}
+		r.SetBounds(0, 0, 60, 32)
+		before := len(a.mouse)
+		press(b.rect.Y+2, tcell.Button1)
+		if len(a.mouse) != before || len(b.mouse) != 0 {
+			t.Fatal("resize replayed the old press")
+		}
+		press(-1, tcell.ButtonNone)
+		if len(a.mouse) != before+1 || len(b.mouse) != 1 || r.InteractionBusy() {
+			t.Fatal("outside release did not reach both children")
+		}
+		press(b.rect.Y+2, tcell.Button1)
+		if r.Selected() != 1 || len(b.mouse) != 2 {
+			t.Fatal("first fresh press after release did not work")
+		}
+	}
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func TestReportRegionsToolbarGapsDoNotReplayActions(t *testing.T) {
+	calls := 0
+	tools := &controls.ToolRow{Cells: []controls.ToolCell{{Label: "Run", Action: func() { calls++ }}}}
+	r := NewReportRegions[int](&ReportNode{Tools: tools})
+	r.SetBounds(0, 0, 40, 1)
+	for range 3 {
+		r.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+	}
+	if calls != 1 {
+		t.Fatalf("held toolbar press ran %d actions", calls)
+	}
+	r.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	r.HandleMouse(tcell.NewEventMouse(39, 0, tcell.Button1, 0))
+	r.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
+	if calls != 1 {
+		t.Fatal("an inert toolbar gap became a fresh action")
+	}
+}
+
+func TestReportRegionsFocusAndOverlayPrecedeDomainCommands(t *testing.T) {
+	a, b := &reportFixture{}, &reportFixture{}
+	na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
+	r := NewReportRegions(&ReportNode{Rows: 6, First: na, Second: nb},
+		ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
+	r.SetBounds(0, 0, 40, 20)
+	r.Focus(true)
+	domain := 0
+	r.BeforeKey = func(*tcell.EventKey) bool { domain++; return false }
+	a.overlay = true
+	r.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+	if domain != 0 || a.keys != 1 {
+		t.Fatal("a report command ran beneath a child popup")
+	}
+
+	r.DrawOverlay(nil)
+	if a.overlays != 1 || b.overlays != 0 {
+		t.Fatal("overlay was not painted exactly once")
+	}
+	a.overlay = false
+	if !r.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) || r.Selected() != 1 || !b.focused || a.focused {
+		t.Fatal("Tab did not enter the real second child before drawing")
+	}
+	if r.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) || r.Selected() != 0 {
+		t.Fatal("Tab did not leave and reset forward entry")
+	}
+	r.Wrap = func() bool { return true }
+	r.Select(1)
+	if !r.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) || r.Selected() != 0 {
+		t.Fatal("explicit outer-hidden wrap was lost")
+	}
+}
+
+func TestReportRegionsHiddenChildrenStillReceiveOverlaySafeRelease(t *testing.T) {
+	a, b := &reportFixture{}, &reportFixture{}
+	na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
+	sp := layout.NewStackSplitter("")
+	r := NewReportRegions(&ReportNode{Splitter: sp, First: na, Second: nb},
+		ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
+	r.SetBounds(0, 0, 40, 20)
+	a.overlay = true
+	sp.SetCollapsed(layout.CollapseSecond)
+	r.Relayout()
+	r.HandleMouse(tcell.NewEventMouse(3, 5, tcell.ButtonNone, 0))
+	ax, ay := a.mouse[len(a.mouse)-1].Position()
+	bx, by := b.mouse[len(b.mouse)-1].Position()
+	if ax != 3 || ay != 5 || bx != -1 || by != -1 || b.rect.H != 0 {
+		t.Fatal("hidden sibling saw overlay release coordinates or missed its latch reset")
+	}
+}
+
+func TestReportRegionsNewOverlayRejectsOldSlotInput(t *testing.T) {
+	child := &reportFixture{}
+	node := &ReportNode{Child: child}
+	calls := 0
+	button := &ReportNode{Mouse: func(*tcell.EventMouse, core.Rect) bool {
+		calls++
+		child.overlay = true
+		return true
+	}}
+	r := NewReportRegions(&ReportNode{Rows: 1, First: button, Second: node},
+		ReportStop[int]{Node: node})
+	r.SetBounds(0, 0, 40, 20)
+	r.HandleMouse(tcell.NewEventMouse(2, 0, tcell.Button1, 0))
+	r.HandleMouse(tcell.NewEventMouse(2, 5, tcell.Button1, 0))
+	r.HandleMouse(tcell.NewEventMouse(2, 5, tcell.WheelDown, 0))
+	if calls != 1 || len(child.mouse) != 0 {
+		t.Fatal("old slot gesture activated or scrolled the new popup")
+	}
+	r.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	r.HandleMouse(tcell.NewEventMouse(2, 5, tcell.WheelDown, 0))
+	if len(child.mouse) != 2 {
+		t.Fatal("physical release did not restore independent popup input")
+	}
+}
+
+func TestReportRegionsContentRelayoutRetiresMovedOwner(t *testing.T) {
+	a, b := &reportFixture{}, &reportFixture{}
+	na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
+	rows := 5
+	r := NewReportRegions(&ReportNode{Measure: func(int) int { return rows }, First: na, Second: nb},
+		ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
+	r.SetBounds(0, 0, 40, 20)
+	r.HandleMouse(tcell.NewEventMouse(2, 2, tcell.Button1, 0))
+	rows = 1
+	r.Relayout()
+	r.HandleMouse(tcell.NewEventMouse(2, 4, tcell.Button1, 0))
+	r.HandleMouse(tcell.NewEventMouse(2, 4, tcell.WheelDown, 0))
+	if len(a.mouse) != 1 || len(b.mouse) != 0 {
+		t.Fatal("content relayout replayed held input after the original child moved")
+	}
+	r.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	r.HandleMouse(tcell.NewEventMouse(2, 4, tcell.Button1, 0))
+	if r.Selected() != 1 || len(b.mouse) != 2 {
+		t.Fatal("content relayout lost the first fresh replacement-child click")
+	}
+}
+
+func TestReportRegionsDrawClipsActualSlotsWithoutRelayout(t *testing.T) {
+	child := &reportFixture{}
+	paints := 0
+	r := NewReportRegions[int](&ReportNode{Rows: 1,
+		First: &ReportNode{Paint: func(s tcell.Screen, _ core.Rect) {
+			paints++
+			core.FillRect(s, core.Rect{W: 40, H: 20}, 'h', theme.StylePanel())
+		}},
+		Second: &ReportNode{Rows: 4, First: &ReportNode{Child: child},
+			Second: &ReportNode{Paint: func(s tcell.Screen, _ core.Rect) {
+				paints++
+				core.FillRect(s, core.Rect{W: 40, H: 20}, 'f', theme.StylePanel())
+			}},
+		},
+	})
+	r.SetBounds(2, 3, 20, 8)
+	s := core.NewBuffer(40, 20)
+	core.FillRect(s, core.Rect{W: 40, H: 20}, '.', theme.StylePanel())
+	r.DrawContent(s)
+	if child.placements != 1 || child.draws != 1 || paints != 2 {
+		t.Fatal("drawing replaced layout or did not draw the actual child")
+	}
+	for y := range 20 {
+		for x := range 40 {
+			want := '.'
+			if r.Bounds().Contains(x, y) {
+				want = 'x'
+				if y == 3 {
+					want = 'h'
+				} else if y >= 8 {
+					want = 'f'
+				}
+			}
+			if []rune(s.Row(y))[x] != want {
+				t.Fatalf("slot leaked or lost content at (%d,%d)", x, y)
+			}
+		}
+	}
+	r.SetBounds(2, 3, 20, 0)
+	r.DrawContent(s)
+	if child.draws != 1 || paints != 2 {
+		t.Fatal("empty slots invoked their painters")
+	}
+}
+
+type reportFocusOnly struct {
+	ReportChild
+	core.Focusable
+}
+
+func TestReportRegionsOwnBoundsExcludeHiddenFocusWithoutChildBounds(t *testing.T) {
+	first, second := &reportFixture{}, &reportFixture{}
+	a := &ReportNode{Child: &reportFocusOnly{ReportChild: first, Focusable: first}}
+	b := &ReportNode{Child: second}
+	rows := 0
+	r := NewReportRegions(&ReportNode{Measure: func(int) int { return rows }, First: a, Second: b},
+		ReportStop[int]{Node: a}, ReportStop[int]{ID: 1, Node: b})
+	r.SetBounds(0, 0, 40, 20)
+	r.Focus(true)
+	r.Select(0)
+	if r.Selected() != 1 || first.focused || !second.focused {
+		t.Fatal("a hidden child without Bounds entered the report focus ring")
+	}
+	rows = 5
+	r.Relayout()
+	r.FocusEntry(false)
+	if r.Selected() != 0 || !first.focused || second.focused {
+		t.Fatal("the grown first child could not reenter the ordinary focus ring")
+	}
+}
+
+func TestReportRegionsLayeredChildDrawsPopupOnlyInOverlayPhase(t *testing.T) {
+	child := &reportFixture{}
+	group := controls.NewTabGroupWithPages([]controls.TabPage{{Label: "General", Content: child}}, nil)
+	node := &ReportNode{Child: group}
+	r := NewReportRegions(node, ReportStop[int]{Node: node})
+	r.SetBounds(0, 0, 60, 20)
+	child.overlay = true
+	s := core.NewBuffer(60, 20)
+	r.DrawContent(s)
+	if child.draws != 1 || child.overlays != 0 {
+		t.Fatal("actual nested TabGroup painted its popup during the report content phase")
+	}
+	r.DrawOverlay(s)
+	if child.overlays != 1 {
+		t.Fatal("actual nested TabGroup popup did not paint exactly once after report content")
+	}
+}
+
+func TestReportRegionsHeldWheelDoesNotMoveCapturedSplitter(t *testing.T) {
+	for _, forward := range []bool{false, true} {
+		t.Run(fmt.Sprint(forward), func(t *testing.T) {
+			a, b := &reportFixture{}, &reportFixture{}
+			split := layout.NewStackSplitter("")
+			r := NewReportRegions[int](&ReportNode{
+				Splitter: split,
+				First:    &ReportNode{Child: a},
+				Second:   &ReportNode{Child: b},
+			})
+			r.ForwardHeldWheel = forward
+			r.SetBounds(0, 0, 60, 30)
+			before := split.SplitPos()
+			r.HandleMouse(tcell.NewEventMouse(3, before, tcell.Button1, 0))
+			r.HandleMouse(tcell.NewEventMouse(3, before+4, tcell.WheelDown, 0))
+			if split.SplitPos() != before || len(a.mouse) != 0 || len(b.mouse) != 0 {
+				t.Fatal("held wheel resized the captured splitter or reached another child")
+			}
+			r.HandleMouse(tcell.NewEventMouse(3, before+2, tcell.Button1, 0))
+			if split.SplitPos() != before+2 {
+				t.Fatal("swallowing the wheel lost the original splitter drag")
+			}
+			r.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if split.Dragging() || r.InteractionBusy() {
+				t.Fatal("physical release did not finish the splitter gesture")
+			}
+		})
+	}
+}
