@@ -34,6 +34,11 @@ type VBarChart struct {
 	// LegendRows is how many rows the legend may use; 0 means one row,
 	// -1 suppresses it.
 	LegendRows int
+
+	// Legend names colours the bars do not, such as stacked Parts. When set,
+	// it is drawn under the chart, under the bar labels too, in place of the
+	// per-bar legend. A squeezed chart drops it before the label row.
+	Legend []LegendItem
 }
 
 // Draw renders the chart into r.
@@ -46,9 +51,13 @@ func (v VBarChart) Draw(s tcell.Screen, r core.Rect) {
 		sc = AutoScale(barsMax(v.Bars))
 	}
 
+	items := v.Legend
+	if len(items) == 0 && !v.ShowLabels {
+		items = BarLegendItems(v.Bars)
+	}
 	legendRows := 0
-	if !v.ShowLabels {
-		legendRows = legendRowsFor(v.LegendRows, barSeries(v.Bars))
+	if len(items) > 0 {
+		legendRows = legendRowsFor(v.LegendRows, len(items))
 	}
 	plotH := layoutPlot(r, 0, legendRows).plot.H
 	frame := layoutPlot(r, axisGutter(sc, levelsFor(v.YLevels, plotH)), legendRows)
@@ -65,8 +74,8 @@ func (v VBarChart) Draw(s tcell.Screen, r core.Rect) {
 		v.drawLabels(s, frame.plot, frame.timeRow)
 	} else {
 		blankRect(s, frame.timeRow)
-		DrawLegend(s, frame.legend, BarLegendItems(v.Bars))
 	}
+	DrawLegend(s, frame.legend, items)
 }
 
 // drawBars places each bar at its slot, drawing the leftover columns of a
@@ -117,13 +126,4 @@ func (v VBarChart) drawLabels(s tcell.Screen, plot, row core.Rect) {
 		x := max(plot.X+i*slot+(slot-core.DisplayWidth(label))/2, plot.X+i*slot)
 		core.DrawTextClipped(s, x, row.Y, plot.Right()-x, style, label)
 	}
-}
-
-// barSeries adapts bars to the Series shape the legend renderer takes.
-func barSeries(bars []Bar) []Series {
-	out := make([]Series, 0, len(bars))
-	for _, b := range bars {
-		out = append(out, Series{Label: b.Label, Short: b.Short, Color: b.Color, Values: []float64{b.total()}})
-	}
-	return out
 }

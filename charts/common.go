@@ -341,7 +341,7 @@ func (sp historySpec) layout(r core.Rect) (Scale, plotFrame) {
 	if sc.IsZero() {
 		sc = AutoScale(sp.autoMax())
 	}
-	legendRows := legendRowsFor(sp.legendRows, sp.series)
+	legendRows := legendRowsFor(sp.legendRows, len(sp.series))
 	plotH := layoutPlot(r, 0, legendRows).plot.H
 	return sc, layoutPlot(r, axisGutter(sc, levelsFor(sp.yLevels, plotH)), legendRows)
 }

@@ -116,3 +116,33 @@ func TestVBarChartDegenerateInput(t *testing.T) {
 		}
 	}
 }
+
+func TestVBarChartHostLegendSitsUnderItsLabels(t *testing.T) {
+	c := core.NewBuffer(30, 8)
+	VBarChart{
+		Bars:       []Bar{{Label: "Read", Parts: []BarPart{{Value: 5, Color: colA}, {Value: 2, Color: colB}}}},
+		Scale:      Scale{Min: 0, Max: 10},
+		YLevels:    2,
+		ShowLabels: true,
+		Legend:     []LegendItem{{Label: "Resource", Color: colA}, {Label: "Signal", Color: colB}},
+	}.Draw(c, c.Rect())
+
+	if row := c.Row(6); !strings.Contains(row, "Read") {
+		t.Errorf("label row = %q, want the bar label above the legend", row)
+	}
+	if row := c.Row(7); !strings.Contains(row, "Resource") || !strings.Contains(row, "Signal") {
+		t.Errorf("legend row = %q, want the host's part names", row)
+	}
+	// Too short for chrome: the legend goes first, so the label row and a
+	// plot row stay.
+	c = core.NewBuffer(30, 2)
+	VBarChart{
+		Bars:       []Bar{{Label: "Read", Value: 5, Color: colA}},
+		Scale:      Scale{Min: 0, Max: 10},
+		ShowLabels: true,
+		Legend:     []LegendItem{{Label: "Resource", Color: colA}},
+	}.Draw(c, c.Rect())
+	if row := c.Row(1); strings.Contains(row, "Resource") || !strings.Contains(row, "Read") {
+		t.Errorf("2-row chart bottom = %q, want the label row and no legend", row)
+	}
+}

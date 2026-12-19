@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -37,6 +38,23 @@ func TestDrawProgressBar(t *testing.T) {
 	} {
 		if got := progressBarText(tc.w, tc.pct); got != tc.want {
 			t.Errorf("w=%d pct=%d: got %q, want %q", tc.w, tc.pct, got, tc.want)
+		}
+	}
+}
+
+// The styled form colours each part on its own: done cells, the rest, the label.
+func TestDrawProgressBarStyledColoursEachPart(t *testing.T) {
+	done := tcell.StyleDefault.Foreground(color.Green)
+	rest := tcell.StyleDefault.Foreground(color.Gray)
+	label := tcell.StyleDefault.Foreground(color.White)
+	s := tuikittest.NewScreen(20, 1)
+	DrawProgressBarStyled(s, 0, 0, 15, 40, done, rest, label)
+	if got := strings.TrimRight(s.Text(0, 0, 20), " "); got != "████░░░░░░ 40%" {
+		t.Fatalf("text = %q", got)
+	}
+	for x, want := range map[int]tcell.Style{0: done, 3: done, 4: rest, 9: rest, 11: label} {
+		if got := s.StyleAt(x, 0); got != want {
+			t.Errorf("cell %d style = %v, want %v", x, got, want)
 		}
 	}
 }
