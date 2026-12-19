@@ -452,6 +452,10 @@ and forwards the clipboard target to the native row. Optional status text stays
 above the footer. The caller retains values, validation, actions and initial
 focus. Hide, resize and keys retire held input without resetting row state;
 Show starts a new interaction, including when a callback reopens the dialog.
+With `Buttons == nil`, SetButtonGroup supplies actual stable-ID actions and
+their default, cancel and leave policies. The legacy label/index API remains.
+FooterRows reserves caller-owned status content. DrawContent and DrawOverlay
+keep that content below open popups without moving application status policy.
 Form.CancelMouseDrag also serves non-modal hosts without resetting focus or
 scroll. It drops capture for reuse when the old release cannot arrive; the
 outer host rejects continued held input. Inside a row callback the current
@@ -1185,6 +1189,9 @@ tuikit/
 │               rows, typed visible selection and no-selection binding),
 │               staticblock.go (StaticBlock: detail rows filled from a selection,
 │               cleared as one; BindGrid follows native source-row selection), form.go,
+│               columnsrow.go (responsive columns of actual child Forms;
+│               declined popup clicks continue to their actual destination,
+│               while handled and cancelled captures keep their original owner),
 │               form_dialog.go (FormDialog: retained single-form modal with a
 │               shared footer/status layout, focus, capture and clipboard routing),
 │               form_tooltip.go (default passive previews for clipped static values,
@@ -1425,15 +1432,17 @@ row kind never touches `Form`. **A PropertySheet row that draws a control also i
 `Browsable` rows (grids) take focus and clicks** — they go browse-only
 (`DataGrid.SetBrowseOnly`: select, scroll, copy, never `OnActivateCell`), so
 detail rows that follow a selection stay readable; the form is never `Dirty()`.
-Ordinary Forms can borrow native single-line widgets through `FieldRow`.
+Ordinary Forms borrow native widgets through `FieldRow`, including widgets
+that report a multiline Height.
 The adapter preserves widget values, callbacks, clipboard identity and hit
 testing; Form supplies immediate native focus, row scrolling and capture.
 When its bounds change, a focused Form reveals its current row; unchanged
 bounds leave wheel scrolling alone. Hosts do not repeat this resize handling.
 `Form.Reset` releases all retained rows and clears interaction state for a new
 showing without replacing rows, values, callbacks or configuration.
-`Form.SetRows` instead replaces rows, retaining positional focus, scroll and
-configuration. Removed positions clamp even while unfocused. It releases old
+`Form.SetRows` instead replaces rows, retaining borrowed field identity when
+present, otherwise positional focus, scroll and configuration.
+Removed positions clamp even while unfocused. It releases old
 rows and retires a held gesture until release. Call Reset first for a different
 record identity. StaticRow implements read-only ClipboardTarget and
 ClipboardCopySource, so a standalone focused Form can copy the full field value,
@@ -1448,6 +1457,14 @@ click opens its native popup instead of immediately blurring it.
 Field drawing is clipped, while overlays retain their separate drawing pass.
 Use property rows for PropertySheet dirty tracking and read-only value presentation;
 FieldRow deliberately supplies neither.
+`Columns` hosts actual persistent child Forms, not drawing callbacks.
+Fixed and flexible widths share space; columns stack below their combined
+minimum width. Each Form owns its scrolling, field eligibility and overlays.
+Column minimum heights preserve non-shrinkable controls before outer scrolling.
+Below that physical minimum, the selected stacked column receives the viewport.
+Keep borrowed FieldRows across conditional declarations to retain requested widths.
+FocusField and FocusedField address the actual widget through nested columns.
+A fresh left press establishes child focus before dispatch.
 **Package-level settings belong to the UI goroutine.** None has a lock; set
 each before the first Draw (or, for a runtime change, between frames):
 

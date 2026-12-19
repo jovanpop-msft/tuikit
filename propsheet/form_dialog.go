@@ -16,20 +16,25 @@ import (
 // focus ring, clipboard routing and mouse capture.
 type FormDialog struct {
 	dialogs.ModalDialog
-	Form    *Form
+	Form *Form
+	// Buttons supplies legacy label/index actions. Leave nil to retain an
+	// actual action group supplied with SetButtonGroup.
 	Buttons []string
 
-	// InitialButton is -1 for the first field, or a button index.
+	// InitialButton is -1 for the first field, otherwise a legacy button index
+	// or the borrowed group's default action.
 	InitialButton        int
 	PaddingX, PaddingTop int
-	StatusLine           bool
-	Status               string
-	StatusError          bool
-	OnButton             func(int)
-	OnCancel             func()
-	buttonsFocused       bool
-	gesture              core.Gesture[core.Focusable]
-	mouseDepth           int
+	// FooterRows reserves caller-owned content above the separator.
+	FooterRows     int
+	StatusLine     bool
+	Status         string
+	StatusError    bool
+	OnButton       func(int)
+	OnCancel       func()
+	buttonsFocused bool
+	gesture        core.Gesture[core.Focusable]
+	mouseDepth     int
 }
 
 // NewFormDialog borrows form for the dialog's lifetime. It starts at the first
@@ -46,7 +51,7 @@ func NewFormDialog(title string, w, h int, form *Form, buttons []string) *FormDi
 
 func (d *FormDialog) syncButtons() {
 	group := d.ButtonGroup()
-	if group != nil && slices.Equal(group.Labels(), d.Buttons) {
+	if group != nil && (d.Buttons == nil || slices.Equal(group.Labels(), d.Buttons)) {
 		return
 	}
 	actions := make([]widgets.ButtonAction, len(d.Buttons))
@@ -58,7 +63,7 @@ func (d *FormDialog) syncButtons() {
 	}
 	if group == nil {
 		group = widgets.NewButtonGroup(actions)
-		group.SetOptions(dialogs.ModalButtonOptions("0", d.cancel, d.focusForm))
+		group.SetOptions(dialogs.ModalButtonOptions("0", d.cancel, d.FocusForm))
 		d.SetButtonGroup(group)
 	} else {
 		group.SetActions(actions)
@@ -76,13 +81,15 @@ func (d *FormDialog) Show() {
 	}
 	d.syncButtons()
 	d.ModalDialog.Show()
-	d.ButtonGroup().SetFocusedID("0")
-	d.buttonsFocused = d.InitialButton >= 0 && len(d.Buttons) > 0
+	d.ButtonGroup().SetFocusedID(d.ButtonGroup().DefaultID())
+	d.buttonsFocused = d.InitialButton >= 0 && d.ButtonGroup().Len() > 0
 	if d.buttonsFocused {
-		d.ButtonGroup().SetFocusedID(widgets.ButtonID(strconv.Itoa(core.Clamp(d.InitialButton, 0, len(d.Buttons)-1))))
+		if d.Buttons != nil {
+			d.ButtonGroup().SetFocusedID(widgets.ButtonID(strconv.Itoa(core.Clamp(d.InitialButton, 0, len(d.Buttons)-1))))
+		}
 	} else {
 		d.Form.Focus(true)
-		if d.Form.FocusedRow() == nil && len(d.Buttons) > 0 {
+		if d.Form.FocusedRow() == nil && d.ButtonGroup().Len() > 0 {
 			d.buttonsFocused = true
 			d.Form.Focus(false)
 		}
@@ -114,7 +121,7 @@ func (d *FormDialog) Relayout() {
 func (d *FormDialog) layout() {
 	inner := d.InnerRect()
 	x, y := inner.X+max(0, d.PaddingX), inner.Y+max(0, d.PaddingTop)
-	bottom := d.ButtonRowY() - 1
+	bottom := d.ButtonRowY() - 1 - max(0, d.FooterRows)
 	if d.StatusLine {
 		bottom -= 2
 	}
@@ -125,7 +132,8 @@ func (d *FormDialog) layout() {
 	}
 }
 
-// FocusedButton returns the button holding focus, or -1 while the form does.
+// FocusedButton returns the legacy Buttons index, or -1. For a borrowed action
+// group, use ButtonsFocused and ButtonGroup().FocusedID instead.
 func (d *FormDialog) FocusedButton() int {
 	if d.Visible() && d.buttonsFocused {
 		i, err := strconv.Atoi(string(d.ButtonGroup().FocusedID()))
@@ -138,6 +146,13 @@ func (d *FormDialog) FocusedButton() int {
 
 // Draw lays out and draws the form and footer, then the form's overlays.
 func (d *FormDialog) Draw(s tcell.Screen) {
+	d.DrawContent(s)
+	d.DrawOverlay(s)
+}
+
+// DrawContent draws the frame, actual form and footer before overlays. A caller
+// can draw its reserved FooterRows before DrawOverlay.
+func (d *FormDialog) DrawContent(s tcell.Screen) {
 	if !d.Visible() {
 		return
 	}
@@ -156,23 +171,44 @@ func (d *FormDialog) Draw(s tcell.Screen) {
 	d.syncButtons()
 	d.ButtonGroup().Focus(d.buttonsFocused)
 	d.DrawButtonGroup(s)
-	d.Form.DrawOverlay(s)
 }
 
-func (d *FormDialog) focusForm(dir int) {
+func (d *FormDialog) DrawOverlay(s tcell.Screen) {
+	if d.Visible() {
+		d.Form.DrawOverlay(s)
+	}
+}
+
+// ButtonsFocused reports the retained form/footer zone, including when a
+// different application view temporarily hides the form.
+func (d *FormDialog) ButtonsFocused() bool { return d.buttonsFocused }
+
+// FocusForm enters the first or last eligible field from the footer.
+func (d *FormDialog) FocusForm(dir int) {
 	var found bool
 	if dir > 0 {
 		found = d.Form.FocusFirst()
 	} else {
 		found = d.Form.FocusLast()
 	}
-	if !found && len(d.Buttons) > 0 {
+	if !found && d.ButtonGroup().Len() > 0 {
 		return
 	}
 	d.buttonsFocused = false
-	d.ButtonGroup().SetFocusedID("0")
+	d.ButtonGroup().SetFocusedID(d.ButtonGroup().DefaultID())
 	d.ButtonGroup().Focus(false)
 	d.Form.Focus(true)
+}
+
+// FocusField moves validation focus to an actual eligible borrowed widget.
+func (d *FormDialog) FocusField(field Field) bool {
+	if !d.Form.FocusField(field) {
+		return false
+	}
+	d.buttonsFocused = false
+	d.ButtonGroup().Focus(false)
+	d.Form.Focus(true)
+	return true
 }
 
 func (d *FormDialog) fireButton(i int) {
@@ -200,13 +236,13 @@ func (d *FormDialog) HandleKey(ev *tcell.EventKey) bool {
 		d.ButtonGroup().Focus(true)
 		return d.ButtonGroup().HandleKey(ev)
 	}
-	return dialogs.FieldRingKey(ev, d.Form, func() { d.fireButton(0) }, d.cancel, func(dir int) {
-		if len(d.Buttons) > 0 {
+	return dialogs.FieldRingKey(ev, d.Form, d.ButtonGroup().RunDefault, d.cancel, func(dir int) {
+		if d.ButtonGroup().Len() > 0 {
 			d.Form.Focus(false)
 			d.buttonsFocused = true
 			d.ButtonGroup().Focus(true)
 		} else {
-			d.focusForm(dir)
+			d.FocusForm(dir)
 		}
 	})
 }
