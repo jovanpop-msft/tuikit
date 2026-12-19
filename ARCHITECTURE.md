@@ -31,6 +31,33 @@ lazy-load lifecycle or all-record identity index is introduced. DataGrid still
 owns rendering and keyed column refresh, and the host chooses selection collapse
 versus preservation, append/eviction and follow-tail policy.
 
+## Borrowed report regions
+
+`containers.ReportRegions[T]` hosts a fixed tree of `ReportNode` sections over
+actual borrowed children. Existing Splitters, fixed rows, measured first-section
+heights and footer reservations determine one top-down layout. Every child gets
+one SetBounds per pass, including anchored empty bounds. Section titles and
+content are clipped separately; Draw never resizes children or fetches data.
+Layered children use DrawContent, so a nested TabGroup's popup is painted only
+in the final overlay phase.
+ToolRow labels may change between layouts; native drawing refreshes their spans.
+
+Typed `ReportStop` registrations use one `core.FocusGroup` for focus, boundary
+entry/exit, eligibility, overlays and clipboard. Node bounds exclude hidden
+stops even when a child has no Bounds method. Overlay input precedes domain
+`BeforeKey` commands; splitter keys precede ordinary child navigation.
+One `core.Gesture` retains the actual node through held input. Release reaches
+all children, including hidden ones, with overlay-safe coordinates. Resize,
+deactivation and content relayout moving an owner retire its gesture until
+physical release; an internal splitter drag preserves its owner.
+
+`FocusOnWheel`, `ForwardHeldWheel` and `Wrap` express the report's local policy,
+not the outer application's routing policy. Callback slots supply passive
+header/chart/hint content or one fresh action, never an old child router.
+ToolRow owns its action gates; ReportNode.Disabled is whole-row presentation.
+SQL, loading, row meaning, timers and Close remain with the host. A report
+does not dispose borrowed resources or replace its tree while in use.
+
 ## Controlled checklists
 
 `containers.ChecklistSelector` binds typed identities to the existing CheckItems
@@ -1013,6 +1040,8 @@ tuikit/
 │               identity/width cache, passive drawing and shared scroll bounds),
 │               chart_section.go (ChartSections: measured section/panel stacking,
 │               readable columns, clipping and actual plot-hit aggregation),
+│               report_regions.go/report_layout.go (ReportRegions: actual borrowed
+│               report children, recursive sections, focus, overlays and capture),
 │               choice_selector.go (controlled typed inline/popup binding),
 │               choice_picker.go (persistent ToolRow picker and value clipping)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
