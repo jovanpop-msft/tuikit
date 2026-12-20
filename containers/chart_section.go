@@ -8,13 +8,16 @@ import (
 )
 
 // ChartSection is a KPI heading over a row of chart panels.
-// Narrow sections show the first panel at full width rather than unreadable
-// slivers. The host chooses panel order, heights and metric interpretation.
+// Narrow sections show one panel at full width rather than unreadable slivers.
+// The host chooses panel order, heights and metric interpretation.
 type ChartSection struct {
 	Title    string
 	KPIs     []charts.KPI
 	BodyRows int // minimum body height; panels may request more ContentRows
 	Panels   []charts.Panel
+	// NarrowPanel selects the panel retained when the complete row cannot fit.
+	// Zero or an invalid index keeps the first panel.
+	NarrowPanel int
 }
 
 // ChartSections stacks sections below an optional actual HeaderBar. It owns
@@ -62,8 +65,13 @@ func (c ChartSections) Draw(s tcell.Screen, r core.Rect) []charts.PlotHit {
 		if body.W <= 0 || body.H <= 0 || len(section.Panels) == 0 {
 			continue
 		}
-		for i, panel := range SplitChartPanels(body, len(section.Panels)) {
-			hits = append(hits, section.Panels[i].Draw(s, panel)...)
+		panels := SplitChartPanels(body, len(section.Panels))
+		for i, panel := range panels {
+			source := i
+			if len(panels) < len(section.Panels) && section.NarrowPanel >= 0 && section.NarrowPanel < len(section.Panels) {
+				source = section.NarrowPanel
+			}
+			hits = append(hits, section.Panels[source].Draw(s, panel)...)
 		}
 	}
 	return hits

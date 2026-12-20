@@ -392,7 +392,9 @@ resize/cancellation discards continued held input until release.
 
 Passive reports compose `containers.ChartSections` over the actual `HeaderBar`,
 `charts.Panel` and chart/widget renderers. Sections own stacking, bottom clipping
-and readable equal-width panel fallback. `Height` uses the same body measurement
+and readable equal-width panel fallback. `ChartSection.NarrowPanel` chooses the
+single retained panel without changing wide-layout order; an invalid index
+keeps the first panel. `Height` uses the same body measurement
 as drawing: a panel's `ContentRows` reserves its title, external legend and
 advisory too, so growing content does not hide a following section. Panels
 return the actual chart's `DrawHit` geometry; no assumed plot/time-row offsets.

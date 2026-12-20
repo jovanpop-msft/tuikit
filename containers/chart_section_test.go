@@ -114,3 +114,69 @@ func TestChartSectionsRetainReturnedPlotAndRejectHiddenProviders(t *testing.T) {
 		t.Fatalf("section invented a plot rectangle: %+v, calls %d", hits, calls)
 	}
 }
+
+func TestChartSectionsNarrowPanelPreservesDrawnSourceThroughResize(t *testing.T) {
+	first := []charts.Series{{Label: "first", Values: []float64{3}}}
+	second := []charts.Series{{Label: "second", Values: []float64{7}}}
+	var drawn []string
+	panel := func(title string, series []charts.Series) charts.Panel {
+		return charts.Panel{Title: title, Plot: func(s tcell.Screen, r core.Rect) charts.PlotHit {
+			drawn = append(drawn, title)
+			core.DrawTextClipped(s, r.X, r.Y, r.W, theme.StylePanel(), series[0].Label)
+			return charts.PlotHit{Plot: r, Series: series}
+		}}
+	}
+	report := ChartSections{Sections: []ChartSection{{
+		Title: "metrics", BodyRows: 6, NarrowPanel: 1,
+		Panels: []charts.Panel{panel("secondary", first), panel("primary", second)},
+	}}}
+	b := core.NewBuffer(90, 12)
+	for _, width := range []int{80, 40, 1, 0, 80} {
+		drawn = nil
+		b.Clear()
+		r := core.Rect{X: 2, Y: 1, W: width, H: 8}
+		hits := report.Draw(b, r)
+		switch {
+		case width <= 2:
+			if len(drawn) != 0 || len(hits) != 0 {
+				t.Fatal("hidden section invoked a provider")
+			}
+		case width < 49:
+			if len(hits) != 1 || len(drawn) != 1 || drawn[0] != "primary" ||
+				hits[0].Title != "primary" || &hits[0].Series[0] != &second[0] ||
+				hits[0].Plot.X != r.X+1 {
+				t.Fatalf("narrow draw and hit disagree: drawn %v, hits %+v", drawn, hits)
+			}
+		default:
+			if len(hits) != 2 || len(drawn) != 2 || drawn[0] != "secondary" || drawn[1] != "primary" ||
+				&hits[0].Series[0] != &first[0] || &hits[1].Series[0] != &second[0] {
+				t.Fatalf("wide layout lost panel order or borrowed source: %v, %+v", drawn, hits)
+			}
+		}
+	}
+}
+
+func TestChartSectionsInvalidNarrowPanelKeepsFirst(t *testing.T) {
+	for _, index := range []int{-1, 2, 99} {
+		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			var drawn []int
+			report := ChartSections{Sections: []ChartSection{{
+				BodyRows: 3, NarrowPanel: index,
+				Panels: []charts.Panel{
+					{Content: func(tcell.Screen, core.Rect) { drawn = append(drawn, 0) }},
+					{Content: func(tcell.Screen, core.Rect) { drawn = append(drawn, 1) }},
+				},
+			}}}
+			b := core.NewBuffer(40, 5)
+			report.Draw(b, b.Rect())
+			if len(drawn) != 1 || drawn[0] != 0 {
+				t.Fatalf("invalid narrow panel %d drew %v", index, drawn)
+			}
+			report.Sections[0].Panels = nil
+			report.Draw(b, b.Rect())
+			if len(drawn) != 1 {
+				t.Fatal("empty section invoked an old provider")
+			}
+		})
+	}
+}
