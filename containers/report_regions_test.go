@@ -124,34 +124,44 @@ func TestReportRegionsContentSizedSectionsReserveHeaderAndHint(t *testing.T) {
 
 func TestReportRegionsCaptureReleaseResizeAndHeldWheelPolicies(t *testing.T) {
 	for _, forward := range []bool{false, true} {
-		a, b := &reportFixture{}, &reportFixture{}
-		na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
-		split := layout.NewStackSplitter("")
-		r := NewReportRegions(&ReportNode{Splitter: split, First: na, Second: nb},
-			ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
-		r.ForwardHeldWheel = forward
-		r.SetBounds(0, 0, 60, 30)
-		press := func(y int, buttons tcell.ButtonMask) { r.HandleMouse(tcell.NewEventMouse(3, y, buttons, 0)) }
-		press(a.rect.Y+2, tcell.Button1)
-		ratio := split.Ratio()
-		press(split.SplitPos()+2, tcell.Button1)
-		press(b.rect.Y+2, tcell.WheelDown)
-		if len(b.mouse) != 0 || split.Ratio() != ratio || len(a.mouse) != 2+boolInt(forward) {
-			t.Fatal("held input escaped its original child or changed the held-wheel policy")
-		}
-		r.SetBounds(0, 0, 60, 32)
-		before := len(a.mouse)
-		press(b.rect.Y+2, tcell.Button1)
-		if len(a.mouse) != before || len(b.mouse) != 0 {
-			t.Fatal("resize replayed the old press")
-		}
-		press(-1, tcell.ButtonNone)
-		if len(a.mouse) != before+1 || len(b.mouse) != 1 || r.InteractionBusy() {
-			t.Fatal("outside release did not reach both children")
-		}
-		press(b.rect.Y+2, tcell.Button1)
-		if r.Selected() != 1 || len(b.mouse) != 2 {
-			t.Fatal("first fresh press after release did not work")
+		for _, blur := range []bool{false, true} {
+			t.Run(fmt.Sprintf("forward=%v/blur=%v", forward, blur), func(t *testing.T) {
+				a, b := &reportFixture{}, &reportFixture{}
+				na, nb := &ReportNode{Child: a}, &ReportNode{Child: b}
+				split := layout.NewStackSplitter("")
+				r := NewReportRegions(&ReportNode{Splitter: split, First: na, Second: nb},
+					ReportStop[int]{Node: na}, ReportStop[int]{ID: 1, Node: nb})
+				r.ForwardHeldWheel = forward
+				r.SetBounds(0, 0, 60, 30)
+				press := func(y int, buttons tcell.ButtonMask) { r.HandleMouse(tcell.NewEventMouse(3, y, buttons, 0)) }
+				press(a.rect.Y+2, tcell.Button1)
+				ratio := split.Ratio()
+				press(split.SplitPos()+2, tcell.Button1)
+				press(b.rect.Y+2, tcell.WheelDown)
+				if len(b.mouse) != 0 || split.Ratio() != ratio || len(a.mouse) != 2+boolInt(forward) {
+					t.Fatal("held input escaped its original child or changed the held-wheel policy")
+				}
+				if blur {
+					r.Focus(false)
+					r.Focus(true)
+				} else {
+					r.SetBounds(0, 0, 60, 32)
+				}
+				before := len(a.mouse)
+				press(b.rect.Y+2, tcell.Button1)
+				press(b.rect.Y+2, tcell.WheelDown)
+				if len(a.mouse) != before || len(b.mouse) != 0 {
+					t.Fatal("resize or blur replayed the old press")
+				}
+				press(-1, tcell.ButtonNone)
+				if len(a.mouse) != before+1 || len(b.mouse) != 1 || r.InteractionBusy() {
+					t.Fatal("outside release did not reach both children")
+				}
+				press(b.rect.Y+2, tcell.Button1)
+				if r.Selected() != 1 || len(b.mouse) != 2 {
+					t.Fatal("first fresh press after release did not work")
+				}
+			})
 		}
 	}
 }
