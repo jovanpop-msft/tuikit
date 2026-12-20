@@ -100,6 +100,21 @@ are visible. Hiding retires captured actions. The parent supplies allocation,
 the shared menu and already-fresh presses. Refresh inline spans before painting
 and layout, not during input against previously painted geometry.
 
+## Dialog dropdown bindings
+
+`widgets.BindDropDown` binds typed options and a label function to an existing
+`DropDown`. Keep that actual child in the form or focus ring. The binding owns
+its items and `OnChange`; do not overwrite either independently. It snapshots
+offered values and maps the child's sole selected index back to typed identity.
+`Selected` distinguishes an empty list from a zero-valued option; `Select`
+silently selects the first matching value and leaves a missing value unchanged.
+`SetValues` silently resets to the first option and closes the old popup.
+
+`OnChange` follows native immediate arrow-browsing semantics, not an accepted
+toolbar state: Escape closes without rolling back. The child retains rendering,
+focus, overlay geometry and gesture ownership. Offered values, unavailable-value
+fallbacks, validation and persistence belong to the host.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
@@ -392,7 +407,17 @@ resize/cancellation discards continued held input until release.
 
 Passive reports compose `containers.ChartSections` over the actual `HeaderBar`,
 `charts.Panel` and chart/widget renderers. Sections own stacking, bottom clipping
-and readable equal-width panel fallback. `Height` uses the same body measurement
+and readable equal-width panel fallback. `ChartSection.NarrowPanel` chooses the
+single retained panel without changing wide-layout order; an invalid index
+keeps the first panel. Optional `ChartSidePanel` reserves its preferred width,
+capped at half the body, or disappears below its minimum; ordinary panels use
+the remainder. `VBarChart.PreferredPanelWidth` supplies nominal labelled-slot
+sizing, not a dynamic-axis measurement. `Panel.PaddingX` insets titleless plots
+without inventing a title row; it adds to title padding when both are supplied.
+`StackedBar.Panel(title, rowsDivisor)` computes proportional bar rows from its
+clipped allocation, including the title, and returns the actual snapshot hit.
+Nonpositive divisors retain the bar's explicit `Rows`.
+`Height` uses the same body measurement
 as drawing: a panel's `ContentRows` reserves its title, external legend and
 advisory too, so growing content does not hide a following section. Panels
 return the actual chart's `DrawHit` geometry; no assumed plot/time-row offsets.

@@ -41,6 +41,17 @@ type VBarChart struct {
 	Legend []LegendItem
 }
 
+// PreferredPanelWidth suggests a compact panel with four columns per bar and
+// seven for panel padding and a nominal numeric axis. It is not a measurement
+// of the dynamic axis: callers may cap it when sharing space with another plot.
+// The minimum fits one slot; an empty chart requests no panel.
+func (v VBarChart) PreferredPanelWidth() (preferred, minimum int) {
+	if len(v.Bars) == 0 {
+		return 0, 0
+	}
+	return 7 + 4*len(v.Bars), 11
+}
+
 // Draw renders the chart into r.
 func (v VBarChart) Draw(s tcell.Screen, r core.Rect) {
 	if r.W <= 0 || r.H <= 0 {

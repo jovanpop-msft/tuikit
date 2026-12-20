@@ -114,3 +114,147 @@ func TestChartSectionsRetainReturnedPlotAndRejectHiddenProviders(t *testing.T) {
 		t.Fatalf("section invented a plot rectangle: %+v, calls %d", hits, calls)
 	}
 }
+
+func TestChartSectionsNarrowPanelPreservesDrawnSourceThroughResize(t *testing.T) {
+	first := []charts.Series{{Label: "first", Values: []float64{3}}}
+	second := []charts.Series{{Label: "second", Values: []float64{7}}}
+	var drawn []string
+	panel := func(title string, series []charts.Series) charts.Panel {
+		return charts.Panel{Title: title, Plot: func(s tcell.Screen, r core.Rect) charts.PlotHit {
+			drawn = append(drawn, title)
+			core.DrawTextClipped(s, r.X, r.Y, r.W, theme.StylePanel(), series[0].Label)
+			return charts.PlotHit{Plot: r, Series: series}
+		}}
+	}
+	report := ChartSections{Sections: []ChartSection{{
+		Title: "metrics", BodyRows: 6, NarrowPanel: 1,
+		Panels: []charts.Panel{panel("secondary", first), panel("primary", second)},
+	}}}
+	b := core.NewBuffer(90, 12)
+	for _, width := range []int{80, 40, 1, 0, 80} {
+		drawn = nil
+		b.Clear()
+		r := core.Rect{X: 2, Y: 1, W: width, H: 8}
+		hits := report.Draw(b, r)
+		switch {
+		case width <= 2:
+			if len(drawn) != 0 || len(hits) != 0 {
+				t.Fatal("hidden section invoked a provider")
+			}
+		case width < 49:
+			if len(hits) != 1 || len(drawn) != 1 || drawn[0] != "primary" ||
+				hits[0].Title != "primary" || &hits[0].Series[0] != &second[0] ||
+				hits[0].Plot.X != r.X+1 {
+				t.Fatalf("narrow draw and hit disagree: drawn %v, hits %+v", drawn, hits)
+			}
+		default:
+			if len(hits) != 2 || len(drawn) != 2 || drawn[0] != "secondary" || drawn[1] != "primary" ||
+				&hits[0].Series[0] != &first[0] || &hits[1].Series[0] != &second[0] {
+				t.Fatalf("wide layout lost panel order or borrowed source: %v, %+v", drawn, hits)
+			}
+		}
+	}
+}
+
+func TestChartSectionsInvalidNarrowPanelKeepsFirst(t *testing.T) {
+	for _, index := range []int{-1, 2, 99} {
+		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			var drawn []int
+			report := ChartSections{Sections: []ChartSection{{
+				BodyRows: 3, NarrowPanel: index,
+				Panels: []charts.Panel{
+					{Content: func(tcell.Screen, core.Rect) { drawn = append(drawn, 0) }},
+					{Content: func(tcell.Screen, core.Rect) { drawn = append(drawn, 1) }},
+				},
+			}}}
+			b := core.NewBuffer(40, 5)
+			report.Draw(b, b.Rect())
+			if len(drawn) != 1 || drawn[0] != 0 {
+				t.Fatalf("invalid narrow panel %d drew %v", index, drawn)
+			}
+			report.Sections[0].Panels = nil
+			report.Draw(b, b.Rect())
+			if len(drawn) != 1 {
+				t.Fatal("empty section invoked an old provider")
+			}
+		})
+	}
+}
+
+func TestChartSectionsSidePanelAllocatesClippedChildrenAndActualHits(t *testing.T) {
+	series := []charts.Series{{Label: "actual", Values: []float64{7}}}
+	for _, tc := range []struct {
+		width, preferred, minimum, sideWidth int
+	}{
+		{150, 23, 11, 23}, {150, 39, 11, 39}, {150, 263, 11, 75},
+		{21, 23, 11, 0}, {22, 23, 11, 11}, {80, 0, 0, 0},
+		{80, -1, 0, 0}, {80, 1, -1, 1}, {2, 1, 1, 0},
+	} {
+		t.Run(fmt.Sprintf("%d/%d/%d", tc.width, tc.preferred, tc.minimum), func(t *testing.T) {
+			var drawn []core.Rect
+			panel := charts.Panel{Plot: func(s tcell.Screen, r core.Rect) charts.PlotHit {
+				drawn = append(drawn, r)
+				return (charts.StackedBar{Series: series}).DrawHit(s, r)
+			}}
+			report := ChartSections{Sections: []ChartSection{{
+				BodyRows: 10, SidePanel: &ChartSidePanel{
+					Panel: panel, PreferredWidth: tc.preferred, MinWidth: tc.minimum,
+				},
+				Panels: []charts.Panel{panel},
+			}}}
+			b := core.NewBuffer(160, 15)
+			r := core.Rect{X: 3, Y: 2, W: tc.width, H: 5}
+			hits := report.Draw(b, r)
+			want := []core.Rect{{X: 3, Y: 3, W: tc.width, H: 4}}
+			if tc.sideWidth > 0 {
+				want = []core.Rect{
+					{X: 3, Y: 3, W: tc.sideWidth, H: 4},
+					{X: 4 + tc.sideWidth, Y: 3, W: tc.width - tc.sideWidth - 1, H: 4},
+				}
+			}
+			if len(drawn) != len(want) || len(hits) != len(want) {
+				t.Fatalf("drawn %+v, hits %+v, want bounds %+v", drawn, hits, want)
+			}
+			for i, child := range want {
+				if drawn[i] != child || hits[i].Plot.X != child.X || hits[i].Plot.W != child.W ||
+					hits[i].Plot.H != 1 || &hits[i].Series[0] != &series[0] {
+					t.Fatalf("child %d lost actual bounds/source: drawn %+v, hit %+v", i, drawn[i], hits[i])
+				}
+			}
+			report.Draw(b, core.Rect{W: tc.width, H: 1})
+			if len(drawn) != len(want) {
+				t.Fatal("offscreen side or main child was invoked")
+			}
+		})
+	}
+}
+
+func TestChartSectionsSidePanelMeasuresAndMainRetainsNarrowSelection(t *testing.T) {
+	var drawn []string
+	panel := func(name string) charts.Panel {
+		return charts.Panel{Content: func(tcell.Screen, core.Rect) { drawn = append(drawn, name) }}
+	}
+	side := panel("side")
+	side.ContentRows = 10
+	report := ChartSections{Sections: []ChartSection{{
+		SidePanel: &ChartSidePanel{Panel: side, PreferredWidth: 25, MinWidth: 11},
+		Panels:    []charts.Panel{panel("first"), panel("primary")}, NarrowPanel: 1,
+	}}}
+	if report.Height() != 11 {
+		t.Fatalf("side panel height not measured: %d", report.Height())
+	}
+	b := core.NewBuffer(100, 15)
+	for _, width := range []int{100, 60, 20, 100} {
+		drawn = nil
+		report.Draw(b, core.Rect{W: width, H: 15})
+		want := "side,first,primary"
+		if width == 60 {
+			want = "side,primary"
+		} else if width == 20 {
+			want = "primary"
+		}
+		if strings.Join(drawn, ",") != want {
+			t.Fatalf("width %d drew %v, want %s", width, drawn, want)
+		}
+	}
+}

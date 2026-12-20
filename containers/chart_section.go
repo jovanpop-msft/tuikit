@@ -8,13 +8,27 @@ import (
 )
 
 // ChartSection is a KPI heading over a row of chart panels.
-// Narrow sections show the first panel at full width rather than unreadable
-// slivers. The host chooses panel order, heights and metric interpretation.
+// Narrow sections show one panel at full width rather than unreadable slivers.
+// The host chooses panel order, heights and metric interpretation.
 type ChartSection struct {
 	Title    string
 	KPIs     []charts.KPI
 	BodyRows int // minimum body height; panels may request more ContentRows
 	Panels   []charts.Panel
+	// NarrowPanel selects the panel retained when the complete row cannot fit.
+	// Zero or an invalid index keeps the first panel.
+	NarrowPanel int
+	// SidePanel is an optional leading panel; the remaining width belongs to Panels.
+	SidePanel *ChartSidePanel
+}
+
+// ChartSidePanel requests a leading allocation capped at half the section.
+// It is omitted when PreferredWidth is nonpositive or the capped allocation
+// cannot fit MinWidth. The remaining panels keep the ordinary narrow policy.
+type ChartSidePanel struct {
+	Panel          charts.Panel
+	PreferredWidth int
+	MinWidth       int
 }
 
 // ChartSections stacks sections below an optional actual HeaderBar. It owns
@@ -41,6 +55,9 @@ func (c ChartSection) bodyHeight() int {
 	for _, panel := range c.Panels {
 		h = max(h, panel.Height())
 	}
+	if c.SidePanel != nil {
+		h = max(h, c.SidePanel.Panel.Height())
+	}
 	return h
 }
 
@@ -62,8 +79,21 @@ func (c ChartSections) Draw(s tcell.Screen, r core.Rect) []charts.PlotHit {
 		if body.W <= 0 || body.H <= 0 || len(section.Panels) == 0 {
 			continue
 		}
-		for i, panel := range SplitChartPanels(body, len(section.Panels)) {
-			hits = append(hits, section.Panels[i].Draw(s, panel)...)
+		if side := section.SidePanel; side != nil {
+			width := min(side.PreferredWidth, body.W/2)
+			if width >= max(side.MinWidth, 1) && width+1 < body.W {
+				hits = append(hits, side.Panel.Draw(s, core.Rect{X: body.X, Y: body.Y, W: width, H: body.H})...)
+				body.X += width + 1
+				body.W -= width + 1
+			}
+		}
+		panels := SplitChartPanels(body, len(section.Panels))
+		for i, panel := range panels {
+			source := i
+			if len(panels) < len(section.Panels) && section.NarrowPanel >= 0 && section.NarrowPanel < len(section.Panels) {
+				source = section.NarrowPanel
+			}
+			hits = append(hits, section.Panels[source].Draw(s, panel)...)
 		}
 	}
 	return hits
