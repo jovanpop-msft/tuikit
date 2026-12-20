@@ -191,8 +191,8 @@ func (p *PropertySheet) HandleMouse(ev *tcell.EventMouse) bool {
 	// enough to overlap the button row or page list, so it gets first refusal here,
 	// as DataGrid.OverlayActive() asks of its host one level down.
 	if f := p.PageForm(p.current); f != nil && f.OverlayActive() {
+		p.dragZone.Arm(ev, zoneForm)
 		if f.HandleMouse(ev) {
-			p.dragZone.Arm(ev, zoneForm)
 			p.focusOnPress(ev, zoneForm)
 			return true
 		}
@@ -209,10 +209,14 @@ func (p *PropertySheet) HandleMouse(ev *tcell.EventMouse) bool {
 		p.focusOnPress(ev, zonePages)
 		return true
 	}
-	if f := p.PageForm(p.current); f != nil && f.HandleMouse(ev) {
-		p.dragZone.Arm(ev, zoneForm)
-		p.focusOnPress(ev, zoneForm)
-		return true
+	if f := p.PageForm(p.current); f != nil {
+		if f.Bounds().Contains(ev.Position()) {
+			p.dragZone.Arm(ev, zoneForm)
+		}
+		if f.HandleMouse(ev) {
+			p.focusOnPress(ev, zoneForm)
+			return true
+		}
 	}
 	return true
 }

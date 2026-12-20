@@ -201,7 +201,8 @@ type PropertySheet struct {
 	OnClose func()
 	// ConfirmDiscard is called by Refresh when the target page has unsaved edits,
 	// instead of refreshing; call proceed to continue and discard them, or don't to
-	// leave them. nil means Refresh always discards silently.
+	// leave them. proceed expires when the showing, load or form changes, and
+	// refuses while applying. nil means Refresh always discards silently.
 	ConfirmDiscard func(page int, proceed func())
 	// OnScript is called when the user activates Script Changes: generate the SQL
 	// for every dirty page's pending edits and hand it off instead of running it.
@@ -229,6 +230,9 @@ func NewPropertySheet(title string) *PropertySheet {
 // SetPages replaces the page list, discarding any loaded forms — every page
 // starts NotLoaded again. Call it once per dialog opening, not on every Draw.
 func (p *PropertySheet) SetPages(titles []string) {
+	for _, slot := range p.pages {
+		p.retireFormInput(slot.form)
+	}
 	p.pages = make([]pageSlot, len(titles))
 	items := make([]string, len(titles))
 	for i, t := range titles {
@@ -257,12 +261,17 @@ func (p *PropertySheet) SetTitle(t string) { p.ModalDialog.SetTitle(t) }
 // and (if not already loaded) kicks off its load.
 func (p *PropertySheet) Show() {
 	p.recomputeSize()
+	p.retireFormInput(p.PageForm(p.current))
 	p.zone = zonePages
 	p.btnFocus = 0
 	p.message = ""
-	// A button action that hides the sheet (OK) leaves the gesture armed: the
-	// release lands while invisible and HandleMouse returns early.
-	p.dragZone.Release()
+	// A hidden sheet can miss release; a visible re-show must still swallow
+	// the held press instead of handing it to replacement contents.
+	if p.Visible() {
+		p.dragZone.Cancel()
+	} else {
+		p.dragZone.Release()
+	}
 	p.pageList.Focus(true)
 	p.ModalDialog.Show()
 	if len(p.pages) > 0 {
@@ -316,6 +325,9 @@ func (p *PropertySheet) SelectPage(i int) {
 	}
 	if f := p.PageForm(p.current); f != nil {
 		f.staticTip.row = nil
+		if i != p.current {
+			p.retireFormInput(f)
+		}
 	}
 	p.current = i
 	p.pageList.SetSelected(i)
@@ -328,8 +340,24 @@ func (p *PropertySheet) SelectPage(i int) {
 	}
 }
 
+func (p *PropertySheet) retireFormInput(f *Form) {
+	if f == nil {
+		return
+	}
+	if f == p.PageForm(p.current) {
+		if zone, held := p.dragZone.Owner(); held && zone == zoneForm {
+			p.dragZone.Cancel()
+		}
+	}
+	f.Focus(false)
+	f.CancelMouseDrag()
+}
+
 func (p *PropertySheet) startLoad(i int) {
 	slot := &p.pages[i]
+	p.retireFormInput(slot.form)
+	// Accepted refresh discards edits now, even if its replacement fails.
+	slot.form = nil
 	slot.state = PageLoading
 	p.seq++
 	slot.seq = p.seq
@@ -351,6 +379,9 @@ func (p *PropertySheet) SetPageForm(page, seq int, f *Form) bool {
 	slot := &p.pages[page]
 	if seq != slot.seq {
 		return false
+	}
+	if slot.form != f {
+		p.retireFormInput(slot.form)
 	}
 	slot.form = f
 	slot.state = PageReady
@@ -449,7 +480,7 @@ func (p *PropertySheet) SetPageError(page, seq int, err error) {
 // cannot cancel what it wasn't told was superseded, so holding F5 would queue a
 // pooled connection per press ahead of the read the user waits for.
 func (p *PropertySheet) Refresh(page int) {
-	if page < 0 || page >= len(p.pages) {
+	if p.applying || page < 0 || page >= len(p.pages) {
 		return
 	}
 	slot := &p.pages[page]
@@ -457,7 +488,17 @@ func (p *PropertySheet) Refresh(page int) {
 		return
 	}
 	if slot.form != nil && slot.form.Dirty() && p.ConfirmDiscard != nil {
-		p.ConfirmDiscard(page, func() { p.startLoad(page) })
+		showing, seq, form := p.ShowOrder(), slot.seq, slot.form
+		p.ConfirmDiscard(page, func() {
+			if !p.Visible() || p.ShowOrder() != showing || p.applying || page >= len(p.pages) {
+				return
+			}
+			current := &p.pages[page]
+			if current.state != PageReady || current.seq != seq || current.form != form {
+				return
+			}
+			p.startLoad(page)
+		})
 		return
 	}
 	p.startLoad(page)
@@ -485,6 +526,7 @@ func (p *PropertySheet) RevertPage(page int) bool {
 // reloads the current one immediately.
 func (p *PropertySheet) InvalidateAll() {
 	for i := range p.pages {
+		p.retireFormInput(p.pages[i].form)
 		p.pages[i].state = PageNotLoaded
 		p.pages[i].form = nil
 	}
@@ -501,6 +543,7 @@ func (p *PropertySheet) InvalidatePages(pages []int) {
 		if i < 0 || i >= len(p.pages) {
 			continue
 		}
+		p.retireFormInput(p.pages[i].form)
 		p.pages[i].state = PageNotLoaded
 		p.pages[i].form = nil
 		if i == p.current {

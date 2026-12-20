@@ -9,6 +9,7 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // newTestSheet builds a sheet with a nil screen (ModalDialog/PropertySheet
@@ -188,6 +189,352 @@ func TestSheetRefreshPromptsConfirmDiscardWhenDirty(t *testing.T) {
 	proceedFn()
 	if p.PageState(0) != PageLoading {
 		t.Fatal("calling proceed() did not start the refresh")
+	}
+}
+
+func TestSheetFormReplacementRetiresHeldInput(t *testing.T) {
+	for _, change := range []string{"refresh", "replace", "page-switch", "set-pages", "set-pages-show", "invalidate", "invalidate-all"} {
+		t.Run(change, func(t *testing.T) {
+			s := tuikittest.NewScreen(110, 40)
+			p := withScreen(newTestSheet("General", "Other"), s)
+			original := Text("Name", "original-field", 24)
+			replacement := Check("Replacement checkbox", false)
+			freshForm := NewForm(Text("Name", "replacement-field", 24), replacement)
+			loads := 0
+			p.OnLoadPage = func(page, seq int) {
+				loads++
+				form := freshForm
+				if loads == 1 {
+					form = NewForm(original, Check("Replacement checkbox", false))
+				}
+				p.SetPageForm(page, seq, form)
+			}
+			p.Show()
+			p.Draw(s)
+			oldForm := p.PageForm(0)
+			x, y, found := s.Find("original-field")
+			if !found {
+				t.Fatal("original field was not rendered")
+			}
+			p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			if oldForm.FocusedRow() != original || original.Dirty() {
+				t.Fatal("press did not focus the original clean field")
+			}
+			switch change {
+			case "refresh":
+				p.HandleKey(tuikittest.Key(tcell.KeyF5))
+			case "replace":
+				p.SetPageForm(0, p.pages[0].seq, freshForm)
+			case "page-switch":
+				p.SelectPage(1)
+			case "set-pages":
+				p.SetPages([]string{"Replacement"})
+				p.SelectPage(0)
+			case "set-pages-show":
+				p.SetPages([]string{"Replacement"})
+				p.Show()
+			case "invalidate":
+				p.InvalidatePages([]int{0})
+			case "invalidate-all":
+				p.InvalidateAll()
+			}
+			p.Draw(s)
+			x, y, found = s.Find("Replacement checkbox")
+			if !found {
+				t.Fatal("replacement checkbox was not rendered")
+			}
+			p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			if replacement.Checked() {
+				t.Error("old held press toggled the replacement checkbox")
+			}
+			if oldForm.Focused() {
+				t.Error("retired form retained focus")
+			}
+			p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+			beforeFresh := replacement.Checked()
+			p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+			if replacement.Checked() == beforeFresh {
+				t.Error("first fresh click after release did not toggle the replacement")
+			}
+		})
+	}
+}
+
+func TestSheetDiscardConfirmationRejectsObsoleteOwner(t *testing.T) {
+	for _, change := range []string{"hide", "reopen", "set-pages", "removed-page", "refresh", "reused-form", "replace", "invalidate", "error", "applying"} {
+		t.Run(change, func(t *testing.T) {
+			p := newTestSheet("General", "Other")
+			loads := 0
+			p.OnLoadPage = func(page, seq int) {
+				loads++
+				p.SetPageForm(page, seq, NewForm(Text("Name", "original", 24)))
+			}
+			p.Show()
+			target := 0
+			if change == "removed-page" {
+				target = 1
+				p.SelectPage(target)
+			}
+			p.PageForm(target).Rows()[0].(*TextRow).Edit("pending edit")
+			var proceed func()
+			p.ConfirmDiscard = func(_ int, next func()) { proceed = next }
+			p.Refresh(target)
+			if proceed == nil {
+				t.Fatal("dirty page did not request confirmation")
+			}
+			oldProceed := proceed
+			oldForm := p.PageForm(target)
+			switch change {
+			case "hide":
+				p.Hide()
+			case "reopen":
+				p.Hide()
+				p.Show()
+			case "set-pages", "removed-page":
+				p.Hide()
+				p.SetPages([]string{"Different object"})
+				p.Show()
+				p.PageForm(0).Rows()[0].(*TextRow).Edit("new object's pending edit")
+			case "refresh":
+				p.ConfirmDiscard = nil
+				p.Refresh(target)
+			case "reused-form":
+				p.OnLoadPage = func(page, seq int) {
+					loads++
+					oldForm.Rows()[0].(*TextRow).SetValue("reloaded")
+					p.SetPageForm(page, seq, oldForm)
+				}
+				p.ConfirmDiscard = nil
+				p.Refresh(target)
+			case "replace":
+				p.SetPageForm(target, p.pages[target].seq, NewForm(Text("New", "replacement", 24)))
+			case "invalidate":
+				p.InvalidatePages([]int{target})
+			case "error":
+				p.SetPageError(target, p.pages[target].seq, errors.New("load failed"))
+			case "applying":
+				p.SetApplying(true)
+			}
+			form, before := p.PageForm(p.CurrentPage()), loads
+			func() {
+				defer func() {
+					if problem := recover(); problem != nil {
+						t.Errorf("obsolete discard callback panicked: %v", problem)
+					}
+				}()
+				oldProceed()
+			}()
+			if loads != before || p.PageForm(p.CurrentPage()) != form {
+				t.Error("obsolete discard callback reloaded a different form or showing")
+			}
+		})
+	}
+}
+
+func TestSheetReentrantFormReplacementRetiresPress(t *testing.T) {
+	s := tuikittest.NewScreen(110, 40)
+	p := withScreen(newTestSheet("General"), s)
+	replacement := Check("Replacement checkbox", false)
+	p.OnLoadPage = func(page, seq int) {
+		p.SetPageForm(page, seq, NewForm(Buttons(widgets.NewButton("Replace page", func() {
+			p.SetPageForm(page, seq, NewForm(replacement))
+		}))))
+	}
+	p.Show()
+	p.Draw(s)
+	x, y, found := s.Find("Replace page")
+	if !found {
+		t.Fatal("replacement action was not rendered")
+	}
+	p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	p.Draw(s)
+	x, y, found = s.Find("Replacement checkbox")
+	if !found {
+		t.Fatal("button callback did not install the replacement")
+	}
+	p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	if replacement.Checked() {
+		t.Error("button press crossed into the form installed by its callback")
+	}
+	p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	if !replacement.Checked() {
+		t.Error("first fresh click after callback replacement was lost")
+	}
+}
+
+func TestSheetReopenRetiresChildCapture(t *testing.T) {
+	s := tuikittest.NewScreen(110, 40)
+	p := withScreen(newTestSheet("General"), s)
+	check := Check("Fresh checkbox", false)
+	p.OnLoadPage = func(page, seq int) {
+		p.SetPageForm(page, seq, NewForm(Text("Name", "original-field", 24), check))
+	}
+	p.Show()
+	p.Draw(s)
+	x, y, found := s.Find("original-field")
+	if !found {
+		t.Fatal("original field was not rendered")
+	}
+	p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	p.Hide()
+	p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	p.Show()
+	p.Draw(s)
+	x, y, found = s.Find("Fresh checkbox")
+	if !found {
+		t.Fatal("checkbox was not rendered after reopening")
+	}
+	p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+	p.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	if !check.Checked() {
+		t.Fatal("first fresh click after reopening stayed captured by the old field")
+	}
+}
+
+func TestSheetDiscardConfirmationIsSingleUse(t *testing.T) {
+	p := newTestSheet("General")
+	loads := 0
+	p.OnLoadPage = func(page, seq int) {
+		loads++
+		p.SetPageForm(page, seq, NewForm(Text("Name", "original", 24)))
+	}
+	p.Show()
+	p.PageForm(0).Rows()[0].(*TextRow).Edit("pending edit")
+	var proceed func()
+	p.ConfirmDiscard = func(_ int, next func()) { proceed = next }
+	p.Refresh(0)
+	if proceed == nil || loads != 1 {
+		t.Fatal("refresh did not wait for confirmation")
+	}
+	proceed()
+	fresh := p.PageForm(0)
+	fresh.Rows()[0].(*TextRow).Edit("fresh pending edit")
+	proceed()
+	if loads != 2 || p.PageForm(0) != fresh || !fresh.Dirty() {
+		t.Fatal("repeated confirmation discarded the fresh form")
+	}
+}
+
+func TestSheetRefreshDetachesDiscardedForm(t *testing.T) {
+	for _, state := range []string{"loading", "error"} {
+		t.Run(state, func(t *testing.T) {
+			s := tuikittest.NewScreen(110, 40)
+			p := withScreen(newTestSheet("General", "Other"), s)
+			discarded := Text("Name", "original", 24)
+			kept := Text("Other", "original", 24)
+			oldForm, keptForm := NewForm(discarded), NewForm(kept)
+			oldCommits, keptCommits := 0, 0
+			oldForm.SetCommit(func() { oldCommits++ })
+			keptForm.SetCommit(func() { keptCommits++ })
+			discarded.SetValidate(func(string) error { return errors.New("discarded validator") })
+			oldForm.SetApplyConfirm(func() string { return "discarded warning" })
+			keptForm.SetApplyConfirm(func() string { return "kept warning" })
+			p.OnLoadPage = func(page, seq int) {
+				p.SetPageForm(page, seq, []*Form{oldForm, keptForm}[page])
+			}
+			p.Show()
+			p.SelectPage(1)
+			p.SelectPage(0)
+			p.setZone(zoneForm)
+			p.Draw(s)
+			discarded.Edit("discard-this-change")
+			kept.Edit("keep-this-change")
+
+			pendingSeq := 0
+			p.OnLoadPage = func(page, seq int) {
+				pendingSeq = seq
+				if p.PageForm(page) != nil {
+					t.Error("discarded form is still exposed when the replacement load starts")
+				}
+			}
+			var proceed func()
+			p.ConfirmDiscard = func(_ int, next func()) { proceed = next }
+			p.Refresh(0)
+			if proceed == nil || p.PageForm(0) != oldForm || !oldForm.Focused() {
+				t.Fatal("refresh retired the form before discard was confirmed")
+			}
+			proceed()
+			if pendingSeq == 0 || p.PageState(0) != PageLoading {
+				t.Fatal("confirmed refresh did not start loading")
+			}
+			if oldForm.Focused() {
+				t.Error("discarded form retained focus")
+			}
+			if state == "error" {
+				p.SetPageError(0, pendingSeq, errors.New("refresh failed"))
+			}
+			p.Draw(s)
+			message := Strings.Loading
+			if state == "error" {
+				message = "refresh failed"
+			}
+			if _, _, found := s.Find(message); !found {
+				t.Errorf("replacement state %q was not rendered", message)
+			}
+			if _, _, found := s.Find("discard-this-change"); found {
+				t.Fatal("discarded field is still visible")
+			}
+			if p.CanCopy() || p.CanCut() || p.CanPaste() || p.CanSelectAll() || p.ClipboardTargetToken() != nil {
+				t.Error("discarded field is still a clipboard target")
+			}
+			p.HandleKey(tuikittest.Key(tcell.KeyEnd))
+			p.HandleKey(tcell.NewEventKey(tcell.KeyRune, "!", 0))
+			p.SelectAll()
+			p.Cut()
+			p.Paste("ghost-paste")
+			if discarded.Value() != "discard-this-change" {
+				t.Errorf("input changed the invisible discarded field: %q", discarded.Value())
+			}
+			p.Commit()
+			if oldCommits != 0 || keptCommits != 1 {
+				t.Errorf("commit counts = discarded %d, kept %d; want 0, 1", oldCommits, keptCommits)
+			}
+			if page, err := p.Validate(); err != nil {
+				t.Errorf("discarded validator ran on page %d: %v", page, err)
+			}
+			if warnings := p.ApplyConfirmations(); len(warnings) != 1 || warnings[0] != "kept warning" {
+				t.Errorf("apply warnings = %v, want only the unrelated page's warning", warnings)
+			}
+			if !p.Dirty() || p.PageForm(1) != keptForm || kept.Value() != "keep-this-change" {
+				t.Error("refresh lost another page's pending edits")
+			}
+			var applied []int
+			p.OnApply = func() { applied = p.DirtyPages() }
+			x, y, found := s.Find("[ Apply ]")
+			if !found {
+				t.Fatal("Apply button was not rendered")
+			}
+			p.HandleMouse(tcell.NewEventMouse(x+2, y, tcell.Button1, 0))
+			p.HandleMouse(tcell.NewEventMouse(x+2, y, tcell.ButtonNone, 0))
+			if len(applied) != 1 || applied[0] != 1 {
+				t.Errorf("Apply received pages %v, want only unrelated page [1]", applied)
+			}
+			if p.RevertPage(0) {
+				t.Error("discarded form was still eligible for Revert")
+			}
+			if state == "error" {
+				p.Refresh(0)
+			}
+			fresh := Text("Name", "freshly loaded", 24)
+			if !p.SetPageForm(0, pendingSeq, NewForm(fresh)) {
+				t.Fatal("replacement form was refused")
+			}
+			p.Draw(s)
+			x, y, found = s.Find("freshly loaded")
+			if !found {
+				t.Fatal("replacement field was not rendered")
+			}
+			p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			p.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.ButtonNone, 0))
+			p.HandleKey(tuikittest.Key(tcell.KeyEnd))
+			p.HandleKey(tcell.NewEventKey(tcell.KeyRune, "!", 0))
+			if fresh.Value() != "freshly loaded!" || !fresh.Dirty() {
+				t.Fatalf("replacement field did not accept a fresh edit: %q", fresh.Value())
+			}
+		})
 	}
 }
 
