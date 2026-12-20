@@ -452,6 +452,12 @@ func (d *FileDialog) confirmChoice() {
 		d.enterDir(path)
 		return
 	}
+	// Likewise an absolute name that Clean makes a root ("C:" becomes `C:\`):
+	// a root is never a file, and a host need not answer Exists for "C:".
+	if fs.IsAbs(name) && strings.HasSuffix(fs.Clean(name), fs.Separator()) {
+		d.enterDir(path)
+		return
+	}
 	if e, ok := d.entryFor(path); ok {
 		if e.IsDir {
 			d.enterDir(path)

@@ -218,7 +218,7 @@ func (sp *Splitter) FirstRect() core.Rect {
 		return sp.rect
 	}
 	end := sp.SplitPos() // one past the pane: the bar, or past it when joined
-	if sp.joined {
+	if _, size := sp.axis(); sp.joined && size > 0 {
 		end++
 	}
 	if sp.dir == SplitterHorizontal {
@@ -241,13 +241,18 @@ func (sp *Splitter) SecondRect() core.Rect {
 		return core.Rect{X: sp.rect.Right(), Y: sp.rect.Y, H: sp.rect.H}
 	}
 	start := sp.SplitPos() + 1 // the pane's first cell: past the bar, or on it when joined
+	origin, size := sp.axis()
 	if sp.joined {
 		start--
 	}
-	if sp.dir == SplitterHorizontal {
-		return core.Rect{X: sp.rect.X, Y: start, W: sp.rect.W, H: sp.rect.Y + sp.rect.H - start}
+	// An empty rect has no cell past the bar: keep the pane at the origin.
+	if size <= 0 {
+		start = origin
 	}
-	return core.Rect{X: start, Y: sp.rect.Y, W: sp.rect.X + sp.rect.W - start, H: sp.rect.H}
+	if sp.dir == SplitterHorizontal {
+		return core.Rect{X: sp.rect.X, Y: start, W: sp.rect.W, H: max(0, sp.rect.Y+sp.rect.H-start)}
+	}
+	return core.Rect{X: start, Y: sp.rect.Y, W: max(0, sp.rect.X+sp.rect.W-start), H: sp.rect.H}
 }
 
 // Draw renders the divider line, or nothing while collapsed or empty. With

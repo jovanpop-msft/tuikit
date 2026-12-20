@@ -227,7 +227,7 @@ func (g *TabGroup) handlePageKey(ev *tcell.EventKey) bool {
 		g.checkOverlayOwner()
 		return handled || g.OverlayActive()
 	}
-	if g.HandleNavigation(ev) {
+	if g.handleNavigation(ev, true) {
 		return true
 	}
 	dir := core.TabDirection(ev)

@@ -227,7 +227,7 @@ func (pm *PanelManager) SetBounds(x, y, w, h int) {
 		pm.setComboOpen(false)
 	}
 	pm.relayout()
-	if pm.framed && listH != oldListH {
+	if listH != oldListH {
 		pm.scrollComboToActive()
 	}
 }
@@ -889,7 +889,9 @@ func (pm *PanelManager) mouseCombo(ev *tcell.EventMouse, mx, my int) bool {
 		if !pm.press.Fresh(ev) {
 			return true
 		}
-		pm.switchTo(row + pm.comboScroll)
+		if i := row + pm.comboScroll; i >= 0 && i < len(pm.panels) {
+			pm.switchTo(i)
+		}
 		pm.setComboOpen(false)
 		return true
 	}
