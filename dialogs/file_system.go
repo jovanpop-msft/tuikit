@@ -170,15 +170,49 @@ func (LocalFileSystem) Clean(dir string) string {
 
 // Join under the drive list ("" on Windows) returns name as is: filepath.Join
 // would turn the drive row "C:" into "C:.", the current directory on C.
+//
+// On Windows a rooted name with no drive (`\Temp`) is on dir's drive, as the
+// shell resolves it, rather than a folder under dir.
 func (LocalFileSystem) Join(dir, name string) string {
-	if dir == "" && runtime.GOOS == "windows" {
-		return name
+	if runtime.GOOS == "windows" {
+		if dir == "" {
+			return name
+		}
+		if isRootedNoVolume(name) {
+			return filepath.Clean(filepath.VolumeName(dir) + name)
+		}
 	}
 	return filepath.Join(dir, name)
 }
 func (LocalFileSystem) Split(path string) (string, string) { return filepath.Split(path) }
-func (LocalFileSystem) IsAbs(path string) bool             { return filepath.IsAbs(path) }
 func (LocalFileSystem) Separator() string                  { return string(filepath.Separator) }
+
+// IsAbs on Windows also accepts a bare drive ("C:"), which Clean turns into
+// that drive's root; joined to the current folder it named a folder "C:".
+func (LocalFileSystem) IsAbs(path string) bool {
+	if runtime.GOOS == "windows" && isBareDrive(path) {
+		return true
+	}
+	return filepath.IsAbs(path)
+}
+
+// isBareDrive reports whether path is a drive letter and colon alone ("C:").
+func isBareDrive(path string) bool {
+	if len(path) != 2 || path[1] != ':' {
+		return false
+	}
+	c := path[0] | 0x20
+	return c >= 'a' && c <= 'z'
+}
+
+// isRootedNoVolume reports whether path is Windows-rooted without a drive or
+// UNC prefix (`\Temp`, "/Temp").
+func isRootedNoVolume(path string) bool {
+	if path == "" || (path[0] != '\\' && path[0] != '/') {
+		return false
+	}
+	return len(path) == 1 || (path[1] != '\\' && path[1] != '/')
+}
 
 // Parent on Windows follows WindowsPathRules: a drive root or UNC share root has
 // the drive list ("") above it, so the dialog offers ".." there. Elsewhere it is
@@ -226,9 +260,10 @@ func (WindowsPathRules) FoldsCase() bool { return true }
 
 // IsAbs accepts a drive-letter path ("C:\..."), a UNC path
 // (`\\server\share`) or a rooted path with no drive (`\foo`), which Clean keeps
-// rooted rather than turning into a relative "foo".
+// rooted rather than turning into a relative "foo". A bare drive ("C:") is
+// absolute too: Clean turns it into the drive root.
 func (WindowsPathRules) IsAbs(path string) bool {
-	if strings.HasPrefix(path, `\`) || strings.HasPrefix(path, "/") {
+	if strings.HasPrefix(path, `\`) || strings.HasPrefix(path, "/") || isBareDrive(path) {
 		return true
 	}
 	return len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')

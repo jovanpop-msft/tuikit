@@ -414,9 +414,15 @@ func (g *TabGroup) HandleKey(ev *tcell.EventKey) bool {
 // HandleNavigation applies only group navigation, leaving child input untouched.
 // A parent may offer paging while a sibling control holds keyboard focus.
 func (g *TabGroup) HandleNavigation(ev *tcell.EventKey) bool {
-	focused := g.focused
+	return g.handleNavigation(ev, g.focused)
+}
+
+// handleNavigation lets a paged HandleKey, which already received the key as
+// its target, treat the strip as focused while the parent-offered
+// HandleNavigation path requires the group's own keyboard focus.
+func (g *TabGroup) handleNavigation(ev *tcell.EventKey, focused bool) bool {
 	if g.pages != nil {
-		focused = !g.ContentFocused() && g.Rects().Tabs.H > 0
+		focused = focused && !g.ContentFocused() && g.Rects().Tabs.H > 0
 	}
 	return g.Navigation.HandleKey(ev, g.Active, len(g.Labels), focused, g.selectTab)
 }
