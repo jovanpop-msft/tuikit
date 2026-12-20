@@ -104,7 +104,8 @@ Threading). A tree is a `controls.TreeView` over `[]controls.TreeNode`, or a
 `controls.TreeModel` for lazy loading.
 
 `ChartSections` stacks chart groups and returns their actual plot hits;
-`ChartSection.NarrowPanel` selects the readable fallback without reordering wide rows.
+`ChartSection.NarrowPanel` selects the readable fallback without reordering wide rows;
+[`ChartSidePanel` and snapshot panels](ARCHITECTURE.md#borrowed-report-regions) handle compact side plots and proportional bars.
 
 A dialog embeds `dialogs.ModalDialog`:
 

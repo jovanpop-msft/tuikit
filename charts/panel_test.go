@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -188,5 +189,60 @@ func TestPanelClearsOwnedSurfaceAndMessageReplacesItsRenderer(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestPanelHorizontalPaddingKeepsHitAndHidesTinyContent(t *testing.T) {
+	b := core.NewBuffer(30, 12)
+	var received []core.Rect
+	p := Panel{PaddingX: 1, Plot: func(s tcell.Screen, r core.Rect) PlotHit {
+		received = append(received, r)
+		return (StackedBar{Series: []Series{{Values: []float64{3}}}}).DrawHit(s, r)
+	}}
+	r := core.Rect{X: 3, Y: 2, W: 20, H: 5}
+	hits := p.Draw(b, r)
+	if len(received) != 1 || received[0] != (core.Rect{X: 4, Y: 2, W: 18, H: 5}) ||
+		len(hits) != 1 || hits[0].Plot.X != 4 || hits[0].Plot.W != 18 {
+		t.Fatalf("padding lost titleless plot bounds: received %+v, hits %+v", received, hits)
+	}
+	for _, width := range []int{0, 1, 2} {
+		if len(p.Draw(b, core.Rect{W: width, H: 5})) != 0 || len(received) != 1 {
+			t.Fatal("padding invoked content without visible width")
+		}
+	}
+	p.PaddingX = -2
+	p.Draw(b, r)
+	if len(received) != 2 || received[1] != r {
+		t.Fatal("negative padding expanded the panel")
+	}
+	p.Title, p.PaddingX = "Title", 1
+	p.Draw(b, r)
+	if len(received) != 3 || received[2] != (core.Rect{X: 5, Y: 3, W: 16, H: 4}) {
+		t.Fatal("padding replaced instead of adding to title chrome")
+	}
+}
+
+func TestStackedBarPanelSizesFromClippedAllocationAndKeepsSnapshot(t *testing.T) {
+	series := []Series{{Label: "memory", Values: []float64{2, 4}, Color: colA}}
+	for _, tc := range []struct {
+		title                 string
+		height, divisor, rows int
+	}{
+		{"Snapshot", 11, 3, 3}, {"Snapshot", 6, 3, 2}, {"Snapshot", 3, 3, 1},
+		{"", 6, 3, 2}, {"Snapshot", 11, 0, 4}, {"Snapshot", 11, -1, 4},
+	} {
+		t.Run(fmt.Sprintf("%s/%d/%d", tc.title, tc.height, tc.divisor), func(t *testing.T) {
+			b := core.NewBuffer(40, 15)
+			panel := (StackedBar{Series: series, Index: 1, Rows: 4, LegendRows: 2}).Panel(tc.title, tc.divisor)
+			hits := panel.Draw(b, core.Rect{X: 2, Y: 1, W: 30, H: tc.height})
+			if len(hits) != 1 || hits[0].Plot.H != tc.rows || hits[0].Title != tc.title ||
+				!hits[0].Snapshot || hits[0].SnapshotIndex != 1 || &hits[0].Series[0] != &series[0] ||
+				hits[0].Value(hits[0].Series[0], hits[0].Bucket(hits[0].Plot.X)) != 4 {
+				t.Fatalf("proportional panel lost actual snapshot: %+v", hits)
+			}
+			if hits := panel.Draw(b, core.Rect{W: 30, H: 1}); tc.title != "" && len(hits) != 0 {
+				t.Fatal("title-only panel retained snapshot geometry")
+			}
+		})
 	}
 }

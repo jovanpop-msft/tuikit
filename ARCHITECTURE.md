@@ -394,7 +394,15 @@ Passive reports compose `containers.ChartSections` over the actual `HeaderBar`,
 `charts.Panel` and chart/widget renderers. Sections own stacking, bottom clipping
 and readable equal-width panel fallback. `ChartSection.NarrowPanel` chooses the
 single retained panel without changing wide-layout order; an invalid index
-keeps the first panel. `Height` uses the same body measurement
+keeps the first panel. Optional `ChartSidePanel` reserves its preferred width,
+capped at half the body, or disappears below its minimum; ordinary panels use
+the remainder. `VBarChart.PreferredPanelWidth` supplies nominal labelled-slot
+sizing, not a dynamic-axis measurement. `Panel.PaddingX` insets titleless plots
+without inventing a title row; it adds to title padding when both are supplied.
+`StackedBar.Panel(title, rowsDivisor)` computes proportional bar rows from its
+clipped allocation, including the title, and returns the actual snapshot hit.
+Nonpositive divisors retain the bar's explicit `Rows`.
+`Height` uses the same body measurement
 as drawing: a panel's `ContentRows` reserves its title, external legend and
 advisory too, so growing content does not hide a following section. Panels
 return the actual chart's `DrawHit` geometry; no assumed plot/time-row offsets.

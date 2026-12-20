@@ -22,6 +22,9 @@ type Panel struct {
 	// ContentRows requests enough inner rows when composed in ChartSections.
 	// Zero leaves height to the section's fixed allocation.
 	ContentRows int
+	// PaddingX adds horizontal inset after any title's own one-column inset.
+	// Negative values are treated as zero.
+	PaddingX int
 }
 
 // Height is the requested content height plus this panel's own chrome.
@@ -53,6 +56,9 @@ func (p Panel) Draw(s tcell.Screen, r core.Rect) []PlotHit {
 	if p.Title != "" {
 		inner = DrawPanelTitle(s, r, p.Title)
 	}
+	padding := min(max(p.PaddingX, 0), max(inner.W, 0))
+	inner.X += padding
+	inner.W -= 2 * padding
 	if inner.W <= 0 || inner.H <= 0 {
 		return nil
 	}
@@ -93,4 +99,21 @@ func (h StackedHistoryChart) DrawHit(s tcell.Screen, r core.Rect) PlotHit {
 
 func (b StackedBar) DrawHit(s tcell.Screen, r core.Rect) PlotHit {
 	return PlotHit{Plot: b.Draw(s, r), Series: b.Series, Snapshot: true, SnapshotIndex: b.Index}
+}
+
+// Panel composes the snapshot's actual hit renderer with a title. A positive
+// rowsDivisor allocates that fraction of the clipped panel height to the bar
+// (at least one row), before the bar reserves its legend. Otherwise Rows applies.
+func (b StackedBar) Panel(title string, rowsDivisor int) Panel {
+	return Panel{Title: title, Plot: func(s tcell.Screen, r core.Rect) PlotHit {
+		bar := b
+		if rowsDivisor > 0 {
+			height := r.H
+			if title != "" {
+				height += PanelTitleHeight
+			}
+			bar.Rows = max(height/rowsDivisor, 1)
+		}
+		return bar.DrawHit(s, r)
+	}}
 }
