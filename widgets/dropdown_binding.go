@@ -35,6 +35,18 @@ func BindDropDown[T comparable](field *DropDown, values []T, label func(T) strin
 // old popup and resets to the first option, or an absent selection when empty.
 func (b *DropDownBinding[T]) SetValues(values []T) {
 	b.values = slices.Clone(values)
+	b.setItems()
+}
+
+// RefreshLabels silently rebuilds labels without changing the offered values or
+// selected index. Like SetValues, it closes the old popup.
+func (b *DropDownBinding[T]) RefreshLabels() {
+	selected := b.field.Selected()
+	b.setItems()
+	b.field.SetSelected(selected)
+}
+
+func (b *DropDownBinding[T]) setItems() {
 	items := make([]string, len(b.values))
 	for i, value := range b.values {
 		if b.label == nil {

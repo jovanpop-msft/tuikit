@@ -67,6 +67,7 @@ func TestDropDownBindingReplacementRetainsOriginalHeldPress(t *testing.T) {
 	if !field.OverlayActive() {
 		t.Fatal("setup: real field press did not open its list")
 	}
+
 	binding.SetValues([]int{20, 10})
 	field.Draw(screen)
 	field.HandleMouse(tcell.NewEventMouse(3, 2, tcell.Button1, 0))
@@ -81,5 +82,50 @@ func TestDropDownBindingReplacementRetainsOriginalHeldPress(t *testing.T) {
 	field.HandleMouse(tcell.NewEventMouse(3, 4, tcell.ButtonNone, 0))
 	if value, present := binding.Selected(); !present || value != 10 || !slices.Equal(changed, []int{10}) {
 		t.Fatalf("fresh mouse selection did not recover after replacement: %v", changed)
+	}
+}
+
+func TestDropDownBindingRefreshLabelsPreservesSelectionAndHeldPress(t *testing.T) {
+	field := NewDropDown("", nil, 12)
+	prefix := "old"
+	binding := BindDropDown(field, []int{0, 7}, func(value int) string {
+		return prefix + strings.Repeat("!", value)
+	})
+	binding.Select(7)
+	changes := 0
+	binding.OnChange = func(int) { changes++ }
+	field.Focus(true)
+	field.SetBounds(2, 2)
+	screen := tuikittest.NewScreen(40, 15)
+	field.Draw(screen)
+	field.HandleMouse(tcell.NewEventMouse(3, 2, tcell.Button1, 0))
+	if !field.OverlayActive() {
+		t.Fatal("setup: popup did not open")
+	}
+	prefix = "new"
+	binding.RefreshLabels()
+	field.Draw(screen)
+	if value, present := binding.Selected(); !present || value != 7 ||
+		field.Value() != "new!!!!!!!" || changes != 0 || field.OverlayActive() {
+		t.Fatalf("relabel changed identity, notified, retained popup or kept old label: %d,%v %q",
+			value, present, field.Value())
+	}
+	field.HandleMouse(tcell.NewEventMouse(3, 2, tcell.Button1, 0))
+	if field.OverlayActive() {
+		t.Fatal("held press reopened relabelled popup")
+	}
+	field.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	field.HandleMouse(tcell.NewEventMouse(3, 2, tcell.Button1, 0))
+	field.HandleMouse(tcell.NewEventMouse(3, 2, tcell.ButtonNone, 0))
+	field.DrawOverlay(screen)
+	field.HandleMouse(tcell.NewEventMouse(3, 3, tcell.Button1, 0))
+	field.HandleMouse(tcell.NewEventMouse(3, 3, tcell.ButtonNone, 0))
+	if value, present := binding.Selected(); !present || value != 0 || changes != 1 {
+		t.Fatal("fresh selection did not recover after label refresh")
+	}
+	binding.SetValues(nil)
+	binding.RefreshLabels()
+	if _, present := binding.Selected(); present || changes != 1 {
+		t.Fatal("empty refresh invented a value or notification")
 	}
 }
