@@ -129,3 +129,61 @@ func TestDropDownBindingRefreshLabelsPreservesSelectionAndHeldPress(t *testing.T
 		t.Fatal("empty refresh invented a value or notification")
 	}
 }
+
+func TestTypedFieldBindingsKeepFirstMatchAndLiveCallbacks(t *testing.T) {
+	type typedBinding interface {
+		SetValues([]int)
+		Selected() (int, bool)
+		Select(int) bool
+	}
+	for _, name := range []string{"dropdown", "radio"} {
+		t.Run(name, func(t *testing.T) {
+			var binding typedBinding
+			var selected func() int
+			var notify func(int)
+			var onChange *func(int)
+			if name == "dropdown" {
+				field := NewDropDown("", nil, 12)
+				b := BindDropDown(field, []int{7, 0, 7}, nil)
+				binding, selected, notify, onChange = b, field.Selected, field.OnChange, &b.OnChange
+			} else {
+				field := NewRadioBox("", nil)
+				b := BindRadioBox(field, []int{7, 0, 7}, nil)
+				binding, selected, notify, onChange = b, field.Selected, field.OnChange, &b.OnChange
+			}
+			notify(1)
+			if !binding.Select(0) || selected() != 1 || !binding.Select(7) || selected() != 0 {
+				t.Fatal("selection did not use the first matching offer in the actual field")
+			}
+			if binding.Select(404) || selected() != 0 {
+				t.Fatal("a missing value changed the actual selection")
+			}
+			var changes []int
+			*onChange = func(value int) {
+				changes = append(changes, value)
+				binding.SetValues(nil)
+			}
+			notify(-1)
+			notify(3)
+			if len(changes) != 0 {
+				t.Fatal("an out-of-range event reached the callback")
+			}
+			notify(2)
+			notify(0)
+			if _, present := binding.Selected(); present || !slices.Equal(changes, []int{7}) {
+				t.Fatal("reentrant replacement retained options or replayed an empty-field event")
+			}
+			binding.SetValues([]int{7, 0, 7})
+			if !slices.Equal(changes, []int{7}) {
+				t.Fatal("programmatic replacement emitted a change")
+			}
+			*onChange = nil
+			notify(1)
+			*onChange = func(value int) { changes = append(changes, value) }
+			notify(1)
+			if !slices.Equal(changes, []int{7, 0}) {
+				t.Fatal("callback replacement or a zero-valued offer was lost")
+			}
+		})
+	}
+}

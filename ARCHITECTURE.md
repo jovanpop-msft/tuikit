@@ -118,6 +118,14 @@ toolbar state: Escape closes without rolling back. The child retains rendering,
 focus, overlay geometry and gesture ownership. Offered values, unavailable-value
 fallbacks, validation and persistence belong to the host.
 
+`widgets.BindRadioBox` uses the same private `valueBinding` translation core:
+snapshotted values, labels, first-match selection and live typed callbacks.
+Both public bindings keep their own `OnChange` field; selection remains solely
+in the actual child. Radio option replacement clears per-option eligibility
+without changing group enablement, focus or the held press. Typed eligibility
+does not choose a fallback or prevent a silent programmatic selection. Popup
+retirement and labels-only refresh remain specific to DropDown.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
