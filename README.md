@@ -23,7 +23,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 |---|---|
 | `theme` | Colour palette (Default, Light, MC, MCRetro) and `tcell.Style` helpers |
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
-| `widgets` | `InputField`, `DropDown` with [typed binding](ARCHITECTURE.md#dialog-dropdown-bindings), `CheckBox`, `Button`/`ButtonGroup`, `RadioBox`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
+| `widgets` | `InputField`, `DropDown`/`RadioBox` with [typed bindings](ARCHITECTURE.md#dialog-dropdown-bindings), `CheckBox`, `Button`/`ButtonGroup`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar, `TitleFrame` (optional title row or host header + clipped body) |
 | `containers` | [ReportRegions](ARCHITECTURE.md#borrowed-report-regions): borrowed sectional reports; `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |

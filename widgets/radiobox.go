@@ -1,6 +1,8 @@
 package widgets
 
 import (
+	"slices"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -41,6 +43,14 @@ func NewRadioBox(label string, options []string) *RadioBox {
 // Label returns the caption the radio group was created with, unpadded —
 // Radio labels are drawn on their own line, so nothing pads them.
 func (r *RadioBox) Label() string { return r.label }
+
+// SetOptions replaces the option snapshot, silently selecting the first option
+// and clearing per-option gates. Group enablement, focus and held input remain.
+func (r *RadioBox) SetOptions(options []string) {
+	r.options = slices.Clone(options)
+	r.selected = 0
+	r.offOptions = nil
+}
 
 func (r *RadioBox) SetBounds(x, y int) { r.rect.X, r.rect.Y = x, y }
 
