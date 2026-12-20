@@ -65,6 +65,53 @@ func TestTextDialogWideTerminalNeedsNoWrap(t *testing.T) {
 	}
 }
 
+func TestTextDialogReplacesScrolledTextWithoutLosingWrappedTail(t *testing.T) {
+	d, scr := newTestText(32, 20)
+	for range len(d.Rows()) {
+		d.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", 0))
+	}
+	if d.Scroll() == 0 {
+		t.Fatal("fixture did not scroll the old reference")
+	}
+	lines := []string{"New status " + strings.Repeat("details ", 40) + "NEW_STATUS_END"}
+	d.SetLines(lines)
+	if d.Scroll() != 0 || !d.Visible() ||
+		!slices.Equal(strings.Fields(strings.Join(d.Rows(), " ")), strings.Fields(lines[0])) {
+		t.Fatal("replacement retained the old viewport or lost the new text")
+	}
+	for range len(d.Rows()) {
+		d.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", 0))
+	}
+	d.Draw(scr)
+	if scr.RowOf("NEW_STATUS_END") < 0 {
+		t.Fatal("the replacement's wrapped tail could not be displayed")
+	}
+}
+
+func TestTextDialogReplacementRetiresHeldScrollbarDrag(t *testing.T) {
+	d, _ := newTestText(80, 24)
+	x, y := d.Rect().Right()-1, d.InnerRect().Y+d.DataH()
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if d.Scroll() == 0 {
+		t.Fatal("fixture did not drag the old reference")
+	}
+	lines := make([]string, 60)
+	for i := range lines {
+		lines[i] = strings.Repeat("new detail ", 10) + strconv.Itoa(i)
+	}
+	d.SetLines(lines)
+	x, y = d.Rect().Right()-1, d.InnerRect().Y+d.DataH()
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if d.Scroll() != 0 {
+		t.Fatal("held scrollbar drag scrolled replacement text")
+	}
+	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if d.Scroll() == 0 {
+		t.Fatal("first fresh scrollbar press did not scroll replacement text")
+	}
+}
+
 // PgDn to the end shows the last line; a row of a wrapped heading keeps the
 // heading style, an entry's continuation does not take it.
 func TestTextDialogScrollsToLastLine(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -24,6 +25,55 @@ func TestInputFieldSelectAll(t *testing.T) {
 	}
 	if got := f.SelectedText(); got != "hello" {
 		t.Fatalf("SelectedText() = %q, want %q", got, "hello")
+	}
+}
+
+func TestInputFieldSelectionContrastsWithInputAcrossPalettes(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, password := range []bool{false, true} {
+		f := NewInputField("", 12, password)
+		f.Focus(true)
+		f.SetValue("abcdef")
+		f.HandleKey(tuikittest.Key(tcell.KeyHome))
+		for range 3 {
+			f.HandleKey(tuikittest.Key(tcell.KeyRight, tcell.ModShift))
+		}
+		for _, tc := range []struct {
+			name    string
+			palette theme.Palette
+		}{
+			{"Default", theme.Default},
+			{"Light", theme.Light},
+			{"MC", theme.MC},
+			{"MCRetro", theme.MCRetro},
+		} {
+			theme.SetPalette(tc.palette)
+			s := tuikittest.NewScreen(20, 2)
+			f.Draw(s)
+			selected, plain := s.StyleAt(1, 0), s.StyleAt(5, 0)
+			if selected.GetBackground() == plain.GetBackground() ||
+				selected.GetForeground() == selected.GetBackground() {
+				t.Fatalf("%s password=%v: selected text has no readable contrast: %v / %v",
+					tc.name, password, selected, plain)
+			}
+			want := 'a'
+			if password {
+				want = '*'
+			}
+			if s.RuneAt(1, 0) != want {
+				t.Fatalf("%s password=%v: selection changed the displayed value", tc.name, password)
+			}
+			f.ClearSelection()
+			f.Draw(s)
+			if s.StyleAt(1, 0) != plain {
+				t.Fatalf("%s: clearing selection did not restore the input style", tc.name)
+			}
+			f.HandleKey(tuikittest.Key(tcell.KeyHome))
+			for range 3 {
+				f.HandleKey(tuikittest.Key(tcell.KeyRight, tcell.ModShift))
+			}
+		}
 	}
 }
 

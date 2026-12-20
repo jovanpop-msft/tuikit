@@ -52,6 +52,15 @@ func NewTextDialog(spec TextDialogSpec) *TextDialog {
 	return d
 }
 
+// SetLines replaces the reference text, retires its scrollbar drag and starts
+// its viewport at the top.
+func (d *TextDialog) SetLines(lines []string) {
+	d.sbDragging = false
+	d.spec.Lines = append([]string(nil), lines...)
+	d.scroll = 0
+	d.applySize()
+}
+
 // Show re-fits the dialog to the terminal, then shows it.
 func (d *TextDialog) Show() {
 	d.applySize()

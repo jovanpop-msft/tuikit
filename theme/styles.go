@@ -194,6 +194,15 @@ func StyleInput() tcell.Style {
 	return On(active.InputBg, active.InputFg)
 }
 
+// StyleInputSelected keeps text selection visible when inputs share the
+// generic selection background, without changing tree or grid selections.
+func StyleInputSelected() tcell.Style {
+	if active.TreeSelected == active.InputBg {
+		return On(active.InputFg, active.InputBg)
+	}
+	return StyleSelected()
+}
+
 // StyleControlDisabled is a switched-off dialog control (text field, check box,
 // radio group). It drops the background entirely, not just dims text, so live
 // controls are obvious at a glance.

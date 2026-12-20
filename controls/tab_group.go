@@ -116,7 +116,9 @@ type TabGroup struct {
 	OnFocus func()
 	// A title Header shares group focus and selected-tab styling. Header.Active
 	// is ignored here; the host supplies data and calls Focus on the group.
-	Header                 *HeaderBar
+	Header *HeaderBar
+	// HeaderNote is a passive child in the second reserved header row.
+	HeaderNote             HeaderContent
 	Tools                  *ToolRow
 	ToolsPrefix, ToolsText string
 	ReserveToolsText       bool
@@ -173,6 +175,9 @@ func (g *TabGroup) SetBounds(x, y, w, h int) {
 func (g *TabGroup) layoutHeader(r core.Rect) {
 	if g.Header != nil {
 		g.Header.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
+	}
+	if g.HeaderNote != nil {
+		g.HeaderNote.SetBounds(r.X+1, r.Y+1, max(r.W-2, 0), min(max(r.H-1, 0), 1))
 	}
 }
 
@@ -305,6 +310,9 @@ func (g *TabGroup) DrawContent(s tcell.Screen) {
 	if g.Header != nil {
 		view := g.headerView()
 		view.Draw(s)
+	}
+	if g.HeaderNote != nil {
+		g.HeaderNote.Draw(s)
 	}
 	if r.Tabs.H > 0 {
 		b.Draw(s)

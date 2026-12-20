@@ -37,9 +37,11 @@ const (
 )
 
 // StateOptions supplies presentation and a pure UI-memory snapshot.
-// Frame is read once per drawing, measurement or animation query.
+// Frame, when set, overrides State and is read once per presentation query.
 // Clock defaults to now.
 type StateOptions struct {
+	// State is the value snapshot used when Frame is nil.
+	State       StateFrame
 	Frame       func() StateFrame
 	Clock       func() time.Time
 	Style       func(StateFrame) tcell.Style
@@ -75,7 +77,7 @@ func (r StateRegion) frame() StateFrame {
 	if r.Frame != nil {
 		return r.Frame()
 	}
-	return StateFrame{}
+	return r.State
 }
 
 // AnimationWanted reports interest only; it never schedules a redraw.
