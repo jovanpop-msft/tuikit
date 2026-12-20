@@ -194,6 +194,19 @@ func StyleInput() tcell.Style {
 	return On(active.InputBg, active.InputFg)
 }
 
+// StyleToolbarInput is a text field's box on a toolbar row: ToolbarInputBg/Fg,
+// or the ordinary input colours when the palette leaves them unset.
+func StyleToolbarInput() tcell.Style {
+	bg, fg := active.ToolbarInputBg, active.ToolbarInputFg
+	if bg == tcell.ColorDefault {
+		bg = active.InputBg
+	}
+	if fg == tcell.ColorDefault {
+		fg = active.InputFg
+	}
+	return On(bg, fg)
+}
+
 // StyleInputSelected keeps text selection visible when inputs share the
 // generic selection background, without changing tree or grid selections.
 func StyleInputSelected() tcell.Style {

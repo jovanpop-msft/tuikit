@@ -1469,6 +1469,31 @@ func toolRowDrawn(t *testing.T, mutate func(*ToolRow), disabled func(int) bool, 
 
 func cellStyle(s *tuikittest.Screen, c ToolCell) tcell.Style { return s.StyleAt(c.Rect.X+1, c.Rect.Y) }
 
+// TestToolRowCellsAsTabsMatchTabBar: in the mc palettes a plain cell is on the
+// menu-bar ground like an inactive tab, even on a host row of another colour,
+// and a selected one takes the active-tab style.
+func TestToolRowCellsAsTabsMatchTabBar(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for name, p := range map[string]theme.Palette{"MC": theme.MC, "MCRetro": theme.MCRetro} {
+		theme.SetPalette(p)
+		tr, s := toolRowDrawn(t, func(tr *ToolRow) { tr.Cells[2].Selected = true }, nil, false)
+		if got := cellStyle(s, tr.Cells[0]); got != theme.StyleMenuBar() {
+			t.Errorf("%s: plain cell style = %v, want the menu bar's", name, got)
+		}
+		if got := cellStyle(s, tr.Cells[2]); got != activeTabStyle() {
+			t.Errorf("%s: selected cell style = %v, want the active tab's", name, got)
+		}
+		r := core.Rect{W: 60, H: 1}
+		tr.Layout(r, "")
+		s = tuikittest.NewScreen(60, 1)
+		tr.DrawWithStyle(s, r, theme.StylePanel(), nil, false)
+		if got := cellStyle(s, tr.Cells[0]); got != theme.StyleMenuBar() {
+			t.Errorf("%s: plain cell on a panel row = %v, want the menu bar's", name, got)
+		}
+	}
+}
+
 // TestToolRowDrawPaintsEachCellsState: the bar, a plain cell in the tooltip
 // scheme, a disabled one dimmed, a selected one in the selected look, and a
 // cell both disabled and selected dimmed.

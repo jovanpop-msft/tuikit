@@ -323,7 +323,12 @@ func (e *Editor) WrapMode() bool { return e.wrapMode }
 // Enter, Backspace/Delete, Tab/Backtab indent, undo/redo, the line/case/comment
 // actions) while cursor movement, selection and Ctrl+A keep working. Off by
 // default.
-func (e *Editor) SetReadOnly(v bool) { e.readOnly = v }
+func (e *Editor) SetReadOnly(v bool) {
+	e.readOnly = v
+	if v {
+		e.closeCompletion()
+	}
+}
 
 // ReadOnly reports whether SetReadOnly is in force.
 func (e *Editor) ReadOnly() bool { return e.readOnly }

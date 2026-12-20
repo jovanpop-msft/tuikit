@@ -193,6 +193,9 @@ func (e *Editor) applyStep(st editorState) editorState {
 }
 
 func (e *Editor) undo() {
+	if e.readOnly {
+		return
+	}
 	e.finalizeStep()
 	if len(e.undoStack) == 0 {
 		return
@@ -204,6 +207,9 @@ func (e *Editor) undo() {
 }
 
 func (e *Editor) redo() {
+	if e.readOnly {
+		return
+	}
 	e.finalizeStep()
 	if len(e.redoStack) == 0 {
 		return
