@@ -971,9 +971,19 @@ func (tr *ToolRow) Draw(s tcell.Screen, r core.Rect, disabled func(int) bool, mo
 }
 
 // DrawWithStyle is Draw with a host-supplied bar style; cell styles are unchanged.
+// A palette with ToolCellsAsTabs draws the cells as TabBar draws its tabs.
 func (tr *ToolRow) DrawWithStyle(s tcell.Screen, r core.Rect, barStyle tcell.Style, disabled func(int) bool, moreDim bool) {
+	p := theme.Active()
+	if p.ToolCellsAsTabs {
+		// The menu-bar ground, not barStyle: on the toolbar a cell reads as an
+		// inactive tab, and on another host row it stays a visible chip.
+		cell := theme.StyleMenuBar()
+		tr.drawStyled(s, r, barStyle, cell, theme.StyleTitleActive(),
+			cell.Foreground(p.TextDisabled), disabled, moreDim)
+		return
+	}
 	tr.drawStyled(s, r, barStyle, theme.StyleTooltip(), theme.StyleMenuSelected().Bold(true),
-		theme.StyleTooltip().Foreground(theme.Active().TextDim), disabled, moreDim)
+		theme.StyleTooltip().Foreground(p.TextDim), disabled, moreDim)
 }
 
 // DrawStatus paints a status-action row with palette-owned bar and button colors.

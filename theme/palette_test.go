@@ -48,6 +48,8 @@ func TestPalettesSetEveryColour(t *testing.T) {
 		"PopupMenuShortcutText":   true,
 		"EditorCurrentLineBg":     true,
 		"GridInactiveSelectionBg": true,
+		"ToolbarInputBg":          true,
+		"ToolbarInputFg":          true,
 	}
 	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro} {
 		v := reflect.ValueOf(p)

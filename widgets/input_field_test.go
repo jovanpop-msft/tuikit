@@ -77,6 +77,44 @@ func TestInputFieldSelectionContrastsWithInputAcrossPalettes(t *testing.T) {
 	}
 }
 
+func TestInputFieldBracketsShareBoxGroundAndToolbarLabel(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, tc := range []struct {
+		name    string
+		palette theme.Palette
+	}{{"Default", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"MCRetro", theme.MCRetro}} {
+		theme.SetPalette(tc.palette)
+		p := theme.Active()
+		for _, onToolbar := range []bool{false, true} {
+			f := NewInputField("Find: ", 8, false)
+			f.SetOnToolbar(onToolbar)
+			s := tuikittest.NewScreen(30, 1)
+			f.Draw(s)
+			ix := f.InputX()
+			box := theme.StyleInput().GetBackground()
+			if onToolbar {
+				box = theme.StyleToolbarInput().GetBackground()
+				if box == p.MenuBar {
+					t.Fatalf("%s: toolbar field box has the toolbar's own ground", tc.name)
+				}
+			}
+			for _, x := range []int{ix, ix + 1, ix + f.Width() + 1} {
+				if bg := s.StyleAt(x, 0).GetBackground(); bg != box {
+					t.Fatalf("%s onToolbar=%v: cell %d background %v, want box %v", tc.name, onToolbar, x, bg, box)
+				}
+			}
+			wantLabel := p.DialogBg
+			if onToolbar {
+				wantLabel = p.MenuBar
+			}
+			if bg := s.StyleAt(0, 0).GetBackground(); bg != wantLabel {
+				t.Fatalf("%s onToolbar=%v: label background %v, want %v", tc.name, onToolbar, bg, wantLabel)
+			}
+		}
+	}
+}
+
 func TestInputFieldWordNavigation(t *testing.T) {
 	f := newTestInputField("foo.bar baz")
 	f.cursor = 0

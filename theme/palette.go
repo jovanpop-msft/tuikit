@@ -98,6 +98,11 @@ type Palette struct {
 	ShowGridTrailingSeparator bool
 	// GridShowParentRow replaces the separator in grids with OnParentClick.
 	GridShowParentRow bool
+	// ToolCellsAsTabs draws ToolRow cells like TabBar tabs: an ordinary cell on
+	// the menu-bar ground, the selected one in the active-tab style. For
+	// palettes whose tooltip ground equals the active tab's (mc's light grey),
+	// where a selected cell could not reuse it.
+	ToolCellsAsTabs bool
 	// GridFolderPrefix is display-only decoration for host-identified folders.
 	// Empty leaves folder names unchanged.
 	GridFolderPrefix string
@@ -154,6 +159,11 @@ type Palette struct {
 	InputFg      tcell.Color
 	InputBorder  tcell.Color
 	InputFocused tcell.Color
+	// ToolbarInputBg/Fg are a text field hosted on a toolbar row
+	// (InputField.SetOnToolbar), where InputBg can equal MenuBar (mc's cyan).
+	// Optional: ColorDefault falls back to InputBg/InputFg.
+	ToolbarInputBg tcell.Color
+	ToolbarInputFg tcell.Color
 
 	// Tooltip — chart pointer popups and toolbar buttons share this scheme, so
 	// a control and the box it produces read as one surface.
@@ -501,6 +511,10 @@ func mcSkin(c mcColors) Palette {
 		InputFg:      c.Black,
 		InputBorder:  c.Black,
 		InputFocused: c.Blue,
+		// The toolbar is cyan too: a toolbar field is mc's panel blue.
+		ToolbarInputBg:  c.Blue,
+		ToolbarInputFg:  c.LightGray,
+		ToolCellsAsTabs: true,
 
 		TooltipBg:     c.LightGray,
 		TooltipFg:     c.Black,

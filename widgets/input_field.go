@@ -39,6 +39,10 @@ type InputField struct {
 	// (alignPad); a longer one scrolls exactly as a left-aligned field does.
 	rightAligned bool
 
+	// onToolbar draws the label on the toolbar ground instead of the dialog
+	// one, for a field hosted on a toolbar row (a Find or Filter bar).
+	onToolbar bool
+
 	// kind restricts what typing and Paste may insert (SetInputKind). The zero
 	// value, InputText, accepts anything.
 	kind InputKind
@@ -142,6 +146,10 @@ func (f *InputField) SetRightAligned(v bool) { f.rightAligned = v }
 
 // RightAligned reports whether SetRightAligned is on.
 func (f *InputField) RightAligned() bool { return f.rightAligned }
+
+// SetOnToolbar draws the label on the toolbar ground (MenuBar, Text) rather
+// than the dialog one, for a field hosted on a toolbar row.
+func (f *InputField) SetOnToolbar(v bool) { f.onToolbar = v }
 
 // alignPad is how many blank columns Draw puts before the value, and
 // HandleMouse takes off a click's column, so the two agree on where each
@@ -406,20 +414,42 @@ func (f *InputField) inputX() int {
 // Draw renders the label and input box.
 func (f *InputField) Draw(s tcell.Screen) {
 	p := theme.Active()
+	inputStyle := theme.StyleInput()
+	if f.onToolbar {
+		inputStyle = theme.StyleToolbarInput()
+	}
+	if f.disabled {
+		inputStyle = theme.StyleControlDisabled()
+	}
 	if f.label != "" {
-		labelFg := p.DialogText
+		labelBg, labelFg := p.DialogBg, p.DialogText
+		if f.onToolbar {
+			labelBg, labelFg = p.MenuBar, p.Text
+		}
 		if f.disabled {
 			labelFg = p.DialogTextDim
+			if f.onToolbar {
+				labelFg = p.TextDisabled
+			}
 		}
-		labelStyle := theme.On(p.DialogBg, labelFg)
-		core.DrawText(s, f.rect.X, f.rect.Y, labelStyle, f.label)
+		core.DrawText(s, f.rect.X, f.rect.Y, theme.On(labelBg, labelFg), f.label)
 	}
 	ix := f.inputX()
 	borderColor := p.InputBorder
+	if f.onToolbar {
+		// The toolbar ground can differ from the dialog InputBorder was chosen
+		// for: the box's own text colour always reads on it.
+		borderColor = inputStyle.GetForeground()
+	}
 	if f.focused && !f.disabled {
 		borderColor = p.InputFocused
+		if f.onToolbar {
+			borderColor = p.BorderActive
+		}
 	}
-	borderStyle := theme.On(p.DialogBg, borderColor)
+	// The brackets share the box's ground, so "[ value ]" reads as one block
+	// against whatever surface hosts the field.
+	borderStyle := inputStyle.Foreground(borderColor)
 	core.PutRune(s, ix, f.rect.Y, '[', borderStyle)
 	core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', borderStyle)
 
@@ -428,10 +458,6 @@ func (f *InputField) Draw(s tcell.Screen) {
 	if f.rightAligned && f.focused && !f.disabled && f.cursor == len(runes) &&
 		f.alignPad(runes)+core.ColumnOfRune(runes, len(runes))-f.scroll >= f.rect.W {
 		core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', theme.StyleActiveBlock())
-	}
-	inputStyle := theme.StyleInput()
-	if f.disabled {
-		inputStyle = theme.StyleControlDisabled()
 	}
 	selStyle := theme.StyleInputSelected()
 	cursorStyle := theme.StyleActiveBlock()

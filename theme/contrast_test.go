@@ -90,6 +90,7 @@ var styleFuncs = map[string]func() tcell.Style{
 	"StyleButton":               StyleButton,
 	"StyleButtonActive":         StyleButtonActive,
 	"StyleInput":                StyleInput,
+	"StyleToolbarInput":         StyleToolbarInput,
 	"StyleControlDisabled":      StyleControlDisabled,
 	"StyleDialogDim":            StyleDialogDim,
 	"StyleDialogLine":           StyleDialogLine,
