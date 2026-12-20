@@ -433,7 +433,7 @@ func (f *InputField) Draw(s tcell.Screen) {
 	if f.disabled {
 		inputStyle = theme.StyleControlDisabled()
 	}
-	selStyle := theme.StyleSelected()
+	selStyle := theme.StyleInputSelected()
 	cursorStyle := theme.StyleActiveBlock()
 	hasSel := f.HasSelection()
 	selStart, selEnd := 0, 0

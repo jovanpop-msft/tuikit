@@ -302,6 +302,27 @@ func TestSheetZoneTabCycling(t *testing.T) {
 	}
 }
 
+func TestSheetReverseTabAcrossZones(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyBacktab, "", 0),
+		tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1),
+	} {
+		for _, applying := range []bool{false, true} {
+			p := newTestSheet("General")
+			p.OnLoadPage = func(page, seq int) {}
+			p.Show()
+			p.SetPageForm(0, 1, NewForm(Static("Name", "srv01")))
+			p.applying = applying
+			for _, want := range []focusZone{zoneButtons, zoneForm, zonePages} {
+				if !p.HandleKey(ev) || !p.Visible() || p.zone != want {
+					t.Fatalf("%v applying=%v: zone=%v visible=%v, want %v",
+						ev, applying, p.zone, p.Visible(), want)
+				}
+			}
+		}
+	}
+}
+
 func TestSheetScriptButtonFiresOnScript(t *testing.T) {
 	p := newTestSheet("General")
 	p.OnLoadPage = func(page, seq int) {}

@@ -37,6 +37,64 @@ func TestFocusHandlersReverseTabEncodings(t *testing.T) {
 	}
 }
 
+func TestDirectDialogsTabDirection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   *tcell.EventKey
+		dir  int
+	}{
+		{"backtab", tcell.NewEventKey(tcell.KeyBacktab, "", 0), -1},
+		{"shift-tab", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1), -1},
+		{"ctrl-tab", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModCtrl, true, 0, 1), 0},
+		{"alt-tab", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModAlt, true, 0, 1), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Run("confirm", func(t *testing.T) {
+				d := NewConfirmDialog()
+				d.ShowConfirmCancel("Confirm", "Save?", func(ConfirmAnswer) {})
+				for i := range 3 {
+					d.btnFocus = i
+					if !d.HandleKey(tc.ev) || !d.Visible() || d.btnFocus != (i+tc.dir+3)%3 {
+						t.Fatalf("from %d: focus=%d visible=%v", i, d.btnFocus, d.Visible())
+					}
+				}
+			})
+			t.Run("prompt", func(t *testing.T) {
+				d := showTestPrompt(nil)
+				for i := range 3 {
+					d.focus = promptFocus(i)
+					d.syncFocus()
+					if !d.HandleKey(tc.ev) || !d.Visible() || int(d.focus) != (i+tc.dir+3)%3 {
+						t.Fatalf("from %d: focus=%d visible=%v", i, d.focus, d.Visible())
+					}
+				}
+			})
+			t.Run("typed-confirm", func(t *testing.T) {
+				d := NewTypedConfirmDialog()
+				d.ShowTypedConfirm("Confirm", "Delete?", "DELETE", func(bool) {})
+				for i := range 3 {
+					d.focus = typedConfirmFocus(i)
+					d.syncFocus()
+					if !d.HandleKey(tc.ev) || !d.Visible() || int(d.focus) != (i+tc.dir+3)%3 {
+						t.Fatalf("from %d: focus=%d visible=%v", i, d.focus, d.Visible())
+					}
+				}
+			})
+			t.Run("file", func(t *testing.T) {
+				d := NewFileDialog()
+				d.Show()
+				for i := range 4 {
+					d.setFocus(i)
+					handled := d.HandleKey(tc.ev)
+					if tc.dir != 0 && !handled || !d.Visible() || d.focus != (i+tc.dir+4)%4 {
+						t.Fatalf("from %d: focus=%d visible=%v", i, d.focus, d.Visible())
+					}
+				}
+			})
+		})
+	}
+}
+
 func (f *fakeFocusable) Focus(on bool) { f.focused = on }
 func (f *fakeFocusable) Focused() bool { return f.focused }
 

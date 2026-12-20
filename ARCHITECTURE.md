@@ -699,6 +699,9 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   dispatching. It is idempotent, so both calling it costs nothing.
   Ctrl+Enter is matched with `core.IsCtrlEnter`, never `KeyEnter`+`ModCtrl`
   alone: a legacy terminal sends it as a bare LF (`KeyCtrlJ`).
+- **Dialog and Form traversal use `core.TabDirection`.** Backtab and
+  Tab+Shift both move backward; Ctrl/Alt chords are not plain traversal.
+  Keep the focused child's first refusal and the enclosing modal boundary.
 - **Mouse return values follow one rule** (`core.MouseHandler`'s doc):
   plain motion is never claimed (hover may be tracked, but `true` only for a
   release ending the control's own gesture, or with an overlay open); a wheel
@@ -732,6 +735,9 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
 - **Pre-filled fields read from their start**: `SetValue` leaves the caret at
   the end (right for a typed path); call `InputField.ShowFromStart()` after
   setting a picked value.
+- **Input text selection uses `theme.StyleInputSelected`.** When the input
+  shares the generic selection background, invert its own readable pair.
+  Tree and grid selection roles stay unchanged.
 - **A disabled control keeps its place in the focus ring** — drawn greyed,
   refusing input, never removed (removal renumbers focus indexes).
   `propsheet.Form` is the exception: it skips a disabled row when moving

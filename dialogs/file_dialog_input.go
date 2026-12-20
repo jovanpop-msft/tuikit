@@ -88,28 +88,28 @@ func (d *FileDialog) HandleKey(ev *tcell.EventKey) bool {
 	if !d.Visible() {
 		return false
 	}
+	if dir := core.TabDirection(ev); dir != 0 {
+		if dir > 0 {
+			switch d.focus {
+			case ffPath:
+				if d.completeField(d.pathField, true) {
+					return true
+				}
+			case ffName:
+				if d.completeField(d.nameField, false) {
+					return true
+				}
+			}
+		}
+		d.setFocus((d.focus + dir + 4) % 4)
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyEscape:
 		d.cancel()
 		return true
 	case tcell.KeyEnter:
 		d.confirmFocused()
-		return true
-	case tcell.KeyTab:
-		switch d.focus {
-		case ffPath:
-			if d.completeField(d.pathField, true) {
-				return true
-			}
-		case ffName:
-			if d.completeField(d.nameField, false) {
-				return true
-			}
-		}
-		d.setFocus((d.focus + 1) % 4)
-		return true
-	case tcell.KeyBacktab:
-		d.setFocus((d.focus - 1 + 4) % 4)
 		return true
 	}
 
