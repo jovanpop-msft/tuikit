@@ -22,6 +22,10 @@
 //     SetPageForm reports whether it accepted the form. SetPageForm/SetPageError
 //     must be called from the UI goroutine that calls Draw/HandleKey/HandleMouse;
 //     PropertySheet does no locking.
+//   - Refresh retains edits until discard is accepted, then detaches the old
+//     form even if the replacement load fails. Deferred discard confirmations
+//     expire with their showing, load or form. Replacing forms or switching
+//     pages retires the old child's held input until physical release.
 //
 // A page's Form (see form.go) holds the editable rows; dirty state is tracked per
 // row and rolled up per page and for the sheet. Apply semantics (which rows map
