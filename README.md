@@ -84,7 +84,8 @@ One line each; the detail is in `ARCHITECTURE.md` § Design-principle detail.
 
 `widgets.StateRegion` presents host-owned status snapshots with wrapping,
 clipping, severity and optional elapsed/spinner output. It owns no timer or
-operation. `controls.HeaderBar.RightContent` measures and places a passive child
+operation. Supply `StateOptions.State` directly or use `Frame` for live snapshots.
+`controls.HeaderBar.RightContent` measures and places a passive child
 without overlapping its title, caption or action.
 
 Resolve Copy with `core.ClipboardCopyText(target)` and menu availability with

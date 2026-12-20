@@ -398,6 +398,50 @@ func TestTabGroupLetsHeaderOwnItsRow(t *testing.T) {
 	}
 }
 
+type tabGroupHeaderNote struct{ core.Rect }
+
+func (n *tabGroupHeaderNote) PreferredWidth(width int) int { return min(width, 17) }
+func (n *tabGroupHeaderNote) SetBounds(x, y, w, h int) {
+	n.Rect = core.Rect{X: x, Y: y, W: w, H: h}
+}
+func (n *tabGroupHeaderNote) Draw(s tcell.Screen) {
+	if n.H > 0 {
+		core.DrawTextLine(s, n.X, n.Y, n.W, theme.StyleDefault(), "collector failure")
+	}
+}
+
+func TestTabGroupHeaderNoteUsesReservedRowAndRecoversAfterHide(t *testing.T) {
+	group := NewTabGroupWithPages([]TabPage{{Label: "History", Content: NewDataGrid()}}, nil)
+	group.Header = &HeaderBar{Left: "Monitor", Title: true, ActionLabel: "[ Go ]"}
+	group.Layout = TabGroupLayout{HeaderRows: 2, KeepHeader: true}
+	note := &tabGroupHeaderNote{}
+	group.HeaderNote = note
+	for _, height := range []int{8, 1, 0, 8} {
+		group.SetBounds(2, 1, 24, height)
+		screen := tuikittest.NewScreen(30, 12)
+		group.DrawContent(screen)
+		if height <= 1 {
+			if note.H != 0 {
+				t.Fatal("hidden note retained a visible header row")
+			}
+			for y := range 12 {
+				if strings.Contains(screen.Row(y), "collector failure") {
+					t.Fatal("hidden note painted outside its reserved header row")
+				}
+			}
+			continue
+		}
+		if note.Rect != (core.Rect{X: 3, Y: 2, W: 22, H: 1}) ||
+			!strings.Contains(screen.Row(2), "collector failure") ||
+			strings.Contains(screen.Row(group.Rects().Tabs.Y), "collector failure") {
+			t.Fatalf("note did not occupy only the reserved row: bounds=%+v", note.Rect)
+		}
+		if group.Header.Bounds().H != 1 || !strings.Contains(screen.Row(1), "[ Go ]") {
+			t.Fatal("note changed the native title or action geometry")
+		}
+	}
+}
+
 func TestTabGroupTitleAndSelectedTabShareFocus(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })

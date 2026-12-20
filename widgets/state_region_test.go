@@ -11,6 +11,34 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestStateRegionValueSnapshotAndLiveFrame(t *testing.T) {
+	region := StateRegion{
+		Rect: core.Rect{W: 12, H: 1},
+		StateOptions: StateOptions{
+			State: StateFrame{Text: "Permission denied", Severity: StateError},
+			Style: PanelStateStyle,
+		},
+	}
+	s := tuikittest.NewScreen(15, 2)
+	region.Draw(s)
+	if !strings.HasPrefix(s.Row(0), "Permission") || s.StyleAt(0, 0) != PanelStateStyle(region.State) ||
+		s.RuneAt(12, 0) != ' ' {
+		t.Fatalf("value snapshot lost text, severity or clipping:\n%s", s.Snapshot())
+	}
+	region.State = StateFrame{Text: "Recovered"}
+	s.Clear()
+	region.Draw(s)
+	if strings.TrimSpace(s.Row(0)) != "Recovered" {
+		t.Fatal("replacement value snapshot retained the old error")
+	}
+	region.Frame = func() StateFrame { return StateFrame{Text: "Live frame"} }
+	s.Clear()
+	region.Draw(s)
+	if strings.TrimSpace(s.Row(0)) != "Live frame" {
+		t.Fatal("value snapshot replaced an existing live Frame callback")
+	}
+}
+
 func TestStateRegionWrapsUpwardAndMarksOverflow(t *testing.T) {
 	frame := StateFrame{Text: "one two three"}
 	region := StateRegion{
