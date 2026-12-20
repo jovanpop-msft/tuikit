@@ -1469,6 +1469,71 @@ func toolRowDrawn(t *testing.T, mutate func(*ToolRow), disabled func(int) bool, 
 
 func cellStyle(s *tuikittest.Screen, c ToolCell) tcell.Style { return s.StyleAt(c.Rect.X+1, c.Rect.Y) }
 
+// TestToolRowAlignRightPinsTrailingLinkCell: an AlignRight cell sits against
+// the right edge with the left margin's one column, the right text fits
+// between the two groups, a Link label is underlined but its padding is not,
+// and a row with More pins nothing.
+func TestToolRowAlignRightPinsTrailingLinkCell(t *testing.T) {
+	tr := newTestToolRow("A", "Open")
+	tr.Cells[1].AlignRight, tr.Cells[1].Link = true, true
+	r := core.Rect{W: 30, H: 1}
+	s := tuikittest.NewScreen(30, 1)
+	tr.DrawWithText(s, r, "", "note", false)
+	open := tr.Cells[1].Rect
+	if open.Right() != r.Right()-1 {
+		t.Fatalf("pinned cell %+v, want right edge %d", open, r.Right()-1)
+	}
+	if tr.TextEnd() != tr.Cells[0].Rect.Right()+ToolRowGap {
+		t.Errorf("TextEnd = %d, want the end of the unpinned group", tr.TextEnd())
+	}
+	if got := s.Row(0)[tr.TextEnd() : tr.TextEnd()+4]; got != "note" {
+		t.Errorf("text after the left group = %q, want note left-aligned", got)
+	}
+	if !s.StyleAt(open.X+1, 0).HasUnderline() || s.StyleAt(open.X, 0).HasUnderline() {
+		t.Error("Link must underline the label and not its padding")
+	}
+	tr.Layout(core.Rect{W: 6, H: 1}, "")
+	if !tr.More.Rect.IsZero() && tr.pinStart != 0 {
+		t.Error("an overflowed row pinned a cell after More")
+	}
+
+	// reserveText: the pinned cell still ends at the full row's edge and the
+	// reserved columns hold the text between the groups.
+	r = core.Rect{W: 20, H: 1}
+	s = tuikittest.NewScreen(20, 1)
+	tr.DrawWithText(s, r, "", "status", true)
+	if got := tr.Cells[1].Rect.Right(); got != r.Right()-1 {
+		t.Errorf("reserveText: pinned cell ends at %d, want %d", got, r.Right()-1)
+	}
+	if !strings.Contains(s.Row(0), "status") {
+		t.Errorf("reserveText: text lost: %q", s.Row(0))
+	}
+}
+
+// TestToolRowDrawOnGroundIsOneBar: on a host ground every column, gaps and
+// cells alike, keeps that background, so the cells never read as chips.
+func TestToolRowDrawOnGroundIsOneBar(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for name, p := range map[string]theme.Palette{"Default": theme.Default, "MC": theme.MC} {
+		theme.SetPalette(p)
+		ground := theme.StyleToolCellSelected()
+		tr := newTestToolRow("[<]", "[>]")
+		r := core.Rect{W: 12, H: 1}
+		tr.Layout(r, "")
+		s := tuikittest.NewScreen(12, 1)
+		tr.DrawOnGround(s, r, ground, func(i int) bool { return i == 1 }, false)
+		for x := range r.W {
+			if bg := s.StyleAt(x, 0).GetBackground(); bg != ground.GetBackground() {
+				t.Fatalf("%s: column %d background %v, want the ground %v", name, x, bg, ground.GetBackground())
+			}
+		}
+		if !cellStyle(s, tr.Cells[1]).HasDim() || cellStyle(s, tr.Cells[0]).HasDim() {
+			t.Errorf("%s: only the disabled cell must be dimmed", name)
+		}
+	}
+}
+
 // TestToolRowCellsAsTabsMatchTabBar: in the mc palettes a plain cell is on the
 // menu-bar ground like an inactive tab, even on a host row of another colour,
 // and a selected one takes the active-tab style.

@@ -112,6 +112,28 @@ func TestInputFieldBracketsShareBoxGroundAndToolbarLabel(t *testing.T) {
 				t.Fatalf("%s onToolbar=%v: label background %v, want %v", tc.name, onToolbar, bg, wantLabel)
 			}
 		}
+		// A bar opened by a selected tool cell: the label, the box and the
+		// brackets all take that ground, the brackets the label's style.
+		ground := theme.StyleToolCellSelected()
+		f := NewInputField("Find: ", 8, false)
+		f.SetToolbarGround(ground)
+		f.Focus(true)
+		s := tuikittest.NewScreen(30, 1)
+		f.Draw(s)
+		if got := s.StyleAt(0, 0); got != ground {
+			t.Fatalf("%s: grounded label style %v, want %v", tc.name, got, ground)
+		}
+		if box := s.StyleAt(f.InputX()+2, 0).GetBackground(); box != ground.GetBackground() {
+			t.Fatalf("%s: field box background %v, want the ground %v", tc.name, box, ground.GetBackground())
+		}
+		for _, x := range []int{f.InputX(), f.InputX() + f.Width() + 1} {
+			if got := s.StyleAt(x, 0); got != ground {
+				t.Fatalf("%s: focused bracket at %d style %v, want the label's %v", tc.name, x, got, ground)
+			}
+		}
+		if caret := s.StyleAt(f.InputX()+1, 0).GetBackground(); caret == ground.GetBackground() {
+			t.Fatalf("%s: caret is invisible on the ground %v", tc.name, caret)
+		}
 	}
 }
 
