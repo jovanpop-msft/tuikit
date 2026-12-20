@@ -1006,6 +1006,11 @@ and TabGroup's separate discard flag, without a new host or dependency edge.
 
 ## Editor
 
+- **Read-only applies at mutation boundaries, not only key dispatch.**
+  Host/menu Undo and Redo must leave text and pending history untouched while
+  locked. `SetReadOnly(true)` closes completion before its Enter/Tab route
+  can commit an old offer; unlocking still permits fresh completion and history.
+  `editor_readonly_regression_test.go` covers both paths.
 - **Call `SetIndentWidth` at construction, before any `SetText`** — `SetText`
   expands tabs at the current width, so a later change reads as an edit to a
   host comparing text. A runtime change doesn't re-expand existing text.
