@@ -42,6 +42,10 @@ type InputField struct {
 	// onToolbar draws the label on the toolbar ground instead of the dialog
 	// one, for a field hosted on a toolbar row (a Find or Filter bar).
 	onToolbar bool
+	// toolbarGround, when set, replaces the toolbar ground under the label:
+	// a bar that belongs to a selected tool cell takes that cell's look.
+	toolbarGround    tcell.Style
+	hasToolbarGround bool
 
 	// kind restricts what typing and Paste may insert (SetInputKind). The zero
 	// value, InputText, accepts anything.
@@ -150,6 +154,14 @@ func (f *InputField) RightAligned() bool { return f.rightAligned }
 // SetOnToolbar draws the label on the toolbar ground (MenuBar, Text) rather
 // than the dialog one, for a field hosted on a toolbar row.
 func (f *InputField) SetOnToolbar(v bool) { f.onToolbar = v }
+
+// SetToolbarGround sets the label ground of an on-toolbar field, for a bar
+// painted in something other than MenuBar (theme.StyleToolCellSelected under
+// the cell that opened it). It implies SetOnToolbar(true).
+func (f *InputField) SetToolbarGround(ground tcell.Style) {
+	f.onToolbar = true
+	f.toolbarGround, f.hasToolbarGround = ground, true
+}
 
 // alignPad is how many blank columns Draw puts before the value, and
 // HandleMouse takes off a click's column, so the two agree on where each
@@ -415,8 +427,14 @@ func (f *InputField) inputX() int {
 func (f *InputField) Draw(s tcell.Screen) {
 	p := theme.Active()
 	inputStyle := theme.StyleInput()
+	grounded := f.onToolbar && f.hasToolbarGround && !f.disabled
 	if f.onToolbar {
 		inputStyle = theme.StyleToolbarInput()
+	}
+	if grounded {
+		// The box is part of the bar: its ground, set off only by the
+		// brackets in the label's colour.
+		inputStyle = f.toolbarGround.Bold(false)
 	}
 	if f.disabled {
 		inputStyle = theme.StyleControlDisabled()
@@ -425,6 +443,9 @@ func (f *InputField) Draw(s tcell.Screen) {
 		labelBg, labelFg := p.DialogBg, p.DialogText
 		if f.onToolbar {
 			labelBg, labelFg = p.MenuBar, p.Text
+			if f.hasToolbarGround {
+				labelBg, labelFg = f.toolbarGround.GetBackground(), f.toolbarGround.GetForeground()
+			}
 		}
 		if f.disabled {
 			labelFg = p.DialogTextDim
@@ -432,7 +453,11 @@ func (f *InputField) Draw(s tcell.Screen) {
 				labelFg = p.TextDisabled
 			}
 		}
-		core.DrawText(s, f.rect.X, f.rect.Y, theme.On(labelBg, labelFg), f.label)
+		label := theme.On(labelBg, labelFg)
+		if grounded {
+			label = f.toolbarGround
+		}
+		core.DrawText(s, f.rect.X, f.rect.Y, label, f.label)
 	}
 	ix := f.inputX()
 	borderColor := p.InputBorder
@@ -450,6 +475,11 @@ func (f *InputField) Draw(s tcell.Screen) {
 	// The brackets share the box's ground, so "[ value ]" reads as one block
 	// against whatever surface hosts the field.
 	borderStyle := inputStyle.Foreground(borderColor)
+	if grounded {
+		// BorderActive can be the ground itself (mc's active tab): the
+		// brackets keep the label's style, bold included, focused or not.
+		borderStyle = f.toolbarGround
+	}
 	core.PutRune(s, ix, f.rect.Y, '[', borderStyle)
 	core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', borderStyle)
 
@@ -461,6 +491,10 @@ func (f *InputField) Draw(s tcell.Screen) {
 	}
 	selStyle := theme.StyleInputSelected()
 	cursorStyle := theme.StyleActiveBlock()
+	if grounded {
+		// ActiveBlock can be the ground itself (mc): the caret inverts it.
+		cursorStyle = theme.On(f.toolbarGround.GetForeground(), f.toolbarGround.GetBackground())
+	}
 	hasSel := f.HasSelection()
 	selStart, selEnd := 0, 0
 	if hasSel {

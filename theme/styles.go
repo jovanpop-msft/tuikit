@@ -194,6 +194,16 @@ func StyleInput() tcell.Style {
 	return On(active.InputBg, active.InputFg)
 }
 
+// StyleToolCellSelected is a selected ToolRow cell: the active tab's look on a
+// ToolCellsAsTabs palette, else MenuSelected in bold. A bar a selected cell
+// opened (a Find row) takes the same ground, so the two read as one.
+func StyleToolCellSelected() tcell.Style {
+	if active.ToolCellsAsTabs {
+		return StyleTitleActive()
+	}
+	return StyleMenuSelected().Bold(true)
+}
+
 // StyleToolbarInput is a text field's box on a toolbar row: ToolbarInputBg/Fg,
 // or the ordinary input colours when the palette leaves them unset.
 func StyleToolbarInput() tcell.Style {

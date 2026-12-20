@@ -47,6 +47,15 @@ type ToolCell struct {
 	// MinWidth reserves label-field columns including padding, not the number.
 	MinWidth int
 
+	// AlignRight pins the cell to the row's right edge. Only the trailing
+	// run of placed cells that all set it is pinned, and only when nothing
+	// overflowed into More; LayoutWithText's text then sits between the two
+	// groups. A Uniform layout ignores it.
+	AlignRight bool
+	// Link underlines the label, for a command that opens something
+	// elsewhere (a new panel, a browser) rather than acting in place.
+	Link bool
+
 	// Reason is what to tell the user when they click the cell while it is
 	// disabled — the rights they are missing, typically. Swallowing the click
 	// silently is the thing the context-gating rule exists to prevent. Empty
@@ -147,6 +156,7 @@ type ToolRow struct {
 	prefixHidden bool
 	uniformed    bool
 	textEnd      int
+	pinStart     int // X of the first AlignRight-pinned cell; 0 when none
 	rect         core.Rect
 	focused      bool
 	focus        int
@@ -259,6 +269,7 @@ func (tr *ToolRow) LayoutWithText(r core.Rect, prefix, text string, reserveText 
 	if r.H <= 0 {
 		r.W = 0
 	}
+	full := r
 	if reserveText && text != "" {
 		keep := tr.cellWidth(ToolCell{Label: Strings.More}) + 1
 		for _, cell := range tr.Cells {
@@ -271,6 +282,17 @@ func (tr *ToolRow) LayoutWithText(r core.Rect, prefix, text string, reserveText 
 		r.W -= reserve
 	}
 	tr.textEnd = tr.Layout(r, prefix)
+	if tr.pinStart > 0 && full.Right() > r.Right() {
+		// The reserve was cut from the right: the pinned cells still belong
+		// at the full row's edge, the reserved columns between the groups.
+		shift := full.Right() - r.Right()
+		for i := range tr.Cells {
+			if c := &tr.Cells[i]; c.AlignRight && !c.Rect.IsZero() && c.Rect.X >= tr.pinStart {
+				c.Rect.X += shift
+			}
+		}
+		tr.pinStart += shift
+	}
 	return tr.textEnd
 }
 
@@ -283,7 +305,7 @@ func (tr *ToolRow) FittedText(r core.Rect, text string, truncate bool) string {
 	if r.H != 1 {
 		return ""
 	}
-	width := max(r.Right()-tr.textEnd-1, 0)
+	width := max(tr.textLimit(r)-tr.textEnd-1, 0)
 	if core.DisplayWidth(text) <= width {
 		return text
 	}
@@ -306,8 +328,24 @@ func (tr *ToolRow) DrawWithText(s tcell.Screen, r core.Rect, prefix, text string
 		core.DrawTextClipped(s, r.X+1, r.Y, max(r.W-2, 0), style, prefix)
 	}
 	if text = tr.FittedText(r, text, reserveText); text != "" {
-		core.DrawTextRight(s, tr.textEnd, r.Y, max(r.Right()-tr.textEnd-1, 0), style, text)
+		width := max(tr.textLimit(r)-tr.textEnd-1, 0)
+		if tr.pinStart > 0 {
+			// The right edge belongs to the pinned cells: the text follows
+			// the left group instead of floating against them.
+			core.DrawTextClipped(s, tr.textEnd, r.Y, width, style, text)
+		} else {
+			core.DrawTextRight(s, tr.textEnd, r.Y, width, style, text)
+		}
 	}
+}
+
+// textLimit is the column the right text must end before: the first pinned
+// AlignRight cell, else r's right edge.
+func (tr *ToolRow) textLimit(r core.Rect) int {
+	if tr.pinStart > 0 {
+		return tr.pinStart
+	}
+	return r.Right()
 }
 
 // Uniformed reports whether the last Layout placed the row as Uniform slots.
@@ -583,7 +621,7 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 	}
 	end := tr.layoutPacked(r, prefix, false)
 	if len(tr.Hidden) == 0 || !slices.ContainsFunc(tr.Cells, func(c ToolCell) bool { return len(c.Shorts) > 0 }) {
-		return end
+		return tr.pinRight(r, end)
 	}
 	hidden := len(tr.Hidden)
 	tr.clearLayout()
@@ -591,7 +629,46 @@ func (tr *ToolRow) Layout(r core.Rect, prefix string) int {
 		tr.clearLayout()
 		end = tr.layoutPacked(r, prefix, false)
 	}
-	return end
+	return tr.pinRight(r, end)
+}
+
+// pinRight moves the trailing run of placed AlignRight cells against r's
+// right edge, keeping the one-column margin the left edge has, and returns
+// the end of the cells left in place. A row with More pins nothing: More
+// must stay last.
+func (tr *ToolRow) pinRight(r core.Rect, end int) int {
+	if !tr.More.Rect.IsZero() {
+		return end
+	}
+	first, last := -1, -1
+	for i := len(tr.Cells) - 1; i >= 0; i-- {
+		c := tr.Cells[i]
+		if c.Rect.IsZero() {
+			continue
+		}
+		if !c.AlignRight {
+			break
+		}
+		first = i
+		if last < 0 {
+			last = i
+		}
+	}
+	if first < 0 {
+		return end
+	}
+	start := tr.Cells[first].Rect.X
+	delta := r.Right() - 1 - tr.Cells[last].Rect.Right()
+	if delta < 0 {
+		return end
+	}
+	for i := first; i <= last; i++ {
+		if !tr.Cells[i].Rect.IsZero() {
+			tr.Cells[i].Rect.X += delta
+		}
+	}
+	tr.pinStart = start + delta
+	return start
 }
 
 // LayoutCompact uses Layout's uniform slots when they fit, otherwise shortens
@@ -651,7 +728,7 @@ func (tr *ToolRow) LayoutCompact(r core.Rect, prefix string) (end int) {
 
 // clearLayout forgets the last Layout's placement.
 func (tr *ToolRow) clearLayout() {
-	tr.More, tr.Hidden, tr.prefixHidden = ToolCell{}, nil, false
+	tr.More, tr.Hidden, tr.prefixHidden, tr.pinStart = ToolCell{}, nil, false, 0
 	for i := range tr.Cells {
 		tr.Cells[i].Rect, tr.Cells[i].shown = core.Rect{}, ""
 	}
@@ -978,12 +1055,21 @@ func (tr *ToolRow) DrawWithStyle(s tcell.Screen, r core.Rect, barStyle tcell.Sty
 		// The menu-bar ground, not barStyle: on the toolbar a cell reads as an
 		// inactive tab, and on another host row it stays a visible chip.
 		cell := theme.StyleMenuBar()
-		tr.drawStyled(s, r, barStyle, cell, theme.StyleTitleActive(),
+		tr.drawStyled(s, r, barStyle, cell, theme.StyleToolCellSelected(),
 			cell.Foreground(p.TextDisabled), disabled, moreDim)
 		return
 	}
-	tr.drawStyled(s, r, barStyle, theme.StyleTooltip(), theme.StyleMenuSelected().Bold(true),
+	tr.drawStyled(s, r, barStyle, theme.StyleTooltip(), theme.StyleToolCellSelected(),
 		theme.StyleTooltip().Foreground(p.TextDim), disabled, moreDim)
+}
+
+// DrawOnGround paints the cells as plain text on ground, with no chip of their
+// own: for a bar that already has its own look (a Find row under its selected
+// cell), where chips with gaps between them break the bar into pieces.
+// Disabled cells are dimmed and selected or focused ones bold.
+func (tr *ToolRow) DrawOnGround(s tcell.Screen, r core.Rect, ground tcell.Style, disabled func(int) bool, moreDim bool) {
+	plain := ground.Bold(false)
+	tr.drawStyled(s, r, plain, plain, plain.Bold(true), plain.Dim(true), disabled, moreDim)
 }
 
 // DrawStatus paints a status-action row with palette-owned bar and button colors.
@@ -1038,10 +1124,19 @@ func (tr *ToolRow) drawCell(s tcell.Screen, i int, style, barStyle tcell.Style) 
 		c.Rect.X += n
 		c.Rect.W -= n
 		core.FillRect(s, c.Rect, ' ', style)
-		core.DrawText(s, c.Rect.X, c.Rect.Y, style, c.text())
+		core.DrawText(s, c.Rect.X, c.Rect.Y, labelStyle(c, style), c.text())
 		return
 	}
 	drawToolCell(s, c, style)
+}
+
+// labelStyle is the style a cell's label text takes: underlined for a Link.
+// Only the text, not the padding, so the cell reads as a link, not a bar.
+func labelStyle(c ToolCell, style tcell.Style) tcell.Style {
+	if c.Link {
+		return style.Underline(true)
+	}
+	return style
 }
 
 // cell is Cells[i], or More for i < 0.
@@ -1092,7 +1187,7 @@ func (tr *ToolRow) position(i int) int {
 // padding.
 func drawToolCell(s tcell.Screen, c ToolCell, style tcell.Style) {
 	core.FillRect(s, c.Rect, ' ', style)
-	core.DrawText(s, c.Rect.X+1, c.Rect.Y, style, c.text())
+	core.DrawText(s, c.Rect.X+1, c.Rect.Y, labelStyle(c, style), c.text())
 }
 
 // runLabel is a cell's label as Run's refusal names it: without the trailing
