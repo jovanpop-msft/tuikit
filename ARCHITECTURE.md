@@ -100,6 +100,21 @@ are visible. Hiding retires captured actions. The parent supplies allocation,
 the shared menu and already-fresh presses. Refresh inline spans before painting
 and layout, not during input against previously painted geometry.
 
+## Dialog dropdown bindings
+
+`widgets.BindDropDown` binds typed options and a label function to an existing
+`DropDown`. Keep that actual child in the form or focus ring. The binding owns
+its items and `OnChange`; do not overwrite either independently. It snapshots
+offered values and maps the child's sole selected index back to typed identity.
+`Selected` distinguishes an empty list from a zero-valued option; `Select`
+silently selects the first matching value and leaves a missing value unchanged.
+`SetValues` silently resets to the first option and closes the old popup.
+
+`OnChange` follows native immediate arrow-browsing semantics, not an accepted
+toolbar state: Escape closes without rolling back. The child retains rendering,
+focus, overlay geometry and gesture ownership. Offered values, unavailable-value
+fallbacks, validation and persistence belong to the host.
+
 ## Threading
 
 tuikit does no locking. Every widget, and every package-level setting
