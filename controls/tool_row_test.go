@@ -1578,3 +1578,319 @@ func TestToolRowDrawWithStyleChangesOnlyTheBar(t *testing.T) {
 		t.Fatal("custom bar style changed a button or overflow style")
 	}
 }
+
+// TestOverflowMenuResolvesIdentifiedCellsLive (D1): a More item built from a
+// cell with an ID acts on the row's live cell of that ID, at whatever index.
+// While no cell has the ID the item is disabled and inert.
+func TestOverflowMenuResolvesIdentifiedCellsLive(t *testing.T) {
+	tr := newTestToolRow("First action", "Pause")
+	paused, retried, resumed := false, false, false
+	tr.Cells[1].ID = "pause"
+	tr.Cells[1].Action = func() { paused = true }
+	r := core.Rect{W: 12, H: 1}
+	tr.Layout(r, "")
+	var menu recordingMenu
+	tr.OverflowMenu(&menu, r)
+	if len(menu.items) != 2 || !menu.items[1].enabled() {
+		t.Fatal("fixture did not overflow an enabled Pause")
+	}
+	first := tr.Cells[0]
+	retry := ToolCell{ID: "retry", Label: "Retry", Action: func() { retried = true }}
+	tr.Cells = append(tr.Cells[:0], first, retry)
+	if menu.items[1].enabled() {
+		t.Error("the open menu still offers Pause after Retry replaced it")
+	}
+	menu.items[1].Action()
+	if paused || retried || menu.items[1].NoteText() != "" {
+		t.Errorf("the stale Pause item ran (paused %v, retried %v) or has note %q", paused, retried, menu.items[1].NoteText())
+	}
+
+	tr.Cells = append(tr.Cells[:0], ToolCell{ID: "pause", Label: "Continue", Disabled: true, Reason: "busy", Action: func() { resumed = true }}, retry)
+	if menu.items[1].enabled() {
+		t.Error("the item ignores the live cell's Disabled")
+	}
+	tr.Cells[0].Reason = "stopped"
+	if got := menu.items[1].NoteText(); got != "stopped" {
+		t.Errorf("note %q, want the live cell's Reason %q", got, "stopped")
+	}
+	tr.Cells[0].Disabled = false
+	menu.items[1].Action()
+	if !resumed || paused {
+		t.Errorf("the item ran resumed %v, paused %v; want the live cell's action", resumed, paused)
+	}
+
+	// The row shrinks below the item's index (C10 T27).
+	resumed = false
+	tr.Cells = []ToolCell{first}
+	menu.items[1].Action()
+	if menu.items[1].enabled() || menu.items[1].NoteText() != "" || resumed {
+		t.Error("the item acts after the row lost its cell")
+	}
+}
+
+// TestOverflowItemsNoteFollowsLiveReason (D2): a cell with an ID and no Gate
+// stays withheld while the row's reason for it changes; the same open More
+// menu, drawn again without a reopen, names the new reason.
+func TestOverflowItemsNoteFollowsLiveReason(t *testing.T) {
+	tr := newTestToolRow("Search", "Recycle")
+	tr.Cells[1].ID = "recycle"
+	why := ""
+	tr.Disabled = func(i int) bool { return i == 1 }
+	tr.Reason = func(i int) string {
+		if i == 1 {
+			return why
+		}
+		return ""
+	}
+	for w := 30; w > 0 && !(slices.Equal(tr.Hidden, []int{1}) && !tr.More.Rect.IsZero()); w-- {
+		tr.Layout(core.Rect{W: w, H: 1}, "")
+	}
+	if !slices.Equal(tr.Hidden, []int{1}) || tr.More.Rect.IsZero() {
+		t.Fatalf("hidden %v, More %+v; want Recycle behind More", tr.Hidden, tr.More.Rect)
+	}
+	cm := &ContextMenu{}
+	tr.OverflowMenu(cm, core.Rect{})
+	recycleRow := func() string {
+		s := tuikittest.NewScreen(60, 10)
+		cm.DrawOverlay(s)
+		if y := s.RowOf("Recycle"); y >= 0 {
+			return s.Row(y)
+		}
+		t.Fatal("the open menu draws no Recycle row")
+		return ""
+	}
+	if row := recycleRow(); strings.Contains(row, "sysadmin") {
+		t.Fatalf("Recycle row %q names a reason the row does not give yet", row)
+	}
+	why = "Requires sysadmin"
+	if row := recycleRow(); !strings.Contains(row, why) {
+		t.Errorf("the open menu still draws Recycle as %q, want the live reason %q", row, why)
+	}
+}
+
+// TestOverflowMenuUnkeyedItemIsPositional (C8 F1): an open item for a cell
+// without an ID behaves as before IDs. A gate-less item reads Disabled from
+// the cell now at its index, so it is enabled again when the cell is (a busy
+// state that ends), and an in-place replacement lends its Disabled state. The
+// Action, the Note and the row's Disabled are those of when More opened. A
+// keyed cell in the same menu does not change this (C10 T11).
+func TestOverflowMenuUnkeyedItemIsPositional(t *testing.T) {
+	tr := newTestToolRow("First action", "Original", "Keyed")
+	ran, other := 0, false
+	tr.Cells[1].Action = func() { ran++ }
+	tr.Cells[1].Disabled, tr.Cells[1].Reason = true, "busy"
+	tr.Cells[2].ID = "keyed"
+	r := core.Rect{W: 12, H: 1}
+	tr.Layout(r, "")
+	menu := &recordingMenu{}
+	tr.OverflowMenu(menu, r)
+	if len(menu.items) != 3 || menu.items[1].enabled() {
+		t.Fatal("fixture did not overflow a withheld Original")
+	}
+	item := menu.items[1]
+	tr.Cells[1].Disabled = false
+	if !item.enabled() {
+		t.Fatal("the open item stays withheld after its cell was enabled")
+	}
+	item.Action()
+	if ran != 1 {
+		t.Fatalf("the re-enabled item ran %d times, want 1", ran)
+	}
+	tr.Cells[1] = ToolCell{Label: "Replacement", Disabled: true, Reason: "other", Action: func() { other = true }}
+	if item.enabled() || item.NoteText != nil || item.Note != "busy" {
+		t.Errorf("enabled %v, note %q; want withheld by the replacement with the open-time note", item.enabled(), item.Note)
+	}
+	tr.Cells[1].Disabled = false
+	tr.Disabled = func(int) bool { return true }
+	item.Action()
+	if ran != 2 || other {
+		t.Errorf("ran %d, replacement %v; want the open-time Action under the open-time row gate", ran, other)
+	}
+}
+
+// TestOverflowMenuItemReadsRowGateLive (basic C1 fix 1): an open More item
+// for a cell with an ID asks the row's Disabled and Reason as they are now.
+func TestOverflowMenuItemReadsRowGateLive(t *testing.T) {
+	tr := newTestToolRow("First action", "Original")
+	ran := 0
+	tr.Cells[1].ID = "original"
+	tr.Cells[1].Action = func() { ran++ }
+	tr.Disabled = func(i int) bool { return i == 1 }
+	r := core.Rect{W: 12, H: 1}
+	tr.Layout(r, "")
+	var menu recordingMenu
+	tr.OverflowMenu(&menu, r)
+	if len(menu.items) != 2 || menu.items[1].enabled() {
+		t.Fatal("fixture did not overflow a withheld Original")
+	}
+	item := menu.items[1]
+	tr.Disabled = func(int) bool { return false }
+	item.Action()
+	if !item.enabled() || ran != 1 {
+		t.Fatalf("enabled %v, ran %d; want the row's new gate to offer and run the item", item.enabled(), ran)
+	}
+	tr.Disabled = func(i int) bool { return i == 1 }
+	tr.Reason = func(int) string { return "new reason" }
+	item.Action()
+	if item.enabled() || item.NoteText() != "new reason" || ran != 1 {
+		t.Errorf("enabled %v, note %q, ran %d; want withheld for the row's new reason", item.enabled(), item.NoteText(), ran)
+	}
+}
+
+// TestMenuRowClampedSuffixPolicy (basic C1-2, C3 fix 1, C8 F4): a box clamped
+// narrower than label plus suffix keeps the label whole. A note is clipped
+// after one gap; a shortcut or ▸ is drawn whole after one gap, else omitted,
+// so it never shows a different chord or touches the label.
+func TestMenuRowClampedSuffixPolicy(t *testing.T) {
+	bookmark := MenuItem{Label: "Toggle Bookmark", Shortcut: "Ctrl+F2"}
+	checked := bookmark
+	checked.Checked = func() bool { return true }
+	cases := []struct {
+		item    MenuItem
+		screenW int
+		want    string
+	}{
+		{MenuItem{Label: "Recycle...", Enabled: func() bool { return false }, Note: "Requires sysadmin."}, 16, "Recycle... R"},
+		{bookmark, 27, "Toggle Bookmark Ctrl+F2"},
+		{bookmark, 26, "Toggle Bookmark"},
+		{checked, 27, MenuTick + " Toggle Bookmark"},
+		{MenuItem{Label: "Export", Sub: []MenuItem{{Label: "CSV"}}}, 11, "Export"},
+	}
+	for _, c := range cases {
+		cm := &ContextMenu{}
+		cm.Show(0, 0, []MenuItem{c.item})
+		s := tuikittest.NewScreen(c.screenW, 6)
+		cm.DrawOverlay(s)
+		y := s.RowOf(c.item.Label)
+		if y < 0 {
+			t.Fatalf("%s: no row:\n%s", c.item.Label, s.Snapshot())
+		}
+		if got := strings.Trim(s.Row(y), "│ "); got != c.want {
+			t.Errorf("%s in %d columns draws %q, want %q", c.item.Label, c.screenW, got, c.want)
+		}
+	}
+}
+
+// TestMenuRowClippedWideNoteStaysRightAligned (basic C3 fix 2): a note clipped before a
+// wide glyph ends at the box's right inset, not one blank column short.
+func TestMenuRowClippedWideNoteStaysRightAligned(t *testing.T) {
+	s := tuikittest.NewScreen(8, 1)
+	item := MenuItem{Label: "X"}
+	drawMenuRow(s, 0, 0, 8, 0, item, menuRowState{suffix: "A界B", note: true}, false, tcell.StyleDefault)
+	if got := s.RuneAt(5, 0); got != 'A' {
+		t.Errorf("column 5 = %q, want the clipped note %q flush right: %q", got, 'A', s.Row(0))
+	}
+}
+
+// TestOverflowItemsDuplicateIDStaysOnItsOwnCell (basic C1 fix 3, C5 fix C):
+// with two cells sharing an ID the item acts on its own cell while that keeps
+// the ID, so label, gate, note and action agree; else on the first with it.
+func TestOverflowItemsDuplicateIDStaysOnItsOwnCell(t *testing.T) {
+	tr := newTestToolRow("Go first", "Go second")
+	ran := ""
+	tr.Cells[0].ID, tr.Cells[1].ID = "go", "go"
+	tr.Cells[0].Action = func() { ran = "first" }
+	tr.Cells[1].Action = func() { ran = "second" }
+	tr.Cells[1].Disabled, tr.Cells[1].Reason = true, "second only"
+	tr.Hidden = []int{1}
+	items := tr.OverflowItems(nil, nil, tr.RunCell)
+	if it := items[0]; it.Label != "Go second" || it.enabled() || it.Note != "second only" {
+		t.Errorf("item %q enabled %v, note %q; want Go second's state", it.Label, it.enabled(), it.Note)
+	}
+	items[0].Action()
+	if ran != "" {
+		t.Errorf("withheld Go second's item ran %q", ran)
+	}
+	tr.Cells[1].Disabled = false
+	items[0].Action()
+	if ran != "second" {
+		t.Errorf("item ran %q, want its own cell", ran)
+	}
+	tr.Cells[1].ID = ""
+	items[0].Action()
+	if ran != "first" {
+		t.Errorf("after its cell lost the ID the item ran %q, want the first with it", ran)
+	}
+}
+
+// TestOverflowItemAbsentIDDrawsNoShortcut (C8 F2): a numbered More item whose
+// cell ID no row cell has any more is grey without its Alt+N shortcut, and
+// shows it again once a cell has the ID.
+func TestOverflowItemAbsentIDDrawsNoShortcut(t *testing.T) {
+	tr := newTestToolRow("First action", "Pause")
+	tr.Numbered = true
+	tr.Cells[1].ID = "pause"
+	tr.Hidden = []int{1}
+	cm := &ContextMenu{}
+	cm.Show(0, 0, tr.OverflowItems(nil, nil, tr.RunCell))
+	row := func() string {
+		s := tuikittest.NewScreen(40, 6)
+		cm.DrawOverlay(s)
+		y := s.RowOf("Pause")
+		if y < 0 {
+			t.Fatalf("no Pause row:\n%s", s.Snapshot())
+		}
+		return s.Row(y)
+	}
+	if r := row(); !strings.Contains(r, "Alt+2") {
+		t.Fatalf("fixture row %q lacks Alt+2", r)
+	}
+	tr.Cells[1].ID = "retry"
+	if r := row(); strings.Contains(r, "Alt+2") {
+		t.Errorf("absent item row %q still draws its shortcut", r)
+	}
+	tr.Cells[0].ID = "pause"
+	if r := row(); !strings.Contains(r, "Alt+2") {
+		t.Errorf("present again, row %q lacks Alt+2", r)
+	}
+}
+
+// TestToolRowShowMenuOpensAtMenuAnchor: ShowMenu pops a cell's own menu under
+// the cell, or under More while the cell is folded into it. A nil menu is
+// ignored.
+func TestToolRowShowMenuOpensAtMenuAnchor(t *testing.T) {
+	tr := newTestToolRow("Go", "Second action")
+	r := core.Rect{X: 3, Y: 2, H: 1}
+	for r.W = 30; r.W > 0 && !slices.Equal(tr.Hidden, []int{1}); r.W-- {
+		tr.Layout(r, "")
+	}
+	if tr.Cells[0].Rect.IsZero() || tr.More.Rect.IsZero() {
+		t.Fatalf("hidden %v, More %+v; want Second action behind More", tr.Hidden, tr.More.Rect)
+	}
+	items := []MenuItem{{Label: "Item"}}
+	tr.ShowMenu(nil, 0, r, items)
+	for i, under := range []core.Rect{tr.Cells[0].Rect, tr.More.Rect} {
+		var menu recordingMenu
+		tr.ShowMenu(&menu, i, r, items)
+		if menu.x != under.X || menu.y != under.Y+1 || len(menu.items) != 1 {
+			t.Errorf("cell %d: menu at (%d,%d) with %d items, want (%d,%d)", i, menu.x, menu.y, len(menu.items), under.X, under.Y+1)
+		}
+	}
+}
+
+// TestToolRowRunID (C10 T13-T15): RunID runs the first cell with the ID
+// through the row's gate, so a withheld cell reports its reason and does not
+// run. An empty ID runs nothing, also not a cell without an ID.
+func TestToolRowRunID(t *testing.T) {
+	tr := newTestToolRow("Plain", "Go first", "Go second")
+	ran, said := "", ""
+	tr.Status = func(s string) { said = s }
+	for i, c := range tr.Cells {
+		tr.Cells[i].Action = func() { ran = c.Label }
+	}
+	tr.Cells[1].ID, tr.Cells[2].ID = "go", "go"
+	tr.RunID("")
+	if ran != "" {
+		t.Errorf("RunID(\"\") ran %q", ran)
+	}
+	tr.RunID("go")
+	if ran != "Go first" {
+		t.Errorf("ran %q, want only the first cell with the ID", ran)
+	}
+	ran = ""
+	tr.Cells[1].Disabled, tr.Cells[1].Reason = true, "why"
+	tr.RunID("go")
+	if ran != "" || said != "Go first: why" {
+		t.Errorf("withheld cell: ran %q, status %q; want no run and its reason", ran, said)
+	}
+}

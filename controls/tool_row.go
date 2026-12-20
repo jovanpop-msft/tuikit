@@ -59,6 +59,12 @@ type ToolCell struct {
 	// on the row and still accept clicks on it.
 	Rect core.Rect
 
+	// ID, when set, names the cell's command: an open More item for the cell
+	// acts on the live cell with that ID (see OverflowMenu), and RunID runs
+	// the row's first cell with it. A cell without an ID is positional: its
+	// open More item can take the Disabled state of an in-place replacement.
+	ID string
+
 	// shown is the label Layout chose to draw (Label or one of Shorts).
 	shown string
 }
@@ -454,8 +460,18 @@ func (tr *ToolRow) RunPosition(position int, menu MenuShower, fallback core.Rect
 
 // OverflowMenu shows the More menu (OverflowItems through the row's own gate,
 // each item running through RunCell) on menu, anchored under More or at
-// fallback's top-left (MenuAnchor). Actions are captured when opened; disabled
-// and reason gates stay live. A nil menu is ignored.
+// fallback's top-left (MenuAnchor). A nil menu is ignored.
+//
+// An item for a cell without an ID (ToolCell.ID) is positional, as before IDs:
+// its label, Action and Gate, and the row's Disabled and Reason functions, are
+// those of when More opened. Without row functions a gated item keeps its
+// open-time Disabled and Reason, and a gate-less one reads the Disabled field
+// of the cell now at its index, its Note fixed at opening; so an in-place
+// replacement can lend the item its Disabled state.
+//
+// An item for a cell with an ID acts on the live row's cell of that ID: its
+// own slot while that keeps the ID, else the first, and it is inert while
+// none has it. It asks the row's current Disabled and Reason.
 func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 	if menu == nil {
 		return
@@ -484,6 +500,26 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 		}
 	}
 	items := snapshot.OverflowItems(nil, nil, snapshot.RunCell)
+	if slices.ContainsFunc(snapshot.Hidden, func(i int) bool { return snapshot.Cells[i].ID != "" }) {
+		disabled := func(i int) bool {
+			if tr.Disabled != nil {
+				return tr.Disabled(i)
+			}
+			return tr.Cells[i].Disabled
+		}
+		reason := func(i int) string {
+			if tr.Reason != nil {
+				return tr.Reason(i)
+			}
+			return tr.Cells[i].Reason
+		}
+		live := tr.OverflowItems(disabled, reason, tr.RunCell)
+		for k, i := range snapshot.Hidden {
+			if snapshot.Cells[i].ID != "" {
+				items[k] = live[k]
+			}
+		}
+	}
 	if tr.OverflowAbove {
 		y = max(0, y-len(items)-3)
 	}
@@ -781,6 +817,34 @@ func (tr *ToolRow) MenuAnchor(i int, fallback core.Rect) (x, y int) {
 	return r.X, r.Y + 1
 }
 
+// RunID runs the row's first cell with id through RunCell, whether or not that
+// cell is withheld (RunCell then reports why). With two cells of one ID it
+// never tries the second, though an open More item for the second acts on its
+// own cell. It does nothing when no cell has id.
+func (tr *ToolRow) RunID(id string) {
+	if i := tr.cellByID(id); i >= 0 {
+		tr.RunCell(i)
+	}
+}
+
+// cellByID is the index of the row's first cell with id, or -1.
+func (tr *ToolRow) cellByID(id string) int {
+	if id == "" {
+		return -1
+	}
+	return slices.IndexFunc(tr.Cells, func(c ToolCell) bool { return c.ID == id })
+}
+
+// ShowMenu pops items on menu for cell i, at MenuAnchor(i, fallback). A nil
+// menu is ignored.
+func (tr *ToolRow) ShowMenu(menu MenuShower, i int, fallback core.Rect, items []MenuItem) {
+	if menu == nil {
+		return
+	}
+	x, y := tr.MenuAnchor(i, fallback)
+	menu.Show(x, y, items)
+}
+
 // OverflowItems builds the menu behind More: one entry per hidden cell, each
 // carrying the gate its cell would have — and its reason as the item's Note,
 // which a MenuItem shows precisely while it is disabled, so a withheld action
@@ -807,7 +871,8 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		// for a state the cell isn't in (Query Store's returns the permission text
 		// whenever the login can't force a plan, including for cells that don't need
 		// it), and an enabled item never shows its note anyway. Value-bound gates
-		// additionally supply a live note for state changes while the menu is open.
+		// and cells with an ID additionally supply a live note for state changes
+		// while the menu is open.
 		note := ""
 		if disabled(i) {
 			note = reason(i)
@@ -820,6 +885,29 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		}
 		if tr.Cells[i].Gate != nil {
 			item.NoteText = func() string { return reason(i) }
+		}
+		if id := tr.Cells[i].ID; id != "" {
+			// at is the live cell of the ID (OverflowMenu), or -1 while none
+			// has it; the item is then inert and draws no shortcut.
+			at := func() int {
+				if i < len(tr.Cells) && tr.Cells[i].ID == id {
+					return i
+				}
+				return tr.cellByID(id)
+			}
+			item.Enabled = func() bool { j := at(); return j >= 0 && !disabled(j) }
+			item.NoteText = func() string {
+				if j := at(); j >= 0 {
+					return reason(j)
+				}
+				return ""
+			}
+			item.Action = func() {
+				if j := at(); j >= 0 {
+					run(j)
+				}
+			}
+			item.absent = func() bool { return at() < 0 }
 		}
 		if tr.Numbered {
 			number := strconv.Itoa(i + 1)

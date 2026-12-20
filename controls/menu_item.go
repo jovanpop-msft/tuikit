@@ -27,6 +27,11 @@ type MenuItem struct {
 	// otherwise go. See menuCascade (menu_box.go).
 	Sub []MenuItem
 
+	// absent, when set and true, says the item has nothing to act on (an
+	// overflow item whose cell ID no row cell has); a disabled absent item
+	// draws no shortcut, since its key would act on nothing.
+	absent func() bool
+
 	// Note is shown in the shortcut column *while the item is disabled*, to say
 	// why. A disabled item can't be selected or activated, so no keypress or click
 	// is left to answer with a status message; without this, an item withheld for
@@ -168,11 +173,15 @@ func stepSelectableItem(items []MenuItem, from, dir int) int {
 // for a submenu, otherwise its shortcut. An item with a submenu has no shortcut
 // of its own (activating it only opens the submenu), but a disabled one shows
 // its note in place of the marker.
-func menuRowSuffix(it MenuItem) string { return rowSuffix(it, it.enabled()) }
+func menuRowSuffix(it MenuItem) string {
+	suffix, _ := rowSuffix(it, it.enabled())
+	return suffix
+}
 
 // rowSuffix is menuRowSuffix with the item's Enabled already evaluated, so a
-// draw calls each predicate once (menuBox.measure).
-func rowSuffix(it MenuItem, enabled bool) string {
+// draw calls each predicate once (menuBox.measure). note reports that the
+// suffix is the disabled-reason note.
+func rowSuffix(it MenuItem, enabled bool) (suffix string, note bool) {
 	// The note outranks the ▸: a disabled cascade cannot be opened, so its
 	// marker points at a submenu the user will never see and the note is the
 	// only thing left that says why the item is grey.
@@ -182,13 +191,16 @@ func rowSuffix(it MenuItem, enabled bool) string {
 			note = it.NoteText()
 		}
 		if note != "" {
-			return note
+			return note, true
 		}
 	}
-	if len(it.Sub) > 0 {
-		return "▸"
+	if !enabled && it.absent != nil && it.absent() {
+		return "", false
 	}
-	return it.Shortcut
+	if len(it.Sub) > 0 {
+		return "▸", false
+	}
+	return it.Shortcut, false
 }
 
 // menuRowStyles returns the label and suffix styles for one item — disabled
@@ -229,7 +241,17 @@ func drawMenuRow(s tcell.Screen, x, y, w, mark int, item MenuItem, st menuRowSta
 	}
 	core.DrawTextClipped(s, x+2+mark, y, w-4-mark, labelStyle, item.Label)
 	if st.suffix != "" {
-		sx := x + w - 1 - core.DisplayWidth(st.suffix) - 1
-		core.DrawText(s, sx, y, suffixStyle, st.suffix)
+		// The label outranks the suffix in a box clamped narrower than both.
+		// A note is clipped to the columns after the label and one gap; a
+		// shortcut or ▸ is drawn whole if it fits after the label and one
+		// gap, else omitted, since a cut chord would name a different key.
+		room := w - 4 - mark - core.DisplayWidth(item.Label)
+		sw := core.DisplayWidth(st.suffix)
+		if st.note {
+			sw = core.ClippedTextWidth(st.suffix, room-1)
+		}
+		if sw > 0 && sw < room {
+			core.DrawTextClipped(s, x+w-2-sw, y, sw, suffixStyle, st.suffix)
+		}
 	}
 }
