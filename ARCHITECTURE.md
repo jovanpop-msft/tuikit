@@ -924,6 +924,14 @@ keyboard cell to More, or to the first placed cell when More is absent.
 `Menu` supplies the existing popup host, which retains overlay routing/lifetime.
 FocusFirst/FocusLast select entry cells without taking the parent's focus slot.
 Overflow callbacks retain the row's cell binding when the host rebinds its Cells.
+A More item for a cell with `ToolCell.ID` acts on the live cell of that ID (its
+own slot while that keeps the ID, else the first), asks the row's current
+Disabled and Reason, and is inert, without its shortcut, while none has it.
+An item without an ID stays positional, as before IDs (`OverflowMenu`).
+`RunID(id)` runs the first cell with the ID through RunCell.
+A menu row clips a note, and draws a shortcut or ▸ only with one column of
+gap after the label.
+`ShowMenu(menu, cell, fallback, items)` pops a cell's own menu at `MenuAnchor`.
 Selection styling remains action state, not a second keyboard focus authority.
 
 Form.DismissPreview clears only passive value previews when a composition handles

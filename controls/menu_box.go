@@ -47,6 +47,7 @@ type menuRowState struct {
 	enabled bool
 	checked bool
 	suffix  string
+	note    bool // suffix is the disabled-reason note, not a shortcut or ▸
 }
 
 // measure evaluates every item's state for this draw and returns the box
@@ -57,7 +58,7 @@ func (b *menuBox) measure(minW int) int {
 	w := minW
 	for _, it := range b.items {
 		st := menuRowState{enabled: it.enabled(), checked: it.checked()}
-		st.suffix = rowSuffix(it, st.enabled)
+		st.suffix, st.note = rowSuffix(it, st.enabled)
 		b.rows = append(b.rows, st)
 		w = max(w, menuRowWidth(b.mark, it.Label, st.suffix))
 	}
