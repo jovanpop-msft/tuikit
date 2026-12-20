@@ -109,6 +109,9 @@ offered values and maps the child's sole selected index back to typed identity.
 `Selected` distinguishes an empty list from a zero-valued option; `Select`
 silently selects the first matching value and leaves a missing value unchanged.
 `SetValues` silently resets to the first option and closes the old popup.
+`RefreshLabels` silently rebuilds labels for the same offered values, preserving
+the actual child's selected index and closing its old popup. It retains the
+child's original held-press latch, so a held click cannot reopen the refresh.
 
 `OnChange` follows native immediate arrow-browsing semantics, not an accepted
 toolbar state: Escape closes without rolling back. The child retains rendering,
