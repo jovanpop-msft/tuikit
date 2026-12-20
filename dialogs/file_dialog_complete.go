@@ -68,6 +68,12 @@ func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
 	if common == "" {
 		return false
 	}
+	// A bare drive ("C:" from "C:Win") was searched at its root; build from that
+	// root too, or "C:Windows\" stays drive-relative and Enter resolves it against
+	// the current folder.
+	if isBareDrive(dirPart) && fs.IsAbs(dirPart) {
+		dirPart = searchDir
+	}
 	completed := dirPart + common
 	// The listing already says whether the one match is a directory; an Exists
 	// probe would be another round trip that blocks the event loop on a remote host.
