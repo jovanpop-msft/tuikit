@@ -534,6 +534,9 @@ const (
 	editorPopupItem
 	// editorPopupBar drags the completion popup's scrollbar thumb.
 	editorPopupBar
+	// editorInert holds a press that already acted (a gutter or triple-click
+	// block): its resends must not move the cursor out of the block.
+	editorInert
 )
 
 // pressText is a fresh Button1 press on the text at (row, col), shared by both
@@ -548,20 +551,39 @@ const (
 // selection for the whole drag, best-effort since terminals vary in reporting
 // it, and never in wrap mode, which breaks the fixed rune columns a block
 // selection assumes, so the press clears it there rather than leaving what the
-// previous mode armed.
-func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) {
+// previous mode armed. It reports false for a triple-click OnBlockClick
+// claimed, whose resends must not drag the selection.
+func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) (drag bool) {
+	// A third unmodified press on a double-click's screen cell, in time, is a
+	// triple-click: the host's block at the double-click's text, when
+	// OnBlockClick claims it.
+	mx, my := ev.Position()
+	at := ev.When()
+	if ev.Modifiers() == tcell.ModNone && e.triples.Press(e.tripleKeyAt(mx, my), at) &&
+		e.blockClick(e.doublePos[0], e.doublePos[1]) {
+		return false
+	}
 	// A second unmodified press on the same spot selects the word under it. The
 	// resends while held are the gesture's (dragText), so they extend from the
-	// word. pressIsDouble runs for every fresh press, modified or not, so a Shift-
-	// or Alt-clicked press still counts as "the previous press"; the modifier test
-	// lives inside it, not in an && here that would discard the press before
-	// consulting it.
-	if e.pressIsDouble(row, col, ev.When(), ev.Modifiers()) {
+	// word. pressIsDouble runs for every fresh press not taken as a triple-click
+	// above, modified or not, so a Shift- or Alt-clicked press still counts as
+	// "the previous press"; the modifier test lives inside it, not in an && here
+	// that would discard the press before consulting it.
+	if e.pressIsDouble(row, col, at, ev.Modifiers()) {
+		e.doublePos = [2]int{row, col}
+		ver := e.doc.Version()
 		if e.OnDoubleClick == nil || !e.OnDoubleClick(row) {
 			e.selectWordAt(row, col)
 		}
-		return
+		// An OnDoubleClick that edited the text leaves doublePos meaningless.
+		if e.doc.Version() == ver {
+			e.triples.Record(e.tripleKeyAt(mx, my), at)
+		} else {
+			e.triples.Reset()
+		}
+		return true
 	}
+	e.triples.Reset()
 	if ev.Modifiers()&tcell.ModShift != 0 {
 		if !e.selecting {
 			e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
@@ -573,6 +595,7 @@ func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) {
 	e.selBlock = !e.wrapMode && ev.Modifiers()&tcell.ModAlt != 0
 	e.cursorRow, e.cursorCol = row, col
 	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
+	return true
 }
 
 // dragText continues a text selection at (mx, my): the cursor moves, anchor
@@ -639,7 +662,19 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	contentX := e.rect.X + e.gutterWidth()
 	if mx < contentX {
-		return false
+		// A gutter press picks its line's block, when the host defines one: any
+		// row of the line, wrapped or not, but none past the last line or beside
+		// the horizontal bar.
+		if ev.Buttons() != tcell.Button1 || e.OnBlockClick == nil {
+			return false
+		}
+		row, ok := e.rowAtScreenY(my)
+		if !ok {
+			return false
+		}
+		e.blockClick(row, leadingSpace(e.doc.Line(row)))
+		e.gesture.Arm(ev, editorInert)
+		return true
 	}
 	// Right-click (Button2 is Secondary in tcell v3): hand off to the app layer for a
 	// context menu, in both wrap modes, without disturbing cursor or selection.
@@ -685,9 +720,64 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 		row = core.Clamp(e.scrollRow+min(my-e.rect.Y, e.contentH()-1), 0, e.doc.Len()-1)
 		col = e.runeColAtScreenX(row, mx-contentX)
 	}
-	e.pressText(row, col, ev)
-	e.gesture.Arm(ev, editorText)
+	if e.pressText(row, col, ev) {
+		e.gesture.Arm(ev, editorText)
+	} else {
+		e.gesture.Arm(ev, editorInert)
+	}
 	return true
+}
+
+// rowAtScreenY is the document line drawn on screen row y (the logical line of
+// a wrapped row), false for a row past the last line or the horizontal bar's.
+func (e *Editor) rowAtScreenY(y int) (int, bool) {
+	dy := y - e.rect.Y
+	if dy < 0 || dy >= e.contentH() {
+		return 0, false
+	}
+	vi := e.scrollRow + dy
+	if e.wrapMode {
+		vls := e.buildVisualLines(e.wrapWidth())
+		if vi >= len(vls) {
+			return 0, false
+		}
+		return vls[vi].row, true
+	}
+	return vi, vi < e.doc.Len()
+}
+
+// tripleKey is what a triple-click's third press must find unchanged since the
+// double-click: the screen cell, the view (bounds, gutter, wrap and scroll) and
+// the text, so the cell still shows what the double-click selected.
+type tripleKey struct {
+	x, y, scrollRow, scrollCol, gutter int
+	rect                               core.Rect
+	wrap                               bool
+	version                            uint64
+}
+
+func (e *Editor) tripleKeyAt(x, y int) tripleKey {
+	return tripleKey{x, y, e.scrollRow, e.scrollCol, e.gutterWidth(), e.rect, e.wrapMode, e.doc.Version()}
+}
+
+// blockClick offers (row, col) to OnBlockClick and reports whether it claimed
+// it. A block picked with the mouse is where the user is looking, so the view
+// (with its resize give-back budget) stays put rather than following the caret
+// to the block's far end, which SelectRange scrolls to; unless the hook edited
+// the text, which may leave the old view past its end.
+func (e *Editor) blockClick(row, col int) bool {
+	e.clicks.Reset()
+	e.triples.Reset()
+	if e.OnBlockClick == nil {
+		return false
+	}
+	ver := e.doc.Version()
+	sr, sc, sa := e.scrollRow, e.scrollCol, e.resizeScrollAdded
+	ok := e.OnBlockClick(row, col)
+	if e.doc.Version() == ver {
+		e.scrollRow, e.scrollCol, e.resizeScrollAdded = sr, sc, sa
+	}
+	return ok
 }
 
 // routeDrag delivers a held Button1 to the zone its press began in.

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1428,6 +1429,332 @@ func TestEditorSlowSecondClickDoesNotSelectWord(t *testing.T) {
 
 	if e.HasSelection() {
 		t.Fatalf("slow second click selected %q, want nothing", e.SelectedText())
+	}
+}
+
+// TestEditorBlockClick: a triple-click and a gutter press offer their line to
+// OnBlockClick, whose selection survives the held press; without the hook
+// both keep the old behavior, and a single and double click are unchanged.
+func TestEditorBlockClick(t *testing.T) {
+	e := newTestEditor("select foo\nfrom bar\n\nselect 2")
+	e.SetBounds(0, 0, 40, 6)
+	x := e.gutterWidth() + 2
+	var got [][2]int
+	e.OnBlockClick = func(row, col int) bool {
+		got = append(got, [2]int{row, col})
+		e.SelectRange(0, 0, 1, 8)
+		return true
+	}
+
+	clickAt(e, x, 1)
+	if e.HasSelection() || len(got) != 0 {
+		t.Fatal("a single click selected or offered a block")
+	}
+	clickAt(e, x, 1)
+	if e.SelectedText() != "from" || len(got) != 0 {
+		t.Fatalf("double-click = %q (blocks %v), want the word", e.SelectedText(), got)
+	}
+	e.HandleMouse(tcell.NewEventMouse(x, 1, tcell.Button1, tcell.ModNone))
+	e.HandleMouse(tcell.NewEventMouse(x+3, 1, tcell.Button1, tcell.ModNone)) // held resend
+	e.HandleMouse(tcell.NewEventMouse(x+3, 1, tcell.ButtonNone, tcell.ModNone))
+	if len(got) != 1 || got[0] != [2]int{1, 2} || e.SelectedText() != "select foo\nfrom bar" {
+		t.Fatalf("triple-click: blocks %v, selection %q", got, e.SelectedText())
+	}
+
+	clickAt(e, 1, 3)
+	if len(got) != 2 || got[1] != [2]int{3, 0} {
+		t.Fatalf("gutter press: blocks %v, want line 3 col 0", got)
+	}
+	e.HandleMouse(tcell.NewEventMouse(1, 1, tcell.Button1, tcell.ModNone))
+	e.HandleMouse(tcell.NewEventMouse(1, 3, tcell.Button1, tcell.ModNone)) // held resend
+	e.HandleMouse(tcell.NewEventMouse(1, 3, tcell.ButtonNone, tcell.ModNone))
+	if e.SelectedText() != "select foo\nfrom bar" {
+		t.Fatalf("a held gutter press dragged the block to %q", e.SelectedText())
+	}
+	if e.HandleMouse(tcell.NewEventMouse(1, 5, tcell.Button1, tcell.ModNone)) || len(got) != 3 {
+		t.Fatalf("a gutter press past the last line was taken: blocks %v", got)
+	}
+	e.HandleMouse(tcell.NewEventMouse(1, 5, tcell.ButtonNone, tcell.ModNone))
+
+	e.OnBlockClick = nil
+	e.SelectRange(0, 0, 0, 0)
+	clickAt(e, 1, 0)
+	if e.HasSelection() {
+		t.Fatal("a gutter press without OnBlockClick changed the selection")
+	}
+	for range 3 {
+		clickAt(e, x, 0)
+	}
+	if e.HasSelection() {
+		t.Fatalf("a triple-click without OnBlockClick selected %q, want a plain click", e.SelectedText())
+	}
+	e.OnBlockClick = func(int, int) bool { return false }
+	clickAt(e, x+4, 2) // a press elsewhere ends the sequence above
+	for range 3 {
+		clickAt(e, x, 0)
+	}
+	if e.HasSelection() {
+		t.Fatalf("a triple-click OnBlockClick declined selected %q, want a plain click", e.SelectedText())
+	}
+}
+
+// TestEditorGutterPress: which gutter presses are offered, on which line, what
+// they report, and that one ends any click sequence in progress.
+func TestEditorGutterPress(t *testing.T) {
+	e := newTestEditor(strings.Repeat("select 1\n", 20) + "select 2")
+	e.SetBounds(0, 0, 40, 6)
+	x := e.gutterWidth() + 2
+	var got []int
+	e.OnBlockClick = func(row, col int) bool { got = append(got, row); return true }
+	press := func(x, y int, b tcell.ButtonMask) bool {
+		ok := e.HandleMouse(tcell.NewEventMouse(x, y, b, tcell.ModNone))
+		e.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		return ok
+	}
+
+	if press(1, 0, tcell.Button2) || len(got) != 0 {
+		t.Fatalf("a right-click on the gutter was offered: %v", got)
+	}
+	e.scrollRow = 10
+	if !press(1, 0, tcell.Button1) || len(got) != 1 || got[0] != 10 {
+		t.Fatalf("a gutter press on a scrolled view: blocks %v, want line 10", got)
+	}
+	e.scrollRow = 16 // lines 16-20 on rows 0-4, row 5 the first blank one
+	if press(1, 5, tcell.Button1) || len(got) != 1 {
+		t.Fatalf("a gutter press on the first row past the end was taken: %v", got)
+	}
+
+	e.scrollRow = 0
+	clickAt(e, x, 0)
+	press(1, 1, tcell.Button1)
+	clickAt(e, x, 0)
+	if e.HasSelection() {
+		t.Fatal("a click, a gutter press and a click made a double-click")
+	}
+	clickAt(e, x+4, 2) // a press elsewhere ends the sequence above
+	clickAt(e, x, 0)
+	clickAt(e, x, 0)
+	press(1, 1, tcell.Button1)
+	n := len(got)
+	clickAt(e, x, 0)
+	if len(got) != n {
+		t.Fatal("a double-click, a gutter press and a click made a triple-click")
+	}
+
+	e.OnBlockClick = nil
+	if press(1, 0, tcell.Button1) {
+		t.Fatal("a gutter press without OnBlockClick was taken")
+	}
+}
+
+// TestEditorTripleClickNeeds: only a third unmodified press on the double-
+// click's cell, in time, is a triple-click.
+func TestEditorTripleClickNeeds(t *testing.T) {
+	t0 := time.Now()
+	ms := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Millisecond) }
+	type press struct {
+		x   int
+		mod tcell.ModMask
+		at  time.Time
+	}
+	cases := []struct {
+		name    string
+		presses []press
+		want    bool
+	}{
+		{"triple", []press{{8, 0, ms(0)}, {8, 0, ms(1)}, {8, 0, ms(2)}}, true},
+		{"Shift on the third", []press{{8, 0, ms(0)}, {8, 0, ms(1)}, {8, tcell.ModShift, ms(2)}}, false},
+		{"third too late", []press{{8, 0, ms(0)}, {8, 0, ms(1)}, {8, 0, ms(1).Add(2 * core.DoubleClickInterval)}}, false},
+		{"third elsewhere", []press{{8, 0, ms(0)}, {8, 0, ms(1)}, {12, 0, ms(2)}}, false},
+		{"a click between", []press{{8, 0, ms(0)}, {8, 0, ms(1)}, {12, 0, ms(2)}, {8, 0, ms(3)}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor("select foo from bar")
+			e.SetGutterVisible(false)
+			e.SetBounds(0, 0, 40, 5)
+			blocks := 0
+			e.OnBlockClick = func(row, col int) bool { blocks++; return true }
+			for _, p := range tc.presses {
+				ev := tcell.NewEventMouse(p.x, 0, tcell.Button1, p.mod)
+				ev.SetEventTime(p.at)
+				e.HandleMouse(ev)
+				e.HandleMouse(tcell.NewEventMouse(p.x, 0, tcell.ButtonNone, tcell.ModNone))
+			}
+			want := 0
+			if tc.want {
+				want = 1
+			}
+			if blocks != want {
+				t.Fatalf("blocks offered = %d, want %d", blocks, want)
+			}
+		})
+	}
+}
+
+// A scroll or an edit between the double-click and the third press leaves
+// other text under the pointer: the press is a fresh click there, not the
+// double-click's block.
+func TestEditorTripleClickAfterChangeIsFreshClick(t *testing.T) {
+	for name, between := range map[string]func(e *Editor){
+		"wheel":    func(e *Editor) { e.HandleMouse(tcell.NewEventMouse(8, 1, tcell.WheelDown, tcell.ModNone)) },
+		"sideways": func(e *Editor) { e.HandleMouse(tcell.NewEventMouse(8, 1, tcell.WheelRight, tcell.ModNone)) },
+		"typing":   func(e *Editor) { e.HandleKey(tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModNone)) },
+		"SetText":  func(e *Editor) { e.SetText("x") },
+		"wrap":     func(e *Editor) { e.SetWrapMode(true) },
+		"resize":   func(e *Editor) { e.SetBounds(0, 0, 39, 6) },
+		"gutter":   func(e *Editor) { e.SetGutterVisible(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEditor(strings.Repeat("select foo "+strings.Repeat("x", 80)+"\n", 40))
+			e.SetGutterVisible(false)
+			e.SetBounds(0, 0, 40, 6)
+			blocks := 0
+			e.OnBlockClick = func(row, col int) bool { blocks++; return true }
+			clickAt(e, 8, 1)
+			clickAt(e, 8, 1)
+			between(e)
+			clickAt(e, 8, 1)
+			if blocks != 0 {
+				t.Fatalf("the third press after a %s was offered as a block", name)
+			}
+		})
+	}
+}
+
+// A third press in the double-click's column but on another row is not a
+// triple-click.
+func TestEditorTripleClickOtherRow(t *testing.T) {
+	e := newTestEditor("select foo\nselect foo")
+	e.SetGutterVisible(false)
+	e.SetBounds(0, 0, 40, 5)
+	blocks := 0
+	e.OnBlockClick = func(int, int) bool { blocks++; return true }
+	clickAt(e, 8, 0)
+	clickAt(e, 8, 0)
+	clickAt(e, 8, 1)
+	if blocks != 0 {
+		t.Fatal("a third press on another row was a triple-click")
+	}
+}
+
+// Wrapped and scrolled, a gutter press picks the line drawn on that row.
+func TestWrappedScrolledGutterBlockClick(t *testing.T) {
+	e := newTestEditor(strings.Repeat("a", 60) + "\nb")
+	e.SetWrapMode(true)
+	e.SetBounds(0, 0, 30, 6)
+	var got []int
+	e.OnBlockClick = func(row, col int) bool { got = append(got, row); return true }
+	e.scrollRow = e.scrollRows() - 1
+	clickAt(e, 0, 0)
+	if len(got) != 1 || got[0] != 1 {
+		t.Fatalf("picked %v, want [1]", got)
+	}
+}
+
+// An OnDoubleClick that replaced the text leaves no double-click for a third
+// press to complete: its position belonged to the old text.
+func TestEditorTripleClickAfterDoubleClickEdit(t *testing.T) {
+	e := newTestEditor(strings.Repeat("select foo\n", 10))
+	e.SetGutterVisible(false)
+	e.SetBounds(0, 0, 40, 12)
+	e.OnDoubleClick = func(int) bool { e.SetText("x"); return true }
+	blocks := 0
+	e.OnBlockClick = func(row, col int) bool { blocks++; return true }
+	for range 3 {
+		clickAt(e, 8, 7)
+	}
+	if blocks != 0 {
+		t.Fatal("a third press completed a double-click whose OnDoubleClick replaced the text")
+	}
+}
+
+// The double-click's word past the right edge scrolls the view under the
+// pointer; the third press on the same cell is still the triple-click, at the
+// word the user aimed at.
+func TestEditorTripleClickAfterWordScroll(t *testing.T) {
+	e := newTestEditor("select abcdefghijklmnopqrstuvwxyz0123456789 from t")
+	e.SetGutterVisible(false)
+	e.SetBounds(0, 0, 25, 5)
+	var got [][2]int
+	e.OnBlockClick = func(row, col int) bool { got = append(got, [2]int{row, col}); return true }
+	for range 3 {
+		clickAt(e, 22, 0)
+	}
+	if e.scrollCol == 0 {
+		t.Fatal("test needs the double-click to scroll")
+	}
+	if len(got) != 1 || got[0] != [2]int{0, 22} {
+		t.Fatalf("blocks %v, want one at the double-click's 0,22", got)
+	}
+}
+
+// A gutter press offers the line's first non-blank column: an indented line's
+// own text, not the indentation a statement splitter files under the line above.
+func TestEditorGutterBlockClickSkipsIndent(t *testing.T) {
+	e := newTestEditor("begin\n    select 1\nend")
+	e.SetBounds(0, 0, 40, 5)
+	var got [2]int
+	e.OnBlockClick = func(row, col int) bool { got = [2]int{row, col}; return true }
+	clickAt(e, 1, 1)
+	if got != [2]int{1, 4} {
+		t.Fatalf("gutter press offered %v, want 1,4", got)
+	}
+}
+
+// A hook that edits the text keeps whatever view the edit left: the old one
+// may be past the new text's end.
+func TestEditorBlockClickEditKeepsNewView(t *testing.T) {
+	e := newTestEditor(strings.Repeat("y", 200) + "\nselect 1")
+	e.SetBounds(0, 0, 30, 4)
+	e.setScrollCol(150)
+	e.OnBlockClick = func(row, col int) bool { e.SetText("abc\ndef"); return true }
+	clickAt(e, 0, 1)
+	if e.scrollCol != 0 {
+		t.Fatalf("scrollCol = %d after the hook replaced the text, want 0", e.scrollCol)
+	}
+}
+
+// A block taller than the view, picked with the mouse, leaves the view where
+// it was instead of scrolling to the caret at its end; the gutter cell beside
+// the horizontal bar picks nothing.
+func TestEditorBlockClickKeepsView(t *testing.T) {
+	e := newTestEditor(strings.Repeat("x\n", 30) + strings.Repeat("y", 80))
+	e.SetBounds(0, 0, 40, 6)
+	e.resizeScrollAdded = 3
+	e.OnBlockClick = func(row, col int) bool {
+		e.SelectRange(0, 0, 30, 80)
+		return true
+	}
+	clickAt(e, 1, 0)
+	e.Draw(tuikittest.NewScreen(40, 6))
+	if !e.HasSelection() || e.scrollRow != 0 || e.scrollCol != 0 || e.resizeScrollAdded != 3 {
+		t.Fatalf("block click: selection %v, scroll %d,%d, resize budget %d, want 0,0 and 3",
+			e.HasSelection(), e.scrollRow, e.scrollCol, e.resizeScrollAdded)
+	}
+	if !e.hScrollbarVisible() {
+		t.Fatal("test needs the horizontal bar")
+	}
+	e.SelectRange(0, 0, 0, 0)
+	e.scrollRow, e.scrollCol = 0, 0
+	if e.HandleMouse(tcell.NewEventMouse(1, 5, tcell.Button1, tcell.ModNone)) || e.HasSelection() {
+		t.Fatal("a gutter press beside the horizontal bar picked a block")
+	}
+}
+
+// Wrapped, a gutter press on a line's continuation row picks that logical line.
+func TestWrappedGutterBlockClickPicksLogicalLine(t *testing.T) {
+	e := newTestEditor(strings.Repeat("a", 60) + "\nb")
+	e.SetWrapMode(true)
+	e.SetBounds(0, 0, 30, 6)
+	var got []int
+	e.OnBlockClick = func(row, col int) bool { got = append(got, row); return true }
+	for y := range 6 {
+		clickAt(e, 0, y)
+	}
+	n := len(got)
+	if n < 3 || n >= 6 || got[n-1] != 1 || slices.ContainsFunc(got[:n-1], func(r int) bool { return r != 0 }) {
+		t.Fatalf("wrapped gutter rows picked lines %v, want 0 on each row of line 0, then 1, none past the end", got)
 	}
 }
 
