@@ -83,6 +83,14 @@ type Editor struct {
 	// pane jumps to an error's line.
 	OnDoubleClick func(row int) bool
 
+	// OnBlockClick, if set, is offered a triple-click on the text at (row, col)
+	// and a left press on line row's gutter (any of its rows when wrapped; col at
+	// its first non-blank rune, where the line's own text starts): the two ways
+	// to pick a whole block, whose extent the host decides (a SQL statement).
+	// Returning true claims it. Unset or false, a triple-click places the cursor
+	// as a fresh click does, and a gutter press does nothing.
+	OnBlockClick func(row, col int) bool
+
 	// hideGutter suppresses the line-number gutter and reclaims its width. False by
 	// default so the SQL query editor keeps its gutter; plain multi-line text boxes
 	// opt out via SetGutterVisible(false).
@@ -150,6 +158,14 @@ type Editor struct {
 	// clicks pairs fresh Button1 presses on one {row, col} text position into the
 	// double-click that selects a word.
 	clicks core.ClickTracker[[2]int]
+	// triples pairs a double-click with a third press on its screen cell into
+	// the triple-click OnBlockClick is offered, at doublePos, the double-click's
+	// text position. The cell, not the text: the word the double-click selected
+	// may have scrolled the view under a pointer that did not move. The key also
+	// holds the view and text as the double-click left them, so a scroll or an
+	// edit in between makes the third press a fresh click on what is under it.
+	triples   core.ClickTracker[tripleKey]
+	doublePos [2]int
 
 	// blockClip is the text most recently copied out of a block (column) selection.
 	// Paste compares its argument against it to tell a block copy that round-tripped
