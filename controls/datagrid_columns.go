@@ -210,6 +210,7 @@ func (g *DataGrid) SetColumnWidth(i, w int) {
 		g.setOverrideWidth(i, 0)
 	}
 	g.reapplyColWidths()
+	g.dropNeedlessColScroll()
 }
 
 // ColumnWidth returns column i's current on-screen width, or 0 if i isn't a

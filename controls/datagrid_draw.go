@@ -15,6 +15,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 	// A RefreshColumnWidths since the last frame takes effect now (see there).
 	if g.widthsDirty {
 		g.computeColWidths()
+		g.dropNeedlessColScroll()
 	}
 	core.FillRect(s, g.rect, ' ', theme.StylePanel())
 	if !g.drawn() {
@@ -156,6 +157,7 @@ func (g *DataGrid) hScrollbar() (x, y, w, total, visible, offset int, ok bool) {
 		// that fits the last column into the full width still hid its right edge.
 		visible--
 	}
+	// columnsFit asks the same question for the scroll; keep the two in step.
 	for i, cw := range g.colWidths {
 		total += cw
 		if i < g.scrollCol {
