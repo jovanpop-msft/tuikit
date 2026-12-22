@@ -2,6 +2,7 @@ package containers
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -9,6 +10,7 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 type reportFixture struct {
@@ -189,6 +191,66 @@ func TestReportRegionsToolbarGapsDoNotReplayActions(t *testing.T) {
 	r.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, 0))
 	if calls != 1 {
 		t.Fatal("an inert toolbar gap became a fresh action")
+	}
+}
+
+func TestReportRegionsToolsTextFollowsTheCellsItLeaves(t *testing.T) {
+	calls, text := 0, "PNG 64×64"
+	tools := &controls.ToolRow{Cells: []controls.ToolCell{
+		{Label: "Mode", Action: func() { calls++ }},
+		{Label: "Fit", Action: func() { calls++ }},
+	}}
+	r := NewReportRegions[int](&ReportNode{Tools: tools, ToolsText: func() string { return text }})
+	for _, width := range []int{40, 16} {
+		r.SetBounds(0, 0, width, 1)
+		s := tuikittest.NewScreen(width, 1)
+		r.Draw(s)
+		row := strings.TrimRight(s.Snapshot(), "\n")
+		if !strings.Contains(row, "Mode") || !strings.Contains(row, "Fit") {
+			t.Fatalf("width %d: the text displaced the cells: %q", width, row)
+		}
+		if shown := strings.Contains(row, text); shown != (width == 40) {
+			t.Fatalf("width %d: text shown = %v in %q; it must stay whole or be omitted", width, shown, row)
+		}
+		if width == 16 {
+			// A stub ("PN" or "…") is not the whole text either: the room
+			// past the cells must stay empty.
+			for x := tools.Cells[1].Rect.Right(); x < width; x++ {
+				if str, _, _ := s.Get(x, 0); str != " " && str != "" {
+					t.Fatalf("width %d: a clipped stub %q at column %d in %q", width, str, x, row)
+				}
+			}
+		}
+	}
+	r.SetBounds(0, 0, 40, 1)
+	// Long enough that reserving it would leave the cells less room than
+	// Mode and Fit need.
+	text = strings.Repeat("x", 30)
+	r.Draw(tuikittest.NewScreen(40, 1))
+	if tools.Cells[1].Rect.IsZero() {
+		t.Fatal("a longer unreserved text pushed a cell into More")
+	}
+	x := tools.Cells[1].Rect.X + 1
+	r.HandleMouse(tcell.NewEventMouse(x, 0, tcell.Button1, 0))
+	r.HandleMouse(tcell.NewEventMouse(x, 0, tcell.ButtonNone, 0))
+	if calls != 1 {
+		t.Fatalf("a press on the drawn Fit cell ran %d actions", calls)
+	}
+}
+
+func TestReportRegionsRejectToolsTextWithoutItsRow(t *testing.T) {
+	for name, node := range map[string]*ReportNode{
+		"no tools": {ToolsText: func() string { return "x" }},
+		"disabled": {Tools: &controls.ToolRow{}, ToolsText: func() string { return "x" }, Disabled: func() bool { return false }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("NewReportRegions accepted ToolsText it cannot draw faithfully")
+				}
+			}()
+			NewReportRegions[int](node)
+		})
 	}
 }
 

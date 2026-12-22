@@ -25,7 +25,13 @@ type ReportNode struct {
 	Menu  controls.MenuShower
 	// Disabled tints the whole ToolRow; action gates remain on ToolRow itself.
 	Disabled func() bool
-	Paint    func(tcell.Screen, core.Rect)
+	// ToolsText is passive text beside Tools, fitted and drawn as TabGroup's
+	// ToolsText is (ToolRow.LayoutWithText/DrawWithText), with the same
+	// ReserveToolsText choice. It is read at every layout and draw. A row with
+	// ToolsText cannot also set Disabled: DrawWithText does not dim More.
+	ToolsText        func() string
+	ReserveToolsText bool
+	Paint            func(tcell.Screen, core.Rect)
 	// Place binds geometry for callback-only slots, without fetching data.
 	Place func(core.Rect)
 	// Mouse handles fresh input for one action slot; the report owns its latch.
@@ -108,8 +114,18 @@ func (n *ReportNode) place(r core.Rect) {
 		n.Place(n.rect)
 	}
 	if n.Tools != nil {
-		n.Tools.Layout(n.rect, "")
+		n.layoutTools()
 	}
+}
+
+// layoutTools places Tools, beside ToolsText when it is set, so drawing and
+// Press hit-test the same cells.
+func (n *ReportNode) layoutTools() {
+	if n.ToolsText != nil {
+		n.Tools.LayoutWithText(n.rect, "", n.ToolsText(), n.ReserveToolsText)
+		return
+	}
+	n.Tools.Layout(n.rect, "")
 }
 
 func (n *ReportNode) draw(s tcell.Screen) {
@@ -135,9 +151,14 @@ func (n *ReportNode) draw(s tcell.Screen) {
 		n.Child.Draw(clip)
 	}
 	if n.Tools != nil {
-		// Labels can change without a resize; native ToolRow keeps its hit geometry.
-		n.Tools.Layout(n.rect, "")
-		n.Tools.Draw(clip, n.rect, nil, n.Disabled != nil && n.Disabled())
+		// Labels and text can change without a resize; native ToolRow keeps
+		// its hit geometry.
+		if n.ToolsText != nil {
+			n.Tools.DrawWithText(clip, n.rect, "", n.ToolsText(), n.ReserveToolsText)
+		} else {
+			n.layoutTools()
+			n.Tools.Draw(clip, n.rect, nil, n.Disabled != nil && n.Disabled())
+		}
 	}
 	if n.Paint != nil {
 		n.Paint(clip, n.rect)
