@@ -258,3 +258,92 @@ func TestChartSectionsSidePanelMeasuresAndMainRetainsNarrowSelection(t *testing.
 		}
 	}
 }
+
+// PanelAt answers every cell exactly as Draw allocates it: the panel drawn
+// there, by its index in the section's Panels (-1 for the side panel), and a
+// miss on the header, the section bars and the gutters. It calls no callback.
+func TestChartSectionsPanelAtMatchesDrawnAllocations(t *testing.T) {
+	type place struct {
+		section, panel int
+		rect           core.Rect
+	}
+	for _, tc := range []struct {
+		name   string
+		r      core.Rect
+		narrow int
+		side   bool
+	}{
+		{"wide", core.Rect{X: 2, Y: 1, W: 80, H: 14}, 0, false},
+		{"narrow keeps NarrowPanel", core.Rect{X: 3, Y: 2, W: 40, H: 14}, 1, false},
+		{"narrow invalid keeps first", core.Rect{W: 40, H: 14}, 7, false},
+		{"side panel", core.Rect{X: 1, Y: 1, W: 100, H: 14}, 0, true},
+		{"side panel, narrow main", core.Rect{X: 1, Y: 1, W: 60, H: 14}, 1, true},
+		{"clipped second section", core.Rect{X: 2, Y: 1, W: 80, H: 8}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var drawn []place
+			calls := 0
+			panel := func(section, i int) charts.Panel {
+				return charts.Panel{Content: func(_ tcell.Screen, r core.Rect) {
+					calls++
+					drawn = append(drawn, place{section, i, r})
+				}}
+			}
+			header := &controls.HeaderBar{Left: "instance"}
+			report := ChartSections{Header: header, HeaderRows: 2, Sections: []ChartSection{
+				{Title: "first", BodyRows: 4, NarrowPanel: tc.narrow,
+					Panels: []charts.Panel{panel(0, 0), panel(0, 1), panel(0, 2)}},
+				{Title: "second", BodyRows: 3, Panels: []charts.Panel{panel(1, 0), panel(1, 1)}},
+			}}
+			if tc.side {
+				report.Sections[0].SidePanel = &ChartSidePanel{Panel: panel(0, -1), PreferredWidth: 20, MinWidth: 11}
+			}
+			b := core.NewBuffer(110, 20)
+			report.Draw(b, tc.r)
+			if len(drawn) == 0 {
+				t.Fatal("setup: nothing drawn")
+			}
+			calls, headerBounds := 0, header.Bounds()
+			for y := -1; y <= 20; y++ {
+				for x := -1; x <= 110; x++ {
+					want := place{-1, -1, core.Rect{}}
+					for _, p := range drawn {
+						if p.rect.Contains(x, y) {
+							want = p
+						}
+					}
+					section, panel, ok := report.PanelAt(tc.r, x, y)
+					if ok != (want.section >= 0) || section != want.section || panel != want.panel {
+						t.Fatalf("(%d,%d): PanelAt = %d,%d,%v; drawn there: %+v", x, y, section, panel, ok, want)
+					}
+				}
+			}
+			if calls != 0 || header.Bounds() != headerBounds {
+				t.Fatalf("PanelAt called %d callbacks or moved the header", calls)
+			}
+		})
+	}
+}
+
+// A press on a titled panel's title or legend row picks it, as on its plot;
+// the section bar above and the gutter between panels miss. Needs no Draw.
+func TestChartSectionsPanelAtTakesTheWholePanel(t *testing.T) {
+	bar := charts.StackedBar{Series: []charts.Series{{Label: "a", Values: []float64{1}}}, Rows: 2, LegendRows: 2}
+	report := ChartSections{Sections: []ChartSection{{Title: "DISK USAGE", BodyRows: 5, Panels: []charts.Panel{
+		{Title: "DATA", Plot: bar.DrawHit}, {Title: "LOG", Plot: bar.DrawHit},
+	}}}}
+	r := core.Rect{X: 3, Y: 10, W: 50, H: 6}
+	// Body y 11..15; panels x 3..26 and 28..52 (SplitColumns: 24 + gutter + 25).
+	for _, tc := range []struct {
+		x, y, panel int
+		ok          bool
+	}{
+		{3, 11, 0, true}, {26, 15, 0, true}, {28, 11, 1, true}, {52, 15, 1, true},
+		{27, 12, -1, false}, {10, 10, -1, false}, {10, 16, -1, false}, {53, 12, -1, false}, {2, 12, -1, false},
+	} {
+		section, panel, ok := report.PanelAt(r, tc.x, tc.y)
+		if ok != tc.ok || panel != tc.panel || (ok && section != 0) {
+			t.Errorf("(%d,%d): PanelAt = %d,%d,%v, want panel %d ok %v", tc.x, tc.y, section, panel, ok, tc.panel, tc.ok)
+		}
+	}
+}
