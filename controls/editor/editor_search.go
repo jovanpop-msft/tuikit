@@ -644,6 +644,7 @@ func (e *Editor) ReplaceCurrent() bool {
 	// inside, as undo allows): Replace/F3 down a large script is a held key.
 	e.pushUndoSpan(m.row, m.row+1)
 	e.replaceMatch(m, repl)
+	e.finalizeStep() // before FindNext moves the cursor off the edit
 	if !e.FindNext(1) {
 		// The last match: no selectMatch to re-anchor the goal column and scroll
 		// to a caret a line break in repl moved down.

@@ -12,7 +12,7 @@ import (
 
 // editorState is one undo/redo step: the lines that occupied rows [row,
 // row+len(old)) before an edit, how many rows occupy that place after it, and
-// where the cursor was. bytes is the approximate heap cost of old, computed once
+// where the cursor was before and after it. bytes is the approximate heap cost of old, computed once
 // so trimUndo never walks it again.
 //
 // A step is a delta rather than a whole-document snapshot because a step is pushed
@@ -37,7 +37,12 @@ type editorState struct {
 
 	cursorRow int
 	cursorCol int
-	bytes     int
+	// afterRow, afterCol is the cursor the edit left (finalizeStep): where Redo puts
+	// it. Taking the cursor from the moment of the undo instead sent Redo to
+	// wherever the user had moved since the edit, the redone text off screen.
+	afterRow int
+	afterCol int
+	bytes    int
 }
 
 // cloneLines deep-copies lines so an undo step never aliases the document:
@@ -157,7 +162,8 @@ func (e *Editor) editSpan() (lo, hi int) {
 // finalizeStep closes the newest undo step. A step is pushed before its edit
 // runs, so it can't know how many rows ended up in its span; the edit is confined
 // there, so the new extent is the old one plus the document's net growth. Called
-// by everything that reads or replaces the stack.
+// as soon as the edit is done (applyKey, settleCursor), while the cursor is still
+// where the edit left it, and by everything that reads or replaces the stack.
 func (e *Editor) finalizeStep() {
 	if !e.stepOpen {
 		return
@@ -165,6 +171,7 @@ func (e *Editor) finalizeStep() {
 	e.stepOpen = false
 	st := &e.undoStack[len(e.undoStack)-1]
 	st.newLen = len(st.old) + e.doc.Len() - st.docLen
+	st.afterRow, st.afterCol = e.cursorRow, e.cursorCol
 }
 
 // trimUndo drops the oldest steps until the stack is inside both caps,
@@ -205,8 +212,10 @@ func (e *Editor) applyStep(st editorState) editorState {
 		old:       cloneLines(e.doc.Lines()[st.row : st.row+st.newLen]),
 		newLen:    len(st.old),
 		docLen:    e.doc.Len(),
-		cursorRow: e.cursorRow,
-		cursorCol: e.cursorCol,
+		cursorRow: st.afterRow,
+		cursorCol: st.afterCol,
+		afterRow:  st.cursorRow,
+		afterCol:  st.cursorCol,
 	}
 	inv.bytes = linesBytes(inv.old)
 	e.doc.replaceRange(st.row, st.newLen, st.old)

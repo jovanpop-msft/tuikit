@@ -80,6 +80,7 @@ func (e *Editor) Redo() { e.redo(); e.settleCursor() }
 func (e *Editor) settleCursor() {
 	e.closeCompletion()
 	e.clampCursor()
+	e.finalizeStep()
 	e.desiredCol = e.cursorDisplayCol()
 	e.ensureCursorVisible()
 }
@@ -497,6 +498,7 @@ func (e *Editor) transformSelection(fn func(rune) rune) {
 			apply(r, lo, hi)
 		}
 	})
+	e.finalizeStep()
 }
 
 // UppercaseSelection and LowercaseSelection convert the case of every rune in

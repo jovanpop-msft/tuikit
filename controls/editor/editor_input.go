@@ -225,6 +225,7 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 		return false, false
 	}
 	e.clampCursor()
+	e.finalizeStep()
 	if b.traits&traitGoalColumn == 0 {
 		e.desiredCol = e.cursorDisplayCol()
 		// A block edit's caret column, not the cursor's: setBlockCaret clamps the
@@ -235,6 +236,7 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 		}
 	}
 	e.ensureCursorVisible()
+	e.endSuppressionOffToken()
 	// A typed character may open the popup from closed only when
 	// canAutoOpenCompletion allows it: the host's SetCompletionTrigger, else a word
 	// starting with a letter or '_' ending at the cursor. While open, every key
@@ -379,6 +381,9 @@ func (e *Editor) keyPgDn(keyCtx) keyOutcome {
 // ---------------------------------------------------------------------------
 
 func (e *Editor) keyEnter(k keyCtx) keyOutcome {
+	// Shift+Enter reaches here with the popup open: it must not follow the caret
+	// onto the new line, where nothing is being typed.
+	e.closeCompletion()
 	e.pushUndoLocal()
 	// Read before deleteSelection, which drops the block along with the selection;
 	// asking afterwards always answers false.

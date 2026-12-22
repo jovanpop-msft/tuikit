@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/radix29/tuikit/core"
@@ -18,6 +19,12 @@ import (
 // block and the rest landing on one line. HasSelection alone is not enough: it
 // reports false once anchor and cursor coincide.
 func (e *Editor) blockEditing() bool { return e.selecting && e.selBlock }
+
+// blockSpansRows reports whether an edit goes into more than one row. Completion
+// is off then: a commit would replace the word on the cursor's row alone.
+func (e *Editor) blockSpansRows() bool {
+	return e.blockEditing() && e.selAnchorRow != e.cursorRow
+}
 
 // blockRows returns the block selection's row range, ordered.
 func (e *Editor) blockRows() (top, bot int) {
@@ -110,19 +117,20 @@ func (e *Editor) blockCollapse() int {
 // then leaves the block armed just right of it: r's width further on (none for
 // a combining mark, which joins the cluster before it), measured on the top row
 // so every row keeps one screen column.
-func (e *Editor) blockInsertRune(r rune) {
+func (e *Editor) blockInsertRune(r rune) { e.blockInsert([]rune{r}) }
+
+// blockInsert is blockInsertRune for a run of text with no line break in it: a
+// typed character, or a single-line paste (Paste).
+func (e *Editor) blockInsert(seg []rune) {
 	top, bot := e.blockRows()
 	x := e.blockCollapse()
 	dx := 0
 	for row := top; row <= bot; row++ {
 		line, i := e.blockPadLine(row, x)
-		nl := make([]rune, len(line)+1)
-		copy(nl, line[:i])
-		nl[i] = r
-		copy(nl[i+1:], line[i:])
+		nl := slices.Concat(line[:i], seg, line[i:])
 		e.doc.setLine(row, nl)
 		if row == top {
-			dx = core.RunesWidth(nl[:i+1]) - core.RunesWidth(line[:i])
+			dx = core.RunesWidth(nl[:i+len(seg)]) - core.RunesWidth(line[:i])
 		}
 	}
 	e.setBlockCaret(top, bot, x+dx)

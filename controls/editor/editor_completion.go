@@ -200,15 +200,12 @@ func (e *Editor) pickedCompletionIn(items []CompletionItem) int {
 // index used to stay instead: Down twice and another letter left the third row of
 // the narrowed list selected, a candidate nobody chose, for Enter to commit.
 func (e *Editor) updateCompletion() {
-	if e.completionProvider == nil || e.readOnly {
+	if e.completionProvider == nil || e.readOnly || e.completionSuppressed {
 		return
 	}
-	if e.completionSuppressed {
-		if e.cursorRow != e.completionSuppressRow || e.currentTokenStart() != e.completionSuppressCol {
-			e.completionSuppressed = false
-		} else {
-			return
-		}
+	if e.blockSpansRows() {
+		e.closeCompletion()
+		return
 	}
 	items, from := e.completionProvider(e.completionRequest())
 	if len(items) == 0 {
@@ -324,7 +321,7 @@ func (e *Editor) currentTokenStart() int {
 // popup always opens, even over a single candidate. The popup stays explicit until
 // it closes, so partial matches keep a selection while typing narrows it.
 func (e *Editor) triggerCompletionExplicit() {
-	if e.completionProvider == nil || e.readOnly {
+	if e.completionProvider == nil || e.readOnly || e.blockSpansRows() {
 		return
 	}
 	e.completionSuppressed = false
@@ -453,6 +450,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	}
 	e.cursorRow = row
 	e.cursorCol = core.Clamp(target, 0, len(e.doc.Line(row)))
+	e.finalizeStep()
 	e.desiredCol = e.cursorDisplayCol()
 	e.ensureCursorVisible()
 }
@@ -479,6 +477,20 @@ func (e *Editor) dismissCompletion() {
 	e.completionSuppressRow = e.cursorRow
 	e.completionSuppressCol = e.currentTokenStart()
 	e.closeCompletion()
+}
+
+// endSuppressionOffToken lifts Escape's suppression once the cursor is off the
+// token it was pressed at, or that token has been deleted. Run after every key,
+// not only one that queries the provider: otherwise a word deleted and retyped, or
+// a cursor that left the row and came back, still counted as the dismissed token.
+func (e *Editor) endSuppressionOffToken() {
+	if !e.completionSuppressed {
+		return
+	}
+	start := e.currentTokenStart()
+	if e.cursorRow != e.completionSuppressRow || start != e.completionSuppressCol || e.cursorCol <= start {
+		e.completionSuppressed = false
+	}
 }
 
 // handleCompletionKey gives the open popup first refusal of a key: list

@@ -213,7 +213,6 @@ func (e *Editor) SelectedText() string {
 		if hiX == loX {
 			// A zero-width block is the caret left behind by typing in column mode, not a
 			// selection: it must not copy as a run of newlines.
-			e.blockClip = ""
 			return ""
 		}
 		var sb strings.Builder
@@ -227,7 +226,18 @@ func (e *Editor) SelectedText() string {
 		e.blockClip = sb.String()
 		return e.blockClip
 	}
-	e.blockClip = ""
+	text := e.streamText()
+	// Forgotten only when this text is the same: a host reads the selection for
+	// more than copying (running it), and dropping the mark for any other text made
+	// the block still on the clipboard paste as plain lines.
+	if text == e.blockClip {
+		e.blockClip = ""
+	}
+	return text
+}
+
+// streamText is SelectedText for a linear (stream) selection.
+func (e *Editor) streamText() string {
 	sr, sc, er, ec := e.selectionBounds()
 	if sr == er {
 		line := e.doc.Line(sr)
@@ -332,6 +342,9 @@ func (e *Editor) Cut() string {
 // IntelliSense candidates against the token the paste ends on would silently
 // rewrite pasted SQL.
 //
+// A single line pasted into a block (column) selection spanning several rows goes
+// into every one of them, as typing it would and as SSMS does.
+//
 // Text from this editor's own block (column) selection goes back in as a block,
 // one line per row at the cursor's column (see blockPaste). A block copy is
 // unmarked once it reaches the OS clipboard, so the only way to recognise it is the
@@ -344,6 +357,16 @@ func (e *Editor) Paste(text string) {
 	// Folded before the comparison: a clipboard may hand a block copy back with
 	// CRLF line endings.
 	text = normalizeEOL(text)
+	if e.blockSpansRows() && !strings.Contains(text, "\n") {
+		top, bot := e.blockRows()
+		e.pushUndoSpan(top, bot+1)
+		e.blockInsert([]rune(e.expandTabs(text)))
+		e.settleCursor()
+		if x, ok := e.blockCaretX(); ok {
+			e.desiredCol = x // the block's column, as applyKey keeps it
+		}
+		return
+	}
 	if e.blockClip != "" && text == e.blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)

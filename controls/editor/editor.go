@@ -177,7 +177,7 @@ type Editor struct {
 	// blockClip is the text most recently copied out of a block (column) selection.
 	// Paste compares its argument against it to tell a block copy that round-tripped
 	// through the OS clipboard from ordinary multi-line text, pasting it back
-	// rectangularly. Cleared by any non-block copy.
+	// rectangularly. Cleared by reading a non-block selection of the same text.
 	blockClip string
 
 	// gesture is the zone the held Button1 press began in (see editorZone): every
@@ -226,7 +226,8 @@ type Editor struct {
 
 	// completionSuppressed, set by Escape, stops the popup reopening at the token it
 	// was dismissed at; completionSuppressRow/Col pin that token's start. Moving off
-	// it (a row change, or the start column shifting) clears it, as in SSMS.
+	// it (a row change, or the start column shifting) or deleting it clears it
+	// (endSuppressionOffToken), as in SSMS.
 	completionSuppressed  bool
 	completionSuppressRow int
 	completionSuppressCol int
