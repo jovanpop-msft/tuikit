@@ -102,7 +102,9 @@ func (g *DataGrid) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 				g.selAnchorRow, g.selAnchorCol = g.selRow, g.selCol
 			}
 			g.blockSelecting = true
-		} else {
+		} else if isArrowKey || bindsKey(ev) {
+			// Not on a key the grid declines: Tab leaves for a button that acts on
+			// the selected rows, which must still be selected when it is pressed.
 			g.blockSelecting = false
 		}
 	}
@@ -184,6 +186,15 @@ func (g *DataGrid) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 		g.OnSelectRow(g.selRow)
 	}
 	return true, fired
+}
+
+// bindsKey reports whether applyKey has a binding for ev other than an arrow.
+func bindsKey(ev *tcell.EventKey) bool {
+	switch ev.Key() {
+	case tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd, tcell.KeyEnter:
+		return true
+	}
+	return core.EvRune(ev) == ' '
 }
 
 // gridZone is the part of the grid a Button1 press began in, which owns every

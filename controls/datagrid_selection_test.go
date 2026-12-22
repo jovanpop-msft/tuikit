@@ -173,3 +173,31 @@ func TestSetSourcePreservingViewCollapsesSelection(t *testing.T) {
 	}
 	wantRows(t, g, []int{13}, "marks")
 }
+
+// A key the grid declines leaves a Shift-extended block alone: Tab moves focus
+// to the button that acts on the selected rows.
+func TestDeclinedKeyKeepsTheBlockSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   *tcell.EventKey
+		want []int
+	}{
+		{"Tab", tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone), []int{0, 1}},
+		{"Backtab", tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone), []int{0, 1}},
+		{"F5", tcell.NewEventKey(tcell.KeyF5, "", tcell.ModNone), []int{0, 1}},
+		{"Down", tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone), []int{2}},
+		{"Home", tcell.NewEventKey(tcell.KeyHome, "", tcell.ModNone), []int{0}},
+	} {
+		g := NewDataGrid()
+		g.SetCellCursor(true)
+		g.SetData([]string{"a"}, [][]string{{"1"}, {"2"}, {"3"}})
+		g.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+		handled := g.HandleKey(tc.ev)
+		if got := g.SelectedRows(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: selected %v, want %v", tc.name, got, tc.want)
+		}
+		if declined := len(tc.want) == 2; handled == declined {
+			t.Errorf("%s: handled = %v", tc.name, handled)
+		}
+	}
+}
