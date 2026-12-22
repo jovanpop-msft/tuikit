@@ -84,11 +84,14 @@ type Editor struct {
 	OnDoubleClick func(row int) bool
 
 	// OnBlockClick, if set, is offered a triple-click on the text at (row, col)
-	// and a left press on line row's gutter (any of its rows when wrapped; col at
-	// its first non-blank rune, where the line's own text starts): the two ways
+	// and a double-click on line row's gutter (any of its rows when wrapped; col
+	// at its first non-blank rune, where the line's own text starts): the two ways
 	// to pick a whole block, whose extent the host decides (a SQL statement).
-	// Returning true claims it. Unset or false, a triple-click places the cursor
-	// as a fresh click does, and a gutter press does nothing.
+	// Returning true claims it. False, a triple-click places the cursor as a fresh
+	// click does, and a gutter double-click leaves its line selected.
+	//
+	// Setting it also makes a single gutter press select its line, line break
+	// included. Unset, the gutter ignores presses.
 	OnBlockClick func(row, col int) bool
 
 	// hideGutter suppresses the line-number gutter and reclaims its width. False by
@@ -156,7 +159,8 @@ type Editor struct {
 	blockCaret blockCaretState
 
 	// clicks pairs fresh Button1 presses on one {row, col} text position into the
-	// double-click that selects a word.
+	// double-click that selects a word, and those on one row's gutter (col
+	// gutterCol) into the one OnBlockClick is offered.
 	clicks core.ClickTracker[[2]int]
 	// triples pairs a double-click with a third press on its screen cell into
 	// the triple-click OnBlockClick is offered, at doublePos, the double-click's

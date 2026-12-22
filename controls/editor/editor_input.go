@@ -534,8 +534,8 @@ const (
 	editorPopupItem
 	// editorPopupBar drags the completion popup's scrollbar thumb.
 	editorPopupBar
-	// editorInert holds a press that already acted (a gutter or triple-click
-	// block): its resends must not move the cursor out of the block.
+	// editorInert holds a press that already acted (a gutter press or a
+	// triple-click): its resends must not move the cursor out of the selection.
 	editorInert
 )
 
@@ -662,9 +662,9 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	contentX := e.rect.X + e.gutterWidth()
 	if mx < contentX {
-		// A gutter press picks its line's block, when the host defines one: any
-		// row of the line, wrapped or not, but none past the last line or beside
-		// the horizontal bar.
+		// A gutter press selects its line, and a double-click there its block, when
+		// the host defines one: any row of the line, wrapped or not, but none past
+		// the last line or beside the horizontal bar.
 		if ev.Buttons() != tcell.Button1 || e.OnBlockClick == nil {
 			return false
 		}
@@ -672,7 +672,7 @@ func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
 		if !ok {
 			return false
 		}
-		e.blockClick(row, leadingSpace(e.doc.Line(row)))
+		e.pressGutter(row, ev)
 		e.gesture.Arm(ev, editorInert)
 		return true
 	}
@@ -746,6 +746,22 @@ func (e *Editor) rowAtScreenY(y int) (int, bool) {
 	return vi, vi < e.doc.Len()
 }
 
+// gutterCol is the column a gutter press is recorded under in Editor.clicks: no
+// text position, so a gutter press and a text press never pair.
+const gutterCol = -1
+
+// pressGutter is a fresh Button1 press on line row's gutter: it selects the
+// line, and a second unmodified press on the same line in time offers its block
+// to OnBlockClick, leaving the line selected when the hook declines.
+func (e *Editor) pressGutter(row int, ev *tcell.EventMouse) {
+	if e.pressIsDouble(row, gutterCol, ev.When(), ev.Modifiers()) {
+		e.blockClick(row, leadingSpace(e.doc.Line(row)))
+		return
+	}
+	e.triples.Reset()
+	e.keepView(func() { e.selectLine(row) })
+}
+
 // tripleKey is what a triple-click's third press must find unchanged since the
 // double-click: the screen cell, the view (bounds, gutter, wrap and scroll) and
 // the text, so the cell still shows what the double-click selected.
@@ -761,23 +777,30 @@ func (e *Editor) tripleKeyAt(x, y int) tripleKey {
 }
 
 // blockClick offers (row, col) to OnBlockClick and reports whether it claimed
-// it. A block picked with the mouse is where the user is looking, so the view
-// (with its resize give-back budget) stays put rather than following the caret
-// to the block's far end, which SelectRange scrolls to; unless the hook edited
-// the text, which may leave the old view past its end.
+// it. The view stays put (keepView).
 func (e *Editor) blockClick(row, col int) bool {
 	e.clicks.Reset()
 	e.triples.Reset()
 	if e.OnBlockClick == nil {
 		return false
 	}
+	ok := false
+	e.keepView(func() { ok = e.OnBlockClick(row, col) })
+	return ok
+}
+
+// keepView runs a mouse selection of a line or block without moving the view:
+// it is where the user is looking, so the view (with its resize give-back
+// budget) stays put rather than following the caret to the selection's far end,
+// which SelectRange scrolls to; unless sel edited the text, which may leave the
+// old view past its end.
+func (e *Editor) keepView(sel func()) {
 	ver := e.doc.Version()
 	sr, sc, sa := e.scrollRow, e.scrollCol, e.resizeScrollAdded
-	ok := e.OnBlockClick(row, col)
+	sel()
 	if e.doc.Version() == ver {
 		e.scrollRow, e.scrollCol, e.resizeScrollAdded = sr, sc, sa
 	}
-	return ok
 }
 
 // routeDrag delivers a held Button1 to the zone its press began in.

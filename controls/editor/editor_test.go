@@ -1432,7 +1432,7 @@ func TestEditorSlowSecondClickDoesNotSelectWord(t *testing.T) {
 	}
 }
 
-// TestEditorBlockClick: a triple-click and a gutter press offer their line to
+// TestEditorBlockClick: a triple-click and a gutter double-click offer their line to
 // OnBlockClick, whose selection survives the held press; without the hook
 // both keep the old behavior, and a single and double click are unchanged.
 func TestEditorBlockClick(t *testing.T) {
@@ -1462,14 +1462,22 @@ func TestEditorBlockClick(t *testing.T) {
 	}
 
 	clickAt(e, 1, 3)
+	if len(got) != 1 || e.SelectedText() != "select 2" {
+		t.Fatalf("gutter press: blocks %v, selection %q, want the last line", got, e.SelectedText())
+	}
+	clickAt(e, 2, 3) // another cell of the same number
 	if len(got) != 2 || got[1] != [2]int{3, 0} {
-		t.Fatalf("gutter press: blocks %v, want line 3 col 0", got)
+		t.Fatalf("gutter double-click: blocks %v, want line 3 col 0", got)
+	}
+	clickAt(e, 1, 1)
+	if e.SelectedText() != "from bar\n" {
+		t.Fatalf("gutter press selected %q, want the line and its break", e.SelectedText())
 	}
 	e.HandleMouse(tcell.NewEventMouse(1, 1, tcell.Button1, tcell.ModNone))
 	e.HandleMouse(tcell.NewEventMouse(1, 3, tcell.Button1, tcell.ModNone)) // held resend
 	e.HandleMouse(tcell.NewEventMouse(1, 3, tcell.ButtonNone, tcell.ModNone))
 	if e.SelectedText() != "select foo\nfrom bar" {
-		t.Fatalf("a held gutter press dragged the block to %q", e.SelectedText())
+		t.Fatalf("a held gutter double-click dragged the block to %q", e.SelectedText())
 	}
 	if e.HandleMouse(tcell.NewEventMouse(1, 5, tcell.Button1, tcell.ModNone)) || len(got) != 3 {
 		t.Fatalf("a gutter press past the last line was taken: blocks %v", got)
@@ -1496,6 +1504,11 @@ func TestEditorBlockClick(t *testing.T) {
 	if e.HasSelection() {
 		t.Fatalf("a triple-click OnBlockClick declined selected %q, want a plain click", e.SelectedText())
 	}
+	clickAt(e, 1, 0)
+	clickAt(e, 1, 0)
+	if e.SelectedText() != "select foo\n" {
+		t.Fatalf("a gutter double-click OnBlockClick declined left %q, want the line", e.SelectedText())
+	}
 }
 
 // TestEditorGutterPress: which gutter presses are offered, on which line, what
@@ -1516,8 +1529,9 @@ func TestEditorGutterPress(t *testing.T) {
 		t.Fatalf("a right-click on the gutter was offered: %v", got)
 	}
 	e.scrollRow = 10
-	if !press(1, 0, tcell.Button1) || len(got) != 1 || got[0] != 10 {
-		t.Fatalf("a gutter press on a scrolled view: blocks %v, want line 10", got)
+	first, second := press(1, 0, tcell.Button1), press(1, 0, tcell.Button1)
+	if !first || !second || len(got) != 1 || got[0] != 10 {
+		t.Fatalf("a gutter double-click on a scrolled view: blocks %v, want line 10", got)
 	}
 	e.scrollRow = 16 // lines 16-20 on rows 0-4, row 5 the first blank one
 	if press(1, 5, tcell.Button1) || len(got) != 1 {
@@ -1528,7 +1542,7 @@ func TestEditorGutterPress(t *testing.T) {
 	clickAt(e, x, 0)
 	press(1, 1, tcell.Button1)
 	clickAt(e, x, 0)
-	if e.HasSelection() {
+	if e.HasSelection() || len(got) != 1 {
 		t.Fatal("a click, a gutter press and a click made a double-click")
 	}
 	clickAt(e, x+4, 2) // a press elsewhere ends the sequence above
@@ -1539,6 +1553,19 @@ func TestEditorGutterPress(t *testing.T) {
 	clickAt(e, x, 0)
 	if len(got) != n {
 		t.Fatal("a double-click, a gutter press and a click made a triple-click")
+	}
+
+	press(1, 1, tcell.Button1)
+	press(1, 2, tcell.Button1)
+	if len(got) != n || e.SelectedText() != "select 1\n" {
+		t.Fatalf("presses on two line numbers: blocks %v, selection %q", got, e.SelectedText())
+	}
+	late := tcell.NewEventMouse(1, 2, tcell.Button1, tcell.ModNone)
+	late.SetEventTime(time.Now().Add(2 * core.DoubleClickInterval))
+	e.HandleMouse(late)
+	e.HandleMouse(tcell.NewEventMouse(1, 2, tcell.ButtonNone, tcell.ModNone))
+	if len(got) != n {
+		t.Fatal("a slow second gutter press was a double-click")
 	}
 
 	e.OnBlockClick = nil
@@ -1638,7 +1665,7 @@ func TestEditorTripleClickOtherRow(t *testing.T) {
 	}
 }
 
-// Wrapped and scrolled, a gutter press picks the line drawn on that row.
+// Wrapped and scrolled, a gutter double-click picks the line drawn on that row.
 func TestWrappedScrolledGutterBlockClick(t *testing.T) {
 	e := newTestEditor(strings.Repeat("a", 60) + "\nb")
 	e.SetWrapMode(true)
@@ -1646,6 +1673,7 @@ func TestWrappedScrolledGutterBlockClick(t *testing.T) {
 	var got []int
 	e.OnBlockClick = func(row, col int) bool { got = append(got, row); return true }
 	e.scrollRow = e.scrollRows() - 1
+	clickAt(e, 0, 0)
 	clickAt(e, 0, 0)
 	if len(got) != 1 || got[0] != 1 {
 		t.Fatalf("picked %v, want [1]", got)
@@ -1689,7 +1717,7 @@ func TestEditorTripleClickAfterWordScroll(t *testing.T) {
 	}
 }
 
-// A gutter press offers the line's first non-blank column: an indented line's
+// A gutter double-click offers the line's first non-blank column: an indented line's
 // own text, not the indentation a statement splitter files under the line above.
 func TestEditorGutterBlockClickSkipsIndent(t *testing.T) {
 	e := newTestEditor("begin\n    select 1\nend")
@@ -1697,8 +1725,9 @@ func TestEditorGutterBlockClickSkipsIndent(t *testing.T) {
 	var got [2]int
 	e.OnBlockClick = func(row, col int) bool { got = [2]int{row, col}; return true }
 	clickAt(e, 1, 1)
+	clickAt(e, 1, 1)
 	if got != [2]int{1, 4} {
-		t.Fatalf("gutter press offered %v, want 1,4", got)
+		t.Fatalf("gutter double-click offered %v, want 1,4", got)
 	}
 }
 
@@ -1709,6 +1738,10 @@ func TestEditorBlockClickEditKeepsNewView(t *testing.T) {
 	e.SetBounds(0, 0, 30, 4)
 	e.setScrollCol(150)
 	e.OnBlockClick = func(row, col int) bool { e.SetText("abc\ndef"); return true }
+	clickAt(e, 0, 1)
+	if e.scrollCol != 150 {
+		t.Fatalf("scrollCol = %d after selecting the line, want 150", e.scrollCol)
+	}
 	clickAt(e, 0, 1)
 	if e.scrollCol != 0 {
 		t.Fatalf("scrollCol = %d after the hook replaced the text, want 0", e.scrollCol)
@@ -1726,7 +1759,11 @@ func TestEditorBlockClickKeepsView(t *testing.T) {
 		e.SelectRange(0, 0, 30, 80)
 		return true
 	}
-	clickAt(e, 1, 0)
+	clickAt(e, 1, 4) // the last visible line: its break ends below the view
+	if e.SelectedText() != "x\n" || e.scrollRow != 0 || e.resizeScrollAdded != 3 {
+		t.Fatalf("line click: selection %q, scroll %d, resize budget %d", e.SelectedText(), e.scrollRow, e.resizeScrollAdded)
+	}
+	clickAt(e, 1, 4)
 	e.Draw(tuikittest.NewScreen(40, 6))
 	if !e.HasSelection() || e.scrollRow != 0 || e.scrollCol != 0 || e.resizeScrollAdded != 3 {
 		t.Fatalf("block click: selection %v, scroll %d,%d, resize budget %d, want 0,0 and 3",
@@ -1742,7 +1779,7 @@ func TestEditorBlockClickKeepsView(t *testing.T) {
 	}
 }
 
-// Wrapped, a gutter press on a line's continuation row picks that logical line.
+// Wrapped, a gutter double-click on a line's continuation row picks that logical line.
 func TestWrappedGutterBlockClickPicksLogicalLine(t *testing.T) {
 	e := newTestEditor(strings.Repeat("a", 60) + "\nb")
 	e.SetWrapMode(true)
@@ -1750,6 +1787,7 @@ func TestWrappedGutterBlockClickPicksLogicalLine(t *testing.T) {
 	var got []int
 	e.OnBlockClick = func(row, col int) bool { got = append(got, row); return true }
 	for y := range 6 {
+		clickAt(e, 0, y)
 		clickAt(e, 0, y)
 	}
 	n := len(got)

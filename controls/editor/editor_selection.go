@@ -64,6 +64,16 @@ func (e *Editor) selectWordAt(row, col int) {
 	e.ensureCursorVisible()
 }
 
+// selectLine selects row with its line break, the caret at the start of the next
+// line; the last line, which has none, up to its end.
+func (e *Editor) selectLine(row int) {
+	if row+1 < e.doc.Len() {
+		e.SelectRange(row, 0, row+1, 0)
+	} else {
+		e.SelectRange(row, 0, row, len(e.doc.Line(row)))
+	}
+}
+
 // selectionBounds returns the selection endpoints ordered start <= end in
 // document order (anchor and cursor can be either way round).
 func (e *Editor) selectionBounds() (startRow, startCol, endRow, endCol int) {
