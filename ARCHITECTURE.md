@@ -18,6 +18,9 @@ an earlier child's held press. Route the captured gesture before overlay dispatc
 after transition guarding, so a held wheel cannot scroll a newly opened popup.
 The clipboard target is the visible focused field
 or explicit nil, never an inferred grid policy.
+The toolbar's cells are placed first and the field takes what is left;
+`ReserveField` keeps the field's width while the row is at least twice as wide,
+folding cells behind More instead.
 
 ## Multi-child panel composition
 

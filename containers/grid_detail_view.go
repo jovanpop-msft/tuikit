@@ -19,6 +19,11 @@ type GridDetailView struct {
 	Field    *widgets.InputField
 	Menu     *controls.ContextMenu
 
+	// ReserveField keeps Field's width out of the toolbar cells while the row is
+	// at least twice as wide, so cells go behind More before the field goes.
+	// Unset, the cells come first and the field takes what they leave.
+	ReserveField bool
+
 	ToolsDisabled func() bool
 	OnFieldMenu   func(*widgets.InputField, int, int)
 	// OnGridPress runs after an accepted left press, unless its callback replaced
@@ -87,7 +92,13 @@ func (v *GridDetailView) layoutChildren() {
 
 // LayoutTools also retires a field gesture when changing labels moves or hides it.
 func (v *GridDetailView) LayoutTools() {
-	x := v.Tools.Layout(v.toolRect, "")
+	cells := v.toolRect
+	if v.ReserveField && v.Field != nil {
+		if w := v.Field.Bounds().W; cells.W >= 2*w {
+			cells.W -= w + 1 // Layout's end is a column past its rect's last cell
+		}
+	}
+	x := v.Tools.Layout(cells, "")
 	visible := false
 	if v.Field != nil {
 		old := v.Field.Bounds()
