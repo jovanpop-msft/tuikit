@@ -178,6 +178,7 @@ func TestRadioRowOnChangeFiresOnKeyAndEdit(t *testing.T) {
 
 	r.rb.Focus(true)
 	r.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	r.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone))
 	r.Edit(2)
 	// A key that moves nothing must not fire it: Down at the last option.
 	r.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))

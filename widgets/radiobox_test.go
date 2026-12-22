@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -23,8 +24,8 @@ func TestRadioBoxBoundaryArrowsNotConsumed(t *testing.T) {
 	if !r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) {
 		t.Fatal("HandleKey(Down) from first to second option = false, want true")
 	}
-	if r.Selected() != 1 {
-		t.Fatalf("Selected() = %d, want 1", r.Selected())
+	if r.Selected() != 0 {
+		t.Fatalf("Down chose option %d; an arrow only moves the cursor", r.Selected())
 	}
 
 	if r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) {
@@ -62,7 +63,7 @@ func TestDisabledRadioBoxRefusesInput(t *testing.T) {
 	}
 
 	r.SetEnabled(true)
-	if !r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) || r.Selected() != 1 {
+	if !r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) || !r.HandleKey(tuikittest.Rune(' ')) || r.Selected() != 1 {
 		t.Error("re-enabling did not restore input")
 	}
 }
@@ -103,10 +104,10 @@ func TestRadioBoxGreyedOptionIsSkipped(t *testing.T) {
 	if r.OptionEnabled(1) || !r.OptionEnabled(0) || !r.OptionEnabled(2) {
 		t.Fatalf("OptionEnabled = %v %v %v, want true false true", r.OptionEnabled(0), r.OptionEnabled(1), r.OptionEnabled(2))
 	}
-	if !r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) || r.Selected() != 2 {
+	if !r.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone)) || !r.HandleKey(tuikittest.Rune(' ')) || r.Selected() != 2 {
 		t.Errorf("Down from Full selected %d, want 2 — over the greyed option", r.Selected())
 	}
-	if !r.HandleKey(tuikittest.Key(tcell.KeyUp, tcell.ModNone)) || r.Selected() != 0 {
+	if !r.HandleKey(tuikittest.Key(tcell.KeyUp, tcell.ModNone)) || !r.HandleKey(tuikittest.Rune(' ')) || r.Selected() != 0 {
 		t.Errorf("Up from 2 selected %d, want 0", r.Selected())
 	}
 	// Options start at row 3; Differential is row 4.
@@ -125,6 +126,74 @@ func TestRadioBoxGreyedOptionIsSkipped(t *testing.T) {
 	r.SetOptionEnabled(1, true)
 	if !r.OptionEnabled(1) {
 		t.Error("SetOptionEnabled(1, true) did not restore it")
+	}
+}
+
+// The arrows move the cursor alone, so stepping through a form past a group
+// leaves it as it was; Space chooses, and a fresh focus starts on the choice.
+func TestRadioBoxArrowsMoveTheCursorAndSpaceChooses(t *testing.T) {
+	r := NewRadioBox("", []string{"Permissive", "Restrictive", "Other"})
+	r.SetBounds(0, 0)
+	var got []int
+	r.OnChange = func(i int) { got = append(got, i) }
+	key := func(k tcell.Key) bool { return r.HandleKey(tuikittest.Key(k, tcell.ModNone)) }
+	space := func() bool { return r.HandleKey(tuikittest.Rune(' ')) }
+
+	r.Focus(true)
+	if space() || key(tcell.KeyEnter) {
+		t.Error("a key on the chosen option was consumed; Enter there is the dialog's")
+	}
+	key(tcell.KeyDown)
+	r.Focus(true) // a row's Draw repeats it every frame
+	s := tuikittest.NewMockScreen(t, 20, 4)
+	r.Draw(s)
+	if mark, _, _ := s.Get(1, 0); mark != "o" {
+		t.Errorf("mark on the chosen option = %q, want o", mark)
+	}
+	if mark, _, _ := s.Get(1, 1); mark != " " {
+		t.Errorf("mark under the cursor = %q, want none", mark)
+	}
+	if _, st, _ := s.Get(4, 1); st != theme.StyleControlFocusLabel() {
+		t.Error("the option under the cursor is not drawn focused")
+	}
+	if _, st, _ := s.Get(4, 0); st == theme.StyleControlFocusLabel() {
+		t.Error("the chosen option is still drawn focused")
+	}
+	key(tcell.KeyDown)
+	if key(tcell.KeyDown) || r.Selected() != 0 || len(got) != 0 {
+		t.Fatalf("stepping past the group chose %d (OnChange %v)", r.Selected(), got)
+	}
+
+	r.Focus(false)
+	r.Focus(true)
+	if !key(tcell.KeyDown) || !space() || r.Selected() != 1 {
+		t.Fatalf("Down, Space after a fresh focus chose %d, want 1", r.Selected())
+	}
+	if !key(tcell.KeyDown) || !key(tcell.KeyEnter) || r.Selected() != 2 {
+		t.Fatalf("Enter off the choice left %d, want 2", r.Selected())
+	}
+	if !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("OnChange calls = %v, want [1 2]", got)
+	}
+
+	// A programmatic choice and a click take the cursor with them.
+	r.SetSelected(0)
+	key(tcell.KeyDown)
+	space()
+	r.HandleMouse(tuikittest.Press(1, 0))
+	r.HandleMouse(tuikittest.Release(1, 0))
+	if key(tcell.KeyUp) || r.Selected() != 0 {
+		t.Error("the cursor did not follow the click to the first option")
+	}
+
+	// The host may pin a greyed option; Space does not choose one.
+	r.SetOptionEnabled(1, false)
+	r.SetSelected(1)
+	r.SetSelected(0)
+	key(tcell.KeyDown)
+	r.SetOptionEnabled(2, false)
+	if space() || r.Selected() != 0 {
+		t.Error("Space chose an option greyed under the cursor")
 	}
 }
 

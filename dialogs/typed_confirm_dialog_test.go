@@ -198,3 +198,84 @@ func TestTypedConfirmRequiredWithSurroundingSpace(t *testing.T) {
 		}
 	}
 }
+
+// The checkbox sits between the input and the buttons in the Tab cycle, takes
+// Space, Enter and a click, and its state goes with every answer; the typed text
+// still gates Confirm.
+func TestTypedConfirmScriptOption(t *testing.T) {
+	const label = "Close existing connections (WITH FORCE)"
+	screen := tuikittest.NewScreen(100, 30)
+	d := newTestTypedConfirmDialog(t)
+	d.SetScreen(screen)
+	var answer ConfirmAnswer
+	var checked bool
+	calls := 0
+	show := func(option string, initial bool) {
+		d.ShowTypedConfirmScriptOption("Delete Database", "Delete database shop?", "shop", option, initial,
+			func(a ConfirmAnswer, c bool) { answer, checked, calls = a, c, calls+1 })
+		d.Draw(screen)
+	}
+	press := func(k tcell.Key) { d.HandleKey(tuikittest.Key(k)) }
+	typeName := func() {
+		for _, r := range "shop" {
+			d.HandleKey(tuikittest.Rune(r))
+		}
+	}
+
+	show(label, false)
+	if _, _, ok := screen.Find("[ ] " + label); !ok {
+		t.Fatal("the checkbox is not drawn whole")
+	}
+	press(tcell.KeyTab)
+	d.HandleKey(tuikittest.Rune(' '))
+	press(tcell.KeyEnter) // toggles, does not answer
+	press(tcell.KeyEnter)
+	press(tcell.KeyTab) // Confirm
+	press(tcell.KeyEnter)
+	if calls != 0 || !d.Visible() || d.status == "" {
+		t.Fatal("Confirm was not refused with nothing typed")
+	}
+	press(tcell.KeyBacktab)
+	press(tcell.KeyBacktab)
+	typeName()
+	press(tcell.KeyEnter)
+	if calls != 1 || answer != ConfirmYes || !checked {
+		t.Fatalf("calls %d, answer %v, checked %v; want 1, yes, true", calls, answer, checked)
+	}
+
+	// Script is not gated, and carries the state too: Shift+Tab from the input.
+	show(label, true)
+	press(tcell.KeyBacktab)
+	press(tcell.KeyEnter)
+	if calls != 2 || answer != ConfirmScript || !checked {
+		t.Fatalf("calls %d, answer %v, checked %v; want 2, script, true", calls, answer, checked)
+	}
+
+	// A click toggles it and takes the focus.
+	show(label, false)
+	x, y, _ := screen.Find("[ ] " + label)
+	d.HandleMouse(tuikittest.Press(x+1, y))
+	d.HandleMouse(tuikittest.Release(0, 0))
+	if !d.option.Checked() || !d.optFocused() || d.input.Focused() {
+		t.Fatal("a click did not toggle and focus the checkbox")
+	}
+	d.HandleMouse(tuikittest.Press(x+1, y))
+	d.HandleMouse(tuikittest.Release(0, 0))
+	press(tcell.KeyEscape)
+	if calls != 3 || answer != ConfirmNo || checked {
+		t.Fatalf("calls %d, answer %v, checked %v; want 3, no, false", calls, answer, checked)
+	}
+
+	// No label, no box; nor does one survive into the other forms.
+	show("", true)
+	if d.option != nil {
+		t.Fatal("an empty label showed a checkbox")
+	}
+	press(tcell.KeyEscape)
+	show(label, true)
+	press(tcell.KeyEscape)
+	d.ShowTypedConfirm("Restore", "Overwrite?", "shop", func(bool) {})
+	if d.option != nil || d.optionHeight() != 0 {
+		t.Fatal("the checkbox outlived its showing")
+	}
+}
