@@ -331,6 +331,7 @@ func (e *Editor) SetWrapMode(v bool) {
 	e.gesture.Release()
 	e.scrollRow, e.scrollCol = 0, 0
 	e.wrapMode = v
+	e.desiredCol = e.cursorDisplayCol() // wrapped vertical moves keep wrapGoal instead
 	if e.rect.H > 0 && e.rect.W > e.gutterWidth() {
 		e.ensureCursorVisible()
 	}
@@ -563,6 +564,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 		}
 		if e.cursorRow > last {
 			e.cursorRow, e.cursorCol = last, len(e.doc.Line(last))
+			e.desiredCol = e.cursorDisplayCol()
 		}
 		e.syncScope()
 	}
@@ -576,6 +578,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 // resetForNewText drops everything that referred to the previous document.
 func (e *Editor) resetForNewText() {
 	e.cursorRow, e.cursorCol, e.scrollRow, e.scrollCol = 0, 0, 0, 0
+	e.desiredCol = 0
 	e.resizeScrollCol, e.resizeScrollAdded, e.resizeScrollWidth = 0, 0, 0
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()

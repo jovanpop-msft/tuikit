@@ -44,7 +44,7 @@ func (e *Editor) SelectionStartCol(row int) (col int, ok bool) {
 }
 
 // ClearSelection drops any active selection without affecting the cursor.
-func (e *Editor) ClearSelection() { e.selecting = false }
+func (e *Editor) ClearSelection() { e.selecting, e.selBlock = false, false }
 
 // selectWordAt selects the word under (row, col), a double-click's result (see
 // HandleMouse). A position with no word (whitespace between words, past the end
@@ -280,10 +280,12 @@ func (e *Editor) Cut() string {
 		return ""
 	}
 	text := e.SelectedText()
+	if text == "" {
+		return "" // a zero-width block: the column caret, nothing to cut
+	}
 	e.pushUndoLocal() // deleteSelection stays inside the selection's rows
 	e.deleteSelection()
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 	return text
 }
 
@@ -307,8 +309,7 @@ func (e *Editor) Paste(text string) {
 	if e.blockClip != "" && text == e.blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)
-		e.clampCursor()
-		e.ensureCursorVisible()
+		e.settleCursor()
 		return
 	}
 	// The selection is deleted inside its own rows and the text then goes in at
@@ -320,13 +321,16 @@ func (e *Editor) Paste(text string) {
 	// A click leaves the selection armed with its anchor at the click point
 	// (Shift+arrow extends from it). Left armed, moving the cursor past the paste
 	// made the pasted text the selection, and the next key typed replaced it. A
-	// zero-width block caret stays armed: it is block mode (blockEditing).
+	// zero-width block caret stays armed, as it is block mode (blockEditing), but
+	// its anchor moves past the paste with the cursor for the same reason.
 	if !e.selBlock {
 		e.selecting = false
 	}
 	e.insertText(strings.Split(normalizeEOL(e.expandTabs(text)), "\n"))
-	e.clampCursor()
-	e.ensureCursorVisible()
+	if e.selBlock {
+		e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
+	}
+	e.settleCursor()
 }
 
 // insertText puts parts (the text split at its newlines, so at least one

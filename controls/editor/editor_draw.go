@@ -155,11 +155,13 @@ func (r *lineRow) inMatch(i int) bool {
 // wins over a search match, which wins over the highlighter, which wins over the
 // default; on the current line (curLine) the last three take curLineBg as their
 // background. i must not decrease across calls on one lineRow; see inMatch.
+// Matches stop at endRune: past it i is padding, whose virtual indices are the
+// next wrap segment's runes, so a match there painted the blanks before it too.
 func (r *lineRow) styleForRune(i int) tcell.Style {
 	if r.hasSel && i >= r.selStart && i < r.selEnd {
 		return r.sel
 	}
-	if r.inMatch(i) {
+	if i < r.endRune && r.inMatch(i) {
 		return r.matchStyle
 	}
 	st := r.def

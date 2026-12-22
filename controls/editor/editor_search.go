@@ -716,7 +716,7 @@ func (e *Editor) replaceMatch(m searchMatch, repl string) {
 	}
 	e.search.scopeAfterReplace(m, last, lastLen, e.doc.Version())
 
-	e.selecting = false
+	e.selecting, e.selBlock = false, false
 	e.cursorRow, e.cursorCol = m.row+last, lastLen
 	if last == 0 {
 		e.cursorCol += m.startCol
@@ -764,9 +764,7 @@ func (e *Editor) ReplaceAll() int {
 		e.replaceMatch(target, repls[i])
 	}
 	e.search.found = false
-	e.selecting = false
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 	return len(targets)
 }
 

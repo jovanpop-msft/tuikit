@@ -408,6 +408,10 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	} else {
 		e.doc.replaceRange(startRow, endRow-startRow+1, with)
 	}
+	// The selection goes, as for a typed key. A click leaves its anchor armed, and
+	// moving the cursor past the inserted text made that text's tail the selection,
+	// which the next key typed replaced.
+	e.selecting, e.selBlock = false, false
 	row = startRow + last
 	for target < 0 && row > 0 {
 		row--

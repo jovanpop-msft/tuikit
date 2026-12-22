@@ -95,6 +95,32 @@ func (e *Editor) pushUndoLocal() { e.pushUndoSpan(e.editSpan()) }
 // restores a document that was never typed), so every call site is round-tripped
 // by TestEditorUndoRestoresEveryEditPath.
 func (e *Editor) pushUndoSpan(lo, hi int) {
+	e.openStep(lo, hi)
+	e.keepStep()
+}
+
+// undoable runs edit as one undo step over rows [lo, hi) (pushUndoSpan's
+// promise), and leaves the history as it was when edit changed nothing: Backspace
+// at the document's start, Shift+Tab on an unindented line. A step pushed for
+// those made the next Ctrl+Z do nothing visible and threw the redo stack away.
+func (e *Editor) undoable(lo, hi int, edit func()) {
+	ver := e.doc.Version()
+	e.openStep(lo, hi)
+	edit()
+	if e.doc.Version() != ver {
+		e.keepStep()
+		return
+	}
+	last := len(e.undoStack) - 1
+	e.undoBytes -= e.undoStack[last].bytes
+	e.undoStack[last] = editorState{}
+	e.undoStack = e.undoStack[:last]
+	e.stepOpen = false
+}
+
+// openStep puts an open step for rows [lo, hi) on the undo stack. keepStep
+// commits it: only then are old steps trimmed and the redo stack dropped.
+func (e *Editor) openStep(lo, hi int) {
 	e.finalizeStep()
 	st := editorState{
 		row:       lo,
@@ -107,6 +133,9 @@ func (e *Editor) pushUndoSpan(lo, hi int) {
 	e.undoStack = append(e.undoStack, st)
 	e.undoBytes += st.bytes
 	e.stepOpen = true
+}
+
+func (e *Editor) keepStep() {
 	e.trimUndo()
 	e.redoStack = nil
 }

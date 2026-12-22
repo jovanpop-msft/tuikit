@@ -204,7 +204,10 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 	linearExtendCombo := b.traits&traitMotion != 0 && k.shift && !k.alt && !k.moveLine
 
 	extending := blockCombo || linearExtendCombo
-	if extending && !e.selecting {
+	// An empty selection starts afresh too: a click leaves its anchor armed as a
+	// linear one, and testing selecting alone made Alt+Shift+Arrow after a click
+	// extend a linear selection rather than a block.
+	if extending && !e.HasSelection() {
 		e.selecting = true
 		e.selBlock = blockCombo
 		e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
@@ -410,21 +413,24 @@ func (e *Editor) keyDelete(k keyCtx) keyOutcome {
 
 // keyErase is Backspace and Delete, which differ only in direction.
 func (e *Editor) keyErase(k keyCtx, block, word, char func(*Editor)) keyOutcome {
-	e.pushUndoLocal()
-	switch {
-	case e.blockEditing():
-		// Block edits keep the block armed for the next key, so they take over from the
-		// plain-selection cases below rather than via deleteSelection, which drops it.
-		block(e)
-		return keyKeptSelection
-	case k.hadSelection:
-		e.deleteSelection()
-	case k.ctrl:
-		word(e)
-	default:
-		char(e)
-	}
-	return keyActed
+	lo, hi := e.editSpan()
+	out := keyActed
+	e.undoable(lo, hi, func() {
+		switch {
+		case e.blockEditing():
+			// Block edits keep the block armed for the next key, so they take over from the
+			// plain-selection cases below rather than via deleteSelection, which drops it.
+			block(e)
+			out = keyKeptSelection
+		case k.hadSelection:
+			e.deleteSelection()
+		case k.ctrl:
+			word(e)
+		default:
+			char(e)
+		}
+	})
+	return out
 }
 
 func (e *Editor) keyTab(k keyCtx) keyOutcome {
