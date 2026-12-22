@@ -17,8 +17,9 @@ import (
 //
 // Positions are canvas cells (the coordinates the host drew the charts and
 // recorded its PlotHits in), translated through a core.Viewport at the edges,
-// as DrawAxisCallout does. A host drawing straight to the screen passes a
-// Viewport with a zero offset and View set to the area it drew in.
+// as DrawAxisCallout does. A host drawing straight to the screen passes an
+// identity Viewport: View set to the area it drew in and X/Y equal to View's
+// origin.
 //
 // The host keeps a *Pin (nil when nothing is pinned) and decides what else
 // closes it: the next click, a pan, a tab switch.
