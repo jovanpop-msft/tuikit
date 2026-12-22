@@ -41,7 +41,9 @@ func referenceVisualLines(lines [][]rune, w int) []visualLine {
 					lastSpace = i
 				}
 			}
-			if lastSpace >= start {
+			if line[end] == ' ' || line[end] == '\t' {
+				breakAt = end + 1 // hangs in the reserved column
+			} else if lastSpace >= start {
 				breakAt = lastSpace + 1
 			}
 			out = append(out, visualLine{row: li, start: start, end: breakAt})

@@ -155,11 +155,13 @@ func (r *lineRow) inMatch(i int) bool {
 // wins over a search match, which wins over the highlighter, which wins over the
 // default; on the current line (curLine) the last three take curLineBg as their
 // background. i must not decrease across calls on one lineRow; see inMatch.
+// Matches stop at endRune: past it i is padding, whose virtual indices are the
+// next wrap segment's runes, so a match there painted the blanks before it too.
 func (r *lineRow) styleForRune(i int) tcell.Style {
 	if r.hasSel && i >= r.selStart && i < r.selEnd {
 		return r.sel
 	}
-	if r.inMatch(i) {
+	if i < r.endRune && r.inMatch(i) {
 		return r.matchStyle
 	}
 	st := r.def
@@ -201,10 +203,10 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 	n := min(r.endRune, len(r.line))
 	line := r.line[:n]
 
-	// Skip whatever lies entirely left of the window. Past the end, drawing starts at
-	// the first virtual position.
+	// Skip whatever lies entirely left of the window. Past the end, i is the virtual
+	// position at fromCol, never pulled back to n: that drew a selected line break
+	// scrolled off to the left at the window's edge.
 	i, col := core.ClusterAtColumn(line, r.fromCol)
-	i = min(i, n)
 
 	sx := 0
 	// A wide cluster straddling the left edge shows only its right-hand cell, not a
@@ -501,7 +503,10 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 		if vi < len(vls) && screenRow >= 0 && screenRow < e.rect.H {
 			line := e.doc.Line(vls[vi].row)
 			curX := contentX + core.RunesWidth(line[vls[vi].start:min(e.cursorCol, len(line))])
-			if curX >= contentX && curX < contentX+contentW {
+			// A space hanging off a full row (wrapSegments) fills the caret's reserved
+			// column: after it, at the line's end, the caret stays on that column.
+			curX = min(curX, contentX+contentW-1)
+			if curX >= contentX {
 				s.ShowCursor(curX, e.rect.Y+screenRow)
 			}
 		}

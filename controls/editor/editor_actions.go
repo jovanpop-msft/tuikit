@@ -37,20 +37,24 @@ func (e *Editor) affectedLineRange() (startRow, endRow int) {
 	return e.cursorRow, e.cursorRow
 }
 
-// SelectAll selects the entire buffer as a fresh linear selection.
+// SelectAll selects the entire buffer as a fresh linear selection. An open
+// completion popup closes, as in settleCursor.
 func (e *Editor) SelectAll() {
+	e.closeCompletion()
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow, e.selAnchorCol = 0, 0
 	e.cursorRow = e.doc.Len() - 1
 	e.cursorCol = len(e.doc.Line(e.cursorRow))
+	e.desiredCol = e.cursorDisplayCol()
 }
 
 // SelectRange selects the stream from (anchorRow, anchorCol) to (row, col),
 // leaving the cursor at the second end and scrolled into view: what a host's
 // "select the statement at the cursor" command sets. Both ends are clamped to
-// the buffer.
+// the buffer. An open completion popup closes, as in settleCursor.
 func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
+	e.closeCompletion()
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow = core.Clamp(anchorRow, 0, e.doc.Len()-1)
@@ -64,10 +68,19 @@ func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
 // Undo and Redo expose the undo/redo stack to callers outside this package (the
 // Edit menu). They finish as Ctrl+Z/Ctrl+Y do: goal column re-anchored and the
 // caret scrolled into view, which the step may have moved far from the viewport.
-func (e *Editor) Undo() { e.undo(); e.afterHistoryStep() }
-func (e *Editor) Redo() { e.redo(); e.afterHistoryStep() }
+func (e *Editor) Undo() { e.undo(); e.settleCursor() }
+func (e *Editor) Redo() { e.redo(); e.settleCursor() }
 
-func (e *Editor) afterHistoryStep() {
+// settleCursor ends every action that moves the cursor outside HandleKey: cursor
+// clamped, goal column re-anchored on it, scrolled into view. applyKey does the
+// same for keys, but Cut, Paste and the Edit menu never pass through it; without
+// the re-anchor, Down after a Paste aimed for the column the caret had before it.
+// An open completion popup closes: its replace span is a column of the text and
+// caret this action just moved, and committing it afterwards rewrote other text.
+func (e *Editor) settleCursor() {
+	e.closeCompletion()
+	e.clampCursor()
+	e.finalizeStep()
 	e.desiredCol = e.cursorDisplayCol()
 	e.ensureCursorVisible()
 }
@@ -89,8 +102,7 @@ func (e *Editor) DuplicateLines() {
 	// min: a cursor on the row a column-0 selection end leaves out
 	// (affectedLineRange) lands on the copy's last line, not past it.
 	e.cursorRow = min(e.cursorRow, er) + n
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // DeleteLines removes the current line (or every line spanned by the
@@ -98,6 +110,9 @@ func (e *Editor) DuplicateLines() {
 func (e *Editor) DeleteLines() {
 	if e.readOnly {
 		return
+	}
+	if !e.CanSelectAll() {
+		return // an empty document: nothing to delete, so no undo step
 	}
 	sr, er := e.affectedLineRange()
 	e.pushUndoSpan(sr, er+1)
@@ -108,8 +123,7 @@ func (e *Editor) DeleteLines() {
 	}
 	e.doc.replaceRange(sr, er-sr+1, with)
 	e.cursorRow, e.cursorCol = sr, 0
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // MoveLinesUp swaps the current line (or every line spanned by the selection)
@@ -131,8 +145,7 @@ func (e *Editor) MoveLinesUp() {
 	if e.selecting {
 		e.selAnchorRow--
 	}
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // MoveLinesDown mirrors MoveLinesUp, swapping downward. No-op at the
@@ -164,8 +177,7 @@ func (e *Editor) MoveLinesDown() {
 	if e.selecting && e.selAnchorRow > last {
 		e.selAnchorRow, e.selAnchorCol = last, len(e.doc.Line(last))
 	}
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // DefaultIndentWidth is how many spaces IndentLines and the Tab key insert in an
@@ -283,8 +295,7 @@ func (e *Editor) IndentLines() {
 			e.selAnchorCol += e.indentWidth
 		}
 	}
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // DedentLines removes one leading tab, or up to e.indentWidth leading spaces,
@@ -295,25 +306,25 @@ func (e *Editor) DedentLines() {
 		return
 	}
 	sr, er := e.affectedLineRange()
-	e.pushUndoSpan(sr, er+1)
-	for r := sr; r <= er; r++ {
-		line := e.doc.Line(r)
-		removed := e.dedentAmount(line)
-		if removed == 0 {
-			continue
+	e.undoable(sr, er+1, func() {
+		for r := sr; r <= er; r++ {
+			line := e.doc.Line(r)
+			removed := e.dedentAmount(line)
+			if removed == 0 {
+				continue
+			}
+			nl := make([]rune, len(line)-removed)
+			copy(nl, line[removed:])
+			e.doc.setLine(r, nl)
+			if r == e.cursorRow {
+				e.cursorCol = max(0, e.cursorCol-removed)
+			}
+			if e.selecting && r == e.selAnchorRow {
+				e.selAnchorCol = max(0, e.selAnchorCol-removed)
+			}
 		}
-		nl := make([]rune, len(line)-removed)
-		copy(nl, line[removed:])
-		e.doc.setLine(r, nl)
-		if r == e.cursorRow {
-			e.cursorCol = max(0, e.cursorCol-removed)
-		}
-		if e.selecting && r == e.selAnchorRow {
-			e.selAnchorCol = max(0, e.selAnchorCol-removed)
-		}
-	}
-	e.clampCursor()
-	e.ensureCursorVisible()
+	})
+	e.settleCursor()
 }
 
 // dedentAmount reports how many leading runes DedentLines should strip: one
@@ -389,9 +400,10 @@ func uncommentLine(line, prefix []rune) []rune {
 // spanned by the selection): uncomments only if every affected line is already
 // commented, else comments every affected line (a blank line counts as "not
 // commented", so it gets the prefix too). The prefix is SetLineComment's; with
-// none set this does nothing. An active selection is preserved, its
-// columns approximately shifted by the net length change on the anchor/cursor rows
-// (a cursor inside leading whitespace can drift a column or two; accepted).
+// none set this does nothing. An active selection is preserved and takes in a
+// prefix inserted at its edge: shifted past it, whole selected lines lost the
+// first line's prefix, and a host running the selection ran that line although
+// it was commented out. A caret with nothing selected stays on its character.
 func (e *Editor) ToggleLineComments() {
 	if e.readOnly {
 		return
@@ -409,23 +421,31 @@ func (e *Editor) ToggleLineComments() {
 		}
 	}
 	e.pushUndoSpan(sr, er+1)
+	hadSelection := e.HasSelection()
 	for r := sr; r <= er; r++ {
-		before := len(e.doc.Line(r))
+		line := e.doc.Line(r)
+		at := leadingSpace(line)
+		nl := commentLine(line, prefix)
 		if allCommented {
-			e.doc.setLine(r, uncommentLine(e.doc.Line(r), prefix))
-		} else {
-			e.doc.setLine(r, commentLine(e.doc.Line(r), prefix))
+			nl = uncommentLine(line, prefix)
 		}
-		delta := len(e.doc.Line(r)) - before
+		e.doc.setLine(r, nl)
+		delta := len(nl) - len(line)
+		// shift maps a column of the old line onto the new one.
+		shift := func(col int) int {
+			if col < at || (col == at && hadSelection) {
+				return col
+			}
+			return max(at, col+delta)
+		}
 		if r == e.cursorRow {
-			e.cursorCol = max(0, e.cursorCol+delta)
+			e.cursorCol = shift(e.cursorCol)
 		}
 		if e.selecting && r == e.selAnchorRow {
-			e.selAnchorCol = max(0, e.selAnchorCol+delta)
+			e.selAnchorCol = shift(e.selAnchorCol)
 		}
 	}
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 }
 
 // transformSelection applies fn to every rune in the selection, in place,
@@ -443,35 +463,42 @@ func (e *Editor) transformSelection(fn func(rune) rune) {
 	}
 	// selectionBounds' rows are the min/max of anchor and cursor in both modes.
 	sr, _, er, _ := e.selectionBounds()
-	e.pushUndoSpan(sr, er+1)
-	apply := func(r, lo, hi int) {
-		line := e.doc.Line(r)
-		for i := lo; i < hi; i++ {
-			line[i] = fn(line[i])
+	e.undoable(sr, er+1, func() {
+		apply := func(r, lo, hi int) {
+			line := e.doc.Line(r)
+			changed := false
+			for i := lo; i < hi; i++ {
+				if c := fn(line[i]); c != line[i] {
+					line[i], changed = c, true
+				}
+			}
+			if changed {
+				e.doc.setLine(r, line)
+			}
 		}
-		e.doc.setLine(r, line)
-	}
-	if e.selBlock {
-		topRow, botRow := min(e.selAnchorRow, e.cursorRow), max(e.selAnchorRow, e.cursorRow)
-		loX, hiX := e.blockXBounds()
-		for r := topRow; r <= botRow; r++ {
-			lo, hi := e.blockRuneRange(r, loX, hiX)
+		if e.selBlock {
+			topRow, botRow := min(e.selAnchorRow, e.cursorRow), max(e.selAnchorRow, e.cursorRow)
+			loX, hiX := e.blockXBounds()
+			for r := topRow; r <= botRow; r++ {
+				lo, hi := e.blockRuneRange(r, loX, hiX)
+				apply(r, lo, hi)
+			}
+			return
+		}
+		_, sc, _, ec := e.selectionBounds()
+		for r := sr; r <= er; r++ {
+			n := len(e.doc.Line(r))
+			lo, hi := 0, n
+			if r == sr {
+				lo = core.Clamp(sc, 0, n)
+			}
+			if r == er {
+				hi = core.Clamp(ec, 0, n)
+			}
 			apply(r, lo, hi)
 		}
-		return
-	}
-	_, sc, _, ec := e.selectionBounds()
-	for r := sr; r <= er; r++ {
-		n := len(e.doc.Line(r))
-		lo, hi := 0, n
-		if r == sr {
-			lo = core.Clamp(sc, 0, n)
-		}
-		if r == er {
-			hi = core.Clamp(ec, 0, n)
-		}
-		apply(r, lo, hi)
-	}
+	})
+	e.finalizeStep()
 }
 
 // UppercaseSelection and LowercaseSelection convert the case of every rune in
@@ -492,8 +519,7 @@ func (e *Editor) ReplaceText(text string) bool {
 		return false
 	}
 	e.selecting, e.selBlock = false, false
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 	return true
 }
 
@@ -548,7 +574,7 @@ func (e *Editor) ReplaceSelectedLines(text string) bool {
 	e.selAnchorRow, e.selAnchorCol = sr, 0
 	e.cursorRow = sr + len(lines) - 1
 	e.cursorCol = len(e.doc.Line(e.cursorRow))
-	e.ensureCursorVisible()
+	e.settleCursor()
 	return true
 }
 

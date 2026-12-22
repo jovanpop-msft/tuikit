@@ -52,8 +52,8 @@ func TestLineActionsExcludeRowAColumnZeroSelectionEndsOn(t *testing.T) {
 		{
 			name: "toggle comment", text: "a\nb\nc\nd", top: 0, bot: 2,
 			act: func(e *Editor) { e.SetLineComment("--"); e.ToggleLineComments() },
-			fwd: want{text: "-- a\n-- b\nc\nd", sel: true, anchor: pos{0, 3}, cursor: pos{2, 0}, selected: "a\n-- b\n"},
-			bwd: want{text: "-- a\n-- b\nc\nd", sel: true, anchor: pos{2, 0}, cursor: pos{0, 3}, selected: "a\n-- b\n"},
+			fwd: want{text: "-- a\n-- b\nc\nd", sel: true, anchor: pos{0, 0}, cursor: pos{2, 0}, selected: "-- a\n-- b\n"},
+			bwd: want{text: "-- a\n-- b\nc\nd", sel: true, anchor: pos{2, 0}, cursor: pos{0, 0}, selected: "-- a\n-- b\n"},
 		},
 		{
 			name: "indent", text: "a\nb\nc\nd", top: 0, bot: 2,

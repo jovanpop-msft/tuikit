@@ -84,11 +84,14 @@ type Editor struct {
 	OnDoubleClick func(row int) bool
 
 	// OnBlockClick, if set, is offered a triple-click on the text at (row, col)
-	// and a left press on line row's gutter (any of its rows when wrapped; col at
-	// its first non-blank rune, where the line's own text starts): the two ways
+	// and a double-click on line row's gutter (any of its rows when wrapped; col
+	// at its first non-blank rune, where the line's own text starts): the two ways
 	// to pick a whole block, whose extent the host decides (a SQL statement).
-	// Returning true claims it. Unset or false, a triple-click places the cursor
-	// as a fresh click does, and a gutter press does nothing.
+	// Returning true claims it. False, a triple-click places the cursor as a fresh
+	// click does, and a gutter double-click leaves its line selected.
+	//
+	// Setting it also makes a single gutter press select its line, line break
+	// included. Unset, the gutter ignores presses.
 	OnBlockClick func(row, col int) bool
 
 	// hideGutter suppresses the line-number gutter and reclaims its width. False by
@@ -156,7 +159,8 @@ type Editor struct {
 	blockCaret blockCaretState
 
 	// clicks pairs fresh Button1 presses on one {row, col} text position into the
-	// double-click that selects a word.
+	// double-click that selects a word, and those on one row's gutter (col
+	// gutterCol) into the one OnBlockClick is offered.
 	clicks core.ClickTracker[[2]int]
 	// triples pairs a double-click with a third press on its screen cell into
 	// the triple-click OnBlockClick is offered, at doublePos, the double-click's
@@ -166,11 +170,14 @@ type Editor struct {
 	// edit in between makes the third press a fresh click on what is under it.
 	triples   core.ClickTracker[tripleKey]
 	doublePos [2]int
+	// dragWord is the word a double-click selected, while its button is held; the
+	// drag extends from it by whole words (dragText).
+	dragWord wordSpan
 
 	// blockClip is the text most recently copied out of a block (column) selection.
 	// Paste compares its argument against it to tell a block copy that round-tripped
 	// through the OS clipboard from ordinary multi-line text, pasting it back
-	// rectangularly. Cleared by any non-block copy.
+	// rectangularly. Cleared by reading a non-block selection of the same text.
 	blockClip string
 
 	// gesture is the zone the held Button1 press began in (see editorZone): every
@@ -209,13 +216,18 @@ type Editor struct {
 	// completionExplicit marks a popup opened by Ctrl+Space, which always keeps a
 	// selection; cleared when it closes.
 	completionExplicit bool
-	// completionPicked marks a selection moved with Up/Down since the items last
-	// changed: Enter then commits even a Soft candidate.
+	// completionPicked marks a selection the user made (Up/Down, the wheel, a
+	// click) at completionAt: Enter then commits even a Soft candidate.
 	completionPicked bool
+	// completionAt is the text and caret the provider last answered for. A repeat
+	// query there (RefreshCompletion) keeps the user's pick; any other starts over
+	// from the best match.
+	completionAt completionPos
 
 	// completionSuppressed, set by Escape, stops the popup reopening at the token it
 	// was dismissed at; completionSuppressRow/Col pin that token's start. Moving off
-	// it (a row change, or the start column shifting) clears it, as in SSMS.
+	// it (a row change, or the start column shifting) or deleting it clears it
+	// (endSuppressionOffToken), as in SSMS.
 	completionSuppressed  bool
 	completionSuppressRow int
 	completionSuppressCol int
@@ -327,6 +339,7 @@ func (e *Editor) SetWrapMode(v bool) {
 	e.gesture.Release()
 	e.scrollRow, e.scrollCol = 0, 0
 	e.wrapMode = v
+	e.desiredCol = e.cursorDisplayCol() // wrapped vertical moves keep wrapGoal instead
 	if e.rect.H > 0 && e.rect.W > e.gutterWidth() {
 		e.ensureCursorVisible()
 	}
@@ -559,6 +572,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 		}
 		if e.cursorRow > last {
 			e.cursorRow, e.cursorCol = last, len(e.doc.Line(last))
+			e.desiredCol = e.cursorDisplayCol()
 		}
 		e.syncScope()
 	}
@@ -572,6 +586,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 // resetForNewText drops everything that referred to the previous document.
 func (e *Editor) resetForNewText() {
 	e.cursorRow, e.cursorCol, e.scrollRow, e.scrollCol = 0, 0, 0, 0
+	e.desiredCol = 0
 	e.resizeScrollCol, e.resizeScrollAdded, e.resizeScrollWidth = 0, 0, 0
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()
@@ -581,8 +596,10 @@ func (e *Editor) resetForNewText() {
 }
 
 // GoToLine moves the caret to the start of document line row (clamped), drops
-// any selection and scrolls the line into view.
+// any selection and scrolls the line into view. An open completion popup closes,
+// as in settleCursor.
 func (e *Editor) GoToLine(row int) {
+	e.closeCompletion()
 	e.selecting, e.selBlock = false, false
 	e.cursorRow, e.cursorCol, e.desiredCol = row, 0, 0
 	e.clampCursor()

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -170,37 +171,61 @@ func (e *Editor) completionRequest() CompletionRequest {
 	}
 }
 
+// completionPos is a text revision and the caret in it (Editor.completionAt).
+type completionPos struct {
+	version  uint64
+	row, col int
+}
+
+func (e *Editor) completionPosNow() completionPos {
+	return completionPos{e.doc.Version(), e.cursorRow, e.cursorCol}
+}
+
+// pickedCompletionIn returns the index in items of the candidate the user picked,
+// or -1 with no pick, one made for other text or another caret, or one items no
+// longer offers.
+func (e *Editor) pickedCompletionIn(items []CompletionItem) int {
+	if !e.completionOpen || !e.completionPicked || e.completionAt != e.completionPosNow() ||
+		e.completionSel < 0 || e.completionSel >= len(e.completionItems) {
+		return -1
+	}
+	return slices.Index(items, e.completionItems[e.completionSel])
+}
+
 // updateCompletion re-queries the provider at the cursor and opens, refreshes or
 // closes the popup to match. Called after every key that reached Editor's normal
 // handling, keeping the popup in sync without per-key special-casing.
+//
+// The selection goes back to the best match whenever the text or caret moved. Its
+// index used to stay instead: Down twice and another letter left the third row of
+// the narrowed list selected, a candidate nobody chose, for Enter to commit.
 func (e *Editor) updateCompletion() {
-	if e.completionProvider == nil || e.readOnly {
+	if e.completionProvider == nil || e.readOnly || e.completionSuppressed {
 		return
 	}
-	if e.completionSuppressed {
-		if e.cursorRow != e.completionSuppressRow || e.currentTokenStart() != e.completionSuppressCol {
-			e.completionSuppressed = false
-		} else {
-			return
-		}
+	if e.blockSpansRows() {
+		e.closeCompletion()
+		return
 	}
 	items, from := e.completionProvider(e.completionRequest())
 	if len(items) == 0 {
 		e.closeCompletion()
 		return
 	}
+	picked := e.pickedCompletionIn(items)
 	e.setCompletionItems(items, from)
 	e.completionClicks.Reset()
-	e.completionPicked = false
+	e.completionPicked = picked >= 0
+	e.completionAt = e.completionPosNow()
 	switch {
+	case picked >= 0:
+		e.completionSel = picked
 	case !e.completionExplicit && !hasPrefixCompletion(items):
 		e.completionSel = -1
 		e.completionScroll = 0
-	case !e.completionOpen || e.completionSel < 0:
+	default:
 		e.completionSel = e.firstSelectableCompletion(0, 1)
 		e.completionScroll = 0
-	default:
-		e.completionSel = core.Clamp(e.completionSel, 0, len(items)-1)
 	}
 	e.completionOpen = true
 	e.ensureCompletionVisible()
@@ -296,7 +321,7 @@ func (e *Editor) currentTokenStart() int {
 // popup always opens, even over a single candidate. The popup stays explicit until
 // it closes, so partial matches keep a selection while typing narrows it.
 func (e *Editor) triggerCompletionExplicit() {
-	if e.completionProvider == nil || e.readOnly {
+	if e.completionProvider == nil || e.readOnly || e.blockSpansRows() {
 		return
 	}
 	e.completionSuppressed = false
@@ -322,6 +347,8 @@ func (e *Editor) triggerCompletionExplicit() {
 	e.completionClicks.Reset()
 	e.completionOpen = true
 	e.completionExplicit = true
+	e.completionPicked = false
+	e.completionAt = e.completionPosNow()
 	e.completionSel = e.firstSelectableCompletion(0, 1)
 	e.completionScroll = 0
 	e.ensureCompletionVisible()
@@ -408,6 +435,10 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	} else {
 		e.doc.replaceRange(startRow, endRow-startRow+1, with)
 	}
+	// The selection goes, as for a typed key. A click leaves its anchor armed, and
+	// moving the cursor past the inserted text made that text's tail the selection,
+	// which the next key typed replaced.
+	e.selecting, e.selBlock = false, false
 	row = startRow + last
 	for target < 0 && row > 0 {
 		row--
@@ -419,6 +450,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	}
 	e.cursorRow = row
 	e.cursorCol = core.Clamp(target, 0, len(e.doc.Line(row)))
+	e.finalizeStep()
 	e.desiredCol = e.cursorDisplayCol()
 	e.ensureCursorVisible()
 }
@@ -445,6 +477,20 @@ func (e *Editor) dismissCompletion() {
 	e.completionSuppressRow = e.cursorRow
 	e.completionSuppressCol = e.currentTokenStart()
 	e.closeCompletion()
+}
+
+// endSuppressionOffToken lifts Escape's suppression once the cursor is off the
+// token it was pressed at, or that token has been deleted. Run after every key,
+// not only one that queries the provider: otherwise a word deleted and retyped, or
+// a cursor that left the row and came back, still counted as the dismissed token.
+func (e *Editor) endSuppressionOffToken() {
+	if !e.completionSuppressed {
+		return
+	}
+	start := e.currentTokenStart()
+	if e.cursorRow != e.completionSuppressRow || start != e.completionSuppressCol || e.cursorCol <= start {
+		e.completionSuppressed = false
+	}
 }
 
 // handleCompletionKey gives the open popup first refusal of a key: list
@@ -588,6 +634,7 @@ func (e *Editor) handleCompletionMouse(ev *tcell.EventMouse) bool {
 		// was selected: committing on a click on the selected row made one click
 		// commit on the preselected first row and only select on any other.
 		e.completionSel = idx
+		e.completionPicked = true
 		if e.completionClicks.Press(idx, ev.When()) {
 			e.commitSelectedCompletion()
 		}

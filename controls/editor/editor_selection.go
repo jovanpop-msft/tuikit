@@ -44,24 +44,69 @@ func (e *Editor) SelectionStartCol(row int) (col int, ok bool) {
 }
 
 // ClearSelection drops any active selection without affecting the cursor.
-func (e *Editor) ClearSelection() { e.selecting = false }
+func (e *Editor) ClearSelection() { e.selecting, e.selBlock = false, false }
+
+// wordSpan is the word [start, end) of row a double-click selected, at the
+// document version it did. The zero value is none.
+type wordSpan struct {
+	ok              bool
+	row, start, end int
+	version         uint64
+}
+
+// extendWordTo selects from the double-clicked word to (row, col), taking the
+// word under it whole: the clicked word stays selected whichever way the drag
+// goes, and a drag within it changes nothing.
+func (e *Editor) extendWordTo(row, col int) {
+	w := e.dragWord
+	before := row < w.row || (row == w.row && col < w.start)
+	if start, end, ok := core.WordBoundsAt(e.doc.Line(row), col); ok && col >= start && col < end {
+		if before {
+			col = start
+		} else {
+			col = end
+		}
+	}
+	if before {
+		e.selAnchorRow, e.selAnchorCol = w.row, w.end
+	} else {
+		e.selAnchorRow, e.selAnchorCol = w.row, w.start
+		if row == w.row {
+			col = max(col, w.end)
+		}
+	}
+	e.cursorRow, e.cursorCol = row, col
+}
 
 // selectWordAt selects the word under (row, col), a double-click's result (see
 // HandleMouse). A position with no word (whitespace between words, past the end
-// of an empty line) just places the cursor there.
+// of an empty line) just places the cursor there, its anchor armed as a single
+// click arms it, so a drag from it selects.
 func (e *Editor) selectWordAt(row, col int) {
 	e.cursorRow, e.cursorCol = row, col
-	e.selecting, e.selBlock = false, false
+	e.selBlock = false
 	start, end, ok := core.WordBoundsAt(e.doc.Line(row), col)
+	e.selecting = true
 	if !ok {
+		e.selAnchorRow, e.selAnchorCol = row, col
 		e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
 		return
 	}
-	e.selecting = true
 	e.selAnchorRow, e.selAnchorCol = row, start
+	e.dragWord = wordSpan{ok: true, row: row, start: start, end: end, version: e.doc.Version()}
 	e.cursorCol = end
 	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), end)
 	e.ensureCursorVisible()
+}
+
+// selectLine selects row with its line break, the caret at the start of the next
+// line; the last line, which has none, up to its end.
+func (e *Editor) selectLine(row int) {
+	if row+1 < e.doc.Len() {
+		e.SelectRange(row, 0, row+1, 0)
+	} else {
+		e.SelectRange(row, 0, row, len(e.doc.Line(row)))
+	}
 }
 
 // selectionBounds returns the selection endpoints ordered start <= end in
@@ -168,7 +213,6 @@ func (e *Editor) SelectedText() string {
 		if hiX == loX {
 			// A zero-width block is the caret left behind by typing in column mode, not a
 			// selection: it must not copy as a run of newlines.
-			e.blockClip = ""
 			return ""
 		}
 		var sb strings.Builder
@@ -182,7 +226,18 @@ func (e *Editor) SelectedText() string {
 		e.blockClip = sb.String()
 		return e.blockClip
 	}
-	e.blockClip = ""
+	text := e.streamText()
+	// Forgotten only when this text is the same: a host reads the selection for
+	// more than copying (running it), and dropping the mark for any other text made
+	// the block still on the clipboard paste as plain lines.
+	if text == e.blockClip {
+		e.blockClip = ""
+	}
+	return text
+}
+
+// streamText is SelectedText for a linear (stream) selection.
+func (e *Editor) streamText() string {
 	sr, sc, er, ec := e.selectionBounds()
 	if sr == er {
 		line := e.doc.Line(sr)
@@ -270,10 +325,12 @@ func (e *Editor) Cut() string {
 		return ""
 	}
 	text := e.SelectedText()
+	if text == "" {
+		return "" // a zero-width block: the column caret, nothing to cut
+	}
 	e.pushUndoLocal() // deleteSelection stays inside the selection's rows
 	e.deleteSelection()
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.settleCursor()
 	return text
 }
 
@@ -285,6 +342,9 @@ func (e *Editor) Cut() string {
 // IntelliSense candidates against the token the paste ends on would silently
 // rewrite pasted SQL.
 //
+// A single line pasted into a block (column) selection spanning several rows goes
+// into every one of them, as typing it would and as SSMS does.
+//
 // Text from this editor's own block (column) selection goes back in as a block,
 // one line per row at the cursor's column (see blockPaste). A block copy is
 // unmarked once it reaches the OS clipboard, so the only way to recognise it is the
@@ -294,11 +354,23 @@ func (e *Editor) Paste(text string) {
 		return
 	}
 	e.closeCompletion()
+	// Folded before the comparison: a clipboard may hand a block copy back with
+	// CRLF line endings.
+	text = normalizeEOL(text)
+	if e.blockSpansRows() && !strings.Contains(text, "\n") {
+		top, bot := e.blockRows()
+		e.pushUndoSpan(top, bot+1)
+		e.blockInsert([]rune(e.expandTabs(text)))
+		e.settleCursor()
+		if x, ok := e.blockCaretX(); ok {
+			e.desiredCol = x // the block's column, as applyKey keeps it
+		}
+		return
+	}
 	if e.blockClip != "" && text == e.blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)
-		e.clampCursor()
-		e.ensureCursorVisible()
+		e.settleCursor()
 		return
 	}
 	// The selection is deleted inside its own rows and the text then goes in at
@@ -310,13 +382,16 @@ func (e *Editor) Paste(text string) {
 	// A click leaves the selection armed with its anchor at the click point
 	// (Shift+arrow extends from it). Left armed, moving the cursor past the paste
 	// made the pasted text the selection, and the next key typed replaced it. A
-	// zero-width block caret stays armed: it is block mode (blockEditing).
+	// zero-width block caret stays armed, as it is block mode (blockEditing), but
+	// its anchor moves past the paste with the cursor for the same reason.
 	if !e.selBlock {
 		e.selecting = false
 	}
-	e.insertText(strings.Split(normalizeEOL(e.expandTabs(text)), "\n"))
-	e.clampCursor()
-	e.ensureCursorVisible()
+	e.insertText(strings.Split(e.expandTabs(text), "\n"))
+	if e.selBlock {
+		e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
+	}
+	e.settleCursor()
 }
 
 // insertText puts parts (the text split at its newlines, so at least one

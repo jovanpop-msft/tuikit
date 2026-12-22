@@ -406,8 +406,8 @@ reset of such a capture. A standalone `TabGroup.HandleMouse` re-routes a fresh
 
 A widget with several drag zones is a router too. `DataGrid` (cells, row
 header, Ctrl+mark, both scrollbars, column separator, inert header/status),
-`Editor` (text, both scrollbars, completion item and scrollbar, inert block
-picked by a gutter press or triple-click), `TreeView`
+`Editor` (text, both scrollbars, completion item and scrollbar, inert line or
+block picked by a gutter press or triple-click), `TreeView`
 (an acted-on row or title button, both scrollbars), `propsheet.Form` (a
 row's index, its scrollbar) and `ValueViewer` (text, Close, inert border and
 hint) each hold one `core.Gesture` over their own zone
