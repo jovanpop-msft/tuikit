@@ -54,6 +54,9 @@ func NewReportRegions[T comparable](tree *ReportNode, stops ...ReportStop[T]) *R
 			visit(n.First)
 			visit(n.Second)
 		}
+		if n.ToolsText != nil && (n.Tools == nil || n.Disabled != nil) {
+			panic("containers.ReportRegions: ToolsText needs Tools and no Disabled")
+		}
 	}
 	visit(tree)
 	ids := map[T]bool{}
