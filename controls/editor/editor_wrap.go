@@ -21,7 +21,9 @@ type wrapSegment struct {
 // wrapSegments appends line's visual segments to dst and returns it: none wider
 // than w terminal columns, breaking after the last space at or before the limit
 // when one exists, otherwise hard-breaking at the last cluster that fits (so a
-// word longer than w still progresses). Always appends at least one segment, even
+// word longer than w still progresses). A space right after a full row hangs on
+// that row, in the column wrapWidth reserves, making the segment one wider: moved
+// down, it began the next row, or filled one alone before a long word. Always appends at least one segment, even
 // for an empty line, so every logical line occupies a visual row.
 //
 // Columns, not rune counts: a CJK segment holds half as many runes as ASCII.
@@ -47,9 +49,12 @@ func wrapSegments(dst []wrapSegment, line []rune, w int) []wrapSegment {
 				next, cw = core.GraphemeAt(line, end)
 			}
 			if width+cw > w {
+				if end > start && isWrapSpace(line, end, next) {
+					end, lastSpace = next, -1
+				}
 				break
 			}
-			if line[end] == ' ' || line[end] == '\t' {
+			if isWrapSpace(line, end, next) {
 				lastSpace = end
 			}
 			width += cw
@@ -72,6 +77,12 @@ func wrapSegments(dst []wrapSegment, line []rune, w int) []wrapSegment {
 		start = breakAt
 	}
 	return dst
+}
+
+// isWrapSpace reports whether the cluster [i, next) is a blank a row may break
+// after. A blank carrying a combining mark is not: the break would split it.
+func isWrapSpace(line []rune, i, next int) bool {
+	return next == i+1 && (line[i] == ' ' || line[i] == '\t')
 }
 
 // visualLine pairs a wrap segment with the logical line (index into the

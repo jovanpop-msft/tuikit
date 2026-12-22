@@ -170,6 +170,9 @@ type Editor struct {
 	// edit in between makes the third press a fresh click on what is under it.
 	triples   core.ClickTracker[tripleKey]
 	doublePos [2]int
+	// dragWord is the word a double-click selected, while its button is held; the
+	// drag extends from it by whole words (dragText).
+	dragWord wordSpan
 
 	// blockClip is the text most recently copied out of a block (column) selection.
 	// Paste compares its argument against it to tell a block copy that round-tripped

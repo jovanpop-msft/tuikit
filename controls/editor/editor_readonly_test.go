@@ -30,7 +30,7 @@ func TestExportedLineMutatorsRespectReadOnly(t *testing.T) {
 				e.SetReadOnly(ro)
 				// Middle line, partly selected: every action has something to do
 				// (Dedent needs indentation, so indent it first in the text).
-				e.doc.setLine(1, []rune("    beta"))
+				e.doc.setLine(1, []rune("    bEta"))
 				e.SelectRange(1, 4, 1, 6)
 				before := e.Text()
 				ver := e.doc.Version()

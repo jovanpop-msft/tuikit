@@ -560,6 +560,7 @@ const (
 // previous mode armed. It reports false for a triple-click OnBlockClick
 // claimed, whose resends must not drag the selection.
 func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) (drag bool) {
+	e.dragWord = wordSpan{}
 	// A third unmodified press on a double-click's screen cell, in time, is a
 	// triple-click: the host's block at the double-click's text, when
 	// OnBlockClick claims it.
@@ -605,7 +606,8 @@ func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) (drag bool) {
 }
 
 // dragText continues a text selection at (mx, my): the cursor moves, anchor
-// and mode stay as the press set them. Past an edge the pointer is clamped to
+// and mode stay as the press set them, except after a double-click, whose drag
+// extends by whole words (extendWordTo). Past an edge the pointer is clamped to
 // the row (and, unwrapped, the column) just outside the view, and
 // ensureCursorVisible scrolls one toward it per motion event (tuikit has no
 // timer to scroll while the pointer rests). The horizontal bar's row counts as
@@ -628,8 +630,13 @@ func (e *Editor) dragText(mx, my int) {
 		row = core.Clamp(e.scrollRow+(cy-e.rect.Y), 0, e.doc.Len()-1)
 		col = e.runeColAtScreenX(row, dx)
 	}
-	e.cursorRow, e.cursorCol = row, col
-	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
+	// An edit under a held drag leaves the word's columns meaningless.
+	if e.dragWord.ok && e.dragWord.version == e.doc.Version() {
+		e.extendWordTo(row, col)
+	} else {
+		e.cursorRow, e.cursorCol = row, col
+	}
+	e.desiredCol = e.cursorDisplayCol()
 	if outside {
 		e.ensureCursorVisible()
 	}

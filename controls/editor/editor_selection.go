@@ -46,6 +46,38 @@ func (e *Editor) SelectionStartCol(row int) (col int, ok bool) {
 // ClearSelection drops any active selection without affecting the cursor.
 func (e *Editor) ClearSelection() { e.selecting, e.selBlock = false, false }
 
+// wordSpan is the word [start, end) of row a double-click selected, at the
+// document version it did. The zero value is none.
+type wordSpan struct {
+	ok              bool
+	row, start, end int
+	version         uint64
+}
+
+// extendWordTo selects from the double-clicked word to (row, col), taking the
+// word under it whole: the clicked word stays selected whichever way the drag
+// goes, and a drag within it changes nothing.
+func (e *Editor) extendWordTo(row, col int) {
+	w := e.dragWord
+	before := row < w.row || (row == w.row && col < w.start)
+	if start, end, ok := core.WordBoundsAt(e.doc.Line(row), col); ok && col >= start && col < end {
+		if before {
+			col = start
+		} else {
+			col = end
+		}
+	}
+	if before {
+		e.selAnchorRow, e.selAnchorCol = w.row, w.end
+	} else {
+		e.selAnchorRow, e.selAnchorCol = w.row, w.start
+		if row == w.row {
+			col = max(col, w.end)
+		}
+	}
+	e.cursorRow, e.cursorCol = row, col
+}
+
 // selectWordAt selects the word under (row, col), a double-click's result (see
 // HandleMouse). A position with no word (whitespace between words, past the end
 // of an empty line) just places the cursor there.
@@ -59,6 +91,7 @@ func (e *Editor) selectWordAt(row, col int) {
 	}
 	e.selecting = true
 	e.selAnchorRow, e.selAnchorCol = row, start
+	e.dragWord = wordSpan{ok: true, row: row, start: start, end: end, version: e.doc.Version()}
 	e.cursorCol = end
 	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), end)
 	e.ensureCursorVisible()

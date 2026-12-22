@@ -85,6 +85,7 @@ func TestDirectActionsReanchorGoalColumn(t *testing.T) {
 		{"set text", func(e *Editor) { press(e, tcell.KeyEnd, tcell.ModNone); e.SetText(line + "\n" + line) }, 0},
 		{"delete lines", func(e *Editor) {
 			e.Paste(line + "\n")
+			press(e, tcell.KeyUp, tcell.ModNone)
 			press(e, tcell.KeyEnd, tcell.ModNone)
 			e.DeleteLines()
 		}, 0},
@@ -167,5 +168,61 @@ func TestWrappedMatchDoesNotPaintPaddingAbove(t *testing.T) {
 	e.Draw(s)
 	if a, b := marks(s, 0, 7), marks(s, 1, 7); a != "......." || b != "mmmm..." {
 		t.Fatalf("rows = %q, %q", a, b)
+	}
+}
+
+// A drag after a double-click extends by whole words, either way, and never
+// drops part of the word clicked.
+func TestDoubleClickDragExtendsByWord(t *testing.T) {
+	for _, wrap := range []bool{false, true} {
+		for _, tc := range []struct {
+			x, y int
+			want string
+		}{
+			{9, 0, "world"},        // inside the word
+			{13, 0, "world again"}, // into the next word
+			{11, 0, "world"},       // the space after it
+			{2, 0, "hello world"},  // back over the previous word
+			{1, 1, "world again\nsecond"},
+		} {
+			e := stateEditor("hello world again\nsecond line")
+			e.SetWrapMode(wrap)
+			clickAt(e, 8, 0)
+			e.HandleMouse(tcell.NewEventMouse(8, 0, tcell.Button1, tcell.ModNone))
+			e.HandleMouse(tcell.NewEventMouse(tc.x, tc.y, tcell.Button1, tcell.ModNone))
+			if got := e.SelectedText(); got != tc.want {
+				t.Errorf("wrap %v: drag to (%d,%d) selected %q, want %q", wrap, tc.x, tc.y, got, tc.want)
+			}
+			e.HandleMouse(tcell.NewEventMouse(tc.x, tc.y, tcell.ButtonNone, tcell.ModNone))
+			// The next drag is an ordinary one again.
+			e.HandleMouse(tcell.NewEventMouse(1, 0, tcell.Button1, tcell.ModNone))
+			e.HandleMouse(tcell.NewEventMouse(3, 0, tcell.Button1, tcell.ModNone))
+			if got := e.SelectedText(); got != "el" {
+				t.Errorf("wrap %v: plain drag selected %q, want %q", wrap, got, "el")
+			}
+		}
+	}
+}
+
+// A space after a word that fills the row stays on that row.
+func TestWrapHangsSpaceAfterFullRow(t *testing.T) {
+	for _, tc := range []struct{ line, want string }{
+		{"aaaa bbbb", "aaaa |bbbb"},
+		{"aa a bb", "aa a |bb"},
+		{"aa aa b", "aa |aa b"},
+		{"aaaa ", "aaaa "},
+		{"aaaaaa", "aaaa|aa"},
+	} {
+		line := []rune(tc.line)
+		got := ""
+		for i, s := range wrapSegments(nil, line, 4) {
+			if i > 0 {
+				got += "|"
+			}
+			got += string(line[s.start:s.end])
+		}
+		if got != tc.want {
+			t.Errorf("%q wrapped as %q, want %q", tc.line, got, tc.want)
+		}
 	}
 }

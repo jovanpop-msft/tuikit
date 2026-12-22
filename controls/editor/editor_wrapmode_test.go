@@ -111,8 +111,8 @@ func TestWrappedMouseDoubleClickSelectsWord(t *testing.T) {
 	e := newWrappedTestEditor("hello world again", 11, 4)
 
 	press := func() {
-		e.HandleMouse(tcell.NewEventMouse(2, 1, tcell.Button1, tcell.ModNone))
-		e.HandleMouse(tcell.NewEventMouse(2, 1, tcell.ButtonNone, tcell.ModNone))
+		e.HandleMouse(tcell.NewEventMouse(8, 0, tcell.Button1, tcell.ModNone))
+		e.HandleMouse(tcell.NewEventMouse(8, 0, tcell.ButtonNone, tcell.ModNone))
 	}
 	press()
 	press()
