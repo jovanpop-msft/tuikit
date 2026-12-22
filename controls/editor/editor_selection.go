@@ -341,6 +341,9 @@ func (e *Editor) Paste(text string) {
 		return
 	}
 	e.closeCompletion()
+	// Folded before the comparison: a clipboard may hand a block copy back with
+	// CRLF line endings.
+	text = normalizeEOL(text)
 	if e.blockClip != "" && text == e.blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)
@@ -361,7 +364,7 @@ func (e *Editor) Paste(text string) {
 	if !e.selBlock {
 		e.selecting = false
 	}
-	e.insertText(strings.Split(normalizeEOL(e.expandTabs(text)), "\n"))
+	e.insertText(strings.Split(e.expandTabs(text), "\n"))
 	if e.selBlock {
 		e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
 	}

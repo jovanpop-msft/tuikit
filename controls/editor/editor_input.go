@@ -924,6 +924,7 @@ func (e *Editor) SetCursorFromScreen(x, y int) {
 		row = core.Clamp(e.scrollRow+min(y-e.rect.Y, e.contentH()-1), 0, e.doc.Len()-1)
 		col = e.runeColAtScreenX(row, x-contentX)
 	}
+	e.closeCompletion()
 	e.cursorRow, e.cursorCol = row, col
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()

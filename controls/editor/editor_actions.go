@@ -37,8 +37,10 @@ func (e *Editor) affectedLineRange() (startRow, endRow int) {
 	return e.cursorRow, e.cursorRow
 }
 
-// SelectAll selects the entire buffer as a fresh linear selection.
+// SelectAll selects the entire buffer as a fresh linear selection. An open
+// completion popup closes, as in settleCursor.
 func (e *Editor) SelectAll() {
+	e.closeCompletion()
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow, e.selAnchorCol = 0, 0
@@ -397,9 +399,10 @@ func uncommentLine(line, prefix []rune) []rune {
 // spanned by the selection): uncomments only if every affected line is already
 // commented, else comments every affected line (a blank line counts as "not
 // commented", so it gets the prefix too). The prefix is SetLineComment's; with
-// none set this does nothing. An active selection is preserved, its
-// columns approximately shifted by the net length change on the anchor/cursor rows
-// (a cursor inside leading whitespace can drift a column or two; accepted).
+// none set this does nothing. An active selection is preserved and takes in a
+// prefix inserted at its edge: shifted past it, whole selected lines lost the
+// first line's prefix, and a host running the selection ran that line although
+// it was commented out. A caret with nothing selected stays on its character.
 func (e *Editor) ToggleLineComments() {
 	if e.readOnly {
 		return
@@ -417,19 +420,28 @@ func (e *Editor) ToggleLineComments() {
 		}
 	}
 	e.pushUndoSpan(sr, er+1)
+	hadSelection := e.HasSelection()
 	for r := sr; r <= er; r++ {
-		before := len(e.doc.Line(r))
+		line := e.doc.Line(r)
+		at := leadingSpace(line)
+		nl := commentLine(line, prefix)
 		if allCommented {
-			e.doc.setLine(r, uncommentLine(e.doc.Line(r), prefix))
-		} else {
-			e.doc.setLine(r, commentLine(e.doc.Line(r), prefix))
+			nl = uncommentLine(line, prefix)
 		}
-		delta := len(e.doc.Line(r)) - before
+		e.doc.setLine(r, nl)
+		delta := len(nl) - len(line)
+		// shift maps a column of the old line onto the new one.
+		shift := func(col int) int {
+			if col < at || (col == at && hadSelection) {
+				return col
+			}
+			return max(at, col+delta)
+		}
 		if r == e.cursorRow {
-			e.cursorCol = max(0, e.cursorCol+delta)
+			e.cursorCol = shift(e.cursorCol)
 		}
 		if e.selecting && r == e.selAnchorRow {
-			e.selAnchorCol = max(0, e.selAnchorCol+delta)
+			e.selAnchorCol = shift(e.selAnchorCol)
 		}
 	}
 	e.settleCursor()

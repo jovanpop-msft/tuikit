@@ -203,10 +203,10 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 	n := min(r.endRune, len(r.line))
 	line := r.line[:n]
 
-	// Skip whatever lies entirely left of the window. Past the end, drawing starts at
-	// the first virtual position.
+	// Skip whatever lies entirely left of the window. Past the end, i is the virtual
+	// position at fromCol, never pulled back to n: that drew a selected line break
+	// scrolled off to the left at the window's edge.
 	i, col := core.ClusterAtColumn(line, r.fromCol)
-	i = min(i, n)
 
 	sx := 0
 	// A wide cluster straddling the left edge shows only its right-hand cell, not a
