@@ -21,7 +21,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 
 | Package | Purpose |
 |---|---|
-| `theme` | Colour palette (Default, Light, MC, MCRetro) and `tcell.Style` helpers |
+| `theme` | Colour palette (Default, Light, MC, MCRetro), `tcell.Style` helpers and `RaisedStyle` |
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers, key `Chord`s |
 | `widgets` | `InputField`, `DropDown`/`RadioBox` with [typed bindings](ARCHITECTURE.md#dialog-dropdown-bindings), `CheckBox`, `Button`/`ButtonGroup`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar, `TitleFrame` (optional title row or host header + clipped body) |

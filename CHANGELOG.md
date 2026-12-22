@@ -4,6 +4,99 @@ All notable changes to tuikit are documented here, newest first, from
 `v0.1.0` onward. `RELEASE.md` carries the current release only, as a short
 summary of the entry below it.
 
+## v0.3.0
+
+A large composition release driven by goSSMS moving its own screen plumbing
+into the library: a new `containers` package, child-hosting tabs, an event
+loop, native grid sorting and many new form, menu and toolbar capabilities.
+No exported API is removed, but some behaviour changes (see *Migrating*).
+
+### Migrating
+
+- `MenuBar.HandleKey` now opens the bar on **F10** while closed (Shift+F10
+  still falls through). A host that binds F10 itself must handle it first.
+- A framed `PanelManager` now tells its `Activatable` panel whether the
+  workspace has focus (`SetActive(false)` on blur) and draws the active tab
+  inactive. Call `Focus(true)` on the manager when the workspace has focus.
+- `MenuBar` and `ContextMenu` dismiss on a *fresh* press only: a held
+  Button1 dragged outside is consumed and the menu stays open.
+- `PropertySheet.Refresh` does nothing while applying; a `ConfirmDiscard`
+  `proceed` expires when the showing, load or form changes; an accepted
+  refresh drops the old form at once, even if the reload then fails.
+- A read-only `Editor` no longer undoes or redoes.
+- `dialogs.ButtonLayout` is now an alias of `widgets.ButtonLayout`; source
+  compatible.
+- The gokit requirement is now `v0.0.3`.
+
+### New
+
+- **`containers` package.** `ReportRegions` (borrowed sectional reports),
+  `GridDetailView`, `Panes`, `InfoPane`, `ChoiceSelector`/`ChoicePicker`,
+  `ChecklistSelector` and `ChartSections` with an optional side panel.
+- **Tabs and grids.** `TabGroup` hosts persistent child pages with shared
+  content; `GridTabs` builds read-only DataGrid pages; `HeaderBar`,
+  `HierarchyProjection`, `GridGroupBinding`; `TabBar.SummaryView`.
+- **DataGrid.** Native views and sorting (`SetView`, `SetSortedView`,
+  `SetSortedViewPreservingView`, `ApplySort`, `SetSort`, `OnSortRequest`,
+  `OnSortChanged`, `CanSort`), keyed refresh and `SourceRow`;
+  `ClipboardCopyText`/`CanClipboardCopy`; `CellAltTextSource`;
+  `DismissOverlay`, `FocusParent`, `OnSourceChanging`.
+- **Menus.** App-wide shortcuts (`MenuItem.Global`,
+  `MenuBar.DispatchShortcut`, `OnShortcutDisabled`, `core.Chord`/`ParseChord`);
+  `MenuBar.SetToolbar` shares the menu row with a `Toolbar`;
+  `MenuItem.NoteText`; `HandleMouseWithFresh`.
+- **ToolRow.** Keyboard focus and activation, `LayoutCompact`,
+  `LayoutWithText`/`DrawWithText`, `ToolCell.ID`/`Gate`/`AlignRight`/`Link`,
+  `ShowMenu`, `RunID`, `DrawOnGround`.
+- **Forms.** `FormDialog`, `FieldRow`, `FieldsRow`, `ColumnsRow`,
+  `FilterGrid`, `StatusAction`, `BindGridSelection`, `BindGridMove`,
+  `StaticBlock.BindGrid`; `Form.SetRows`, `Reset`, `FocusField`, `FocusRow`,
+  `SetAutoLabelWidth` and previews of clipped static values; copyable
+  `StaticRow`.
+- **Widgets.** `ButtonGroup` (with modal footer binding), typed
+  `BindDropDown`/`BindRadioBox`, `StateRegion`, `PassiveTable`, `FactList`,
+  `DrawProgressBarStyled`, toolbar-hosted `InputField`.
+- **Charts.** Cached `ChartCanvas`, titled `Panel` composition, `DrawHit`
+  adapters, `PlotHit.SnapshotIndex`, `VBarChart.Legend`.
+- **Editor.** `OnBlockClick` for triple-click and gutter block selection.
+- **Core, layout, loop.** `FocusGroup`, `FocusEntrant`, `TreeNav`,
+  `TabDirection`, `IsContextMenuKey`, `ReleaseMouse`, `Gesture.Cancel` and
+  `ArmButton`, `LinePane.Omitted`, `FormatClockSeconds`,
+  `layout.TitleFrame`, `loop.EventLoop`, `loop.RunLatest`;
+  `TextDialog.SetLines`, `DrawSectionRule`.
+- **Theme.** `ToolCellsAsTabs`, `ToolbarInputBg`/`Fg`, `RaisedStyle`,
+  `StyleToolCellSelected`, `StyleToolbarInput`, `StyleInputSelected`.
+
+### Fixes
+
+- **Held input:** a press no longer acts on a popup, menu, panel, form or
+  grid source that replaced its original target; unclaimed Form presses no
+  longer swallow the next click.
+- **PropertySheet:** replaced or discarded forms release input and capture.
+- **FileDialog:** a bare drive (`C:`) and a rooted path (`\Temp`) resolve
+  on the right drive.
+- **PanelManager:** a click in the combo after a resize could select past the
+  end and panic.
+- **Splitter:** `FirstRect`/`SecondRect` stay in bounds at zero size.
+- **Keyboard:** Shift+Tab reported as Tab with Shift moves backwards in
+  dialogs and sheets; Ctrl/Alt+Tab is left to the host.
+- **TabGroup:** an unfocused paged group no longer switches tabs on
+  navigation keys; stray releases and hover-leave events.
+- **DataGrid:** a grid under three rows ignores clicks on the header it did
+  not draw.
+- **Menus:** disabled cascades no longer open; a shortcut that does not fit
+  is omitted instead of cut.
+- **Text selection** stays visible where inputs share the selection colour.
+- **ProgressDialog** releases the work context before reporting completion.
+
+### Changes
+
+- DataGrid opens its cell menu on Shift+F10 and the Menu key too, with the
+  first item highlighted.
+- `TreeView` and other flattened trees share `core.TreeNav`.
+- `ButtonsRow` and modal button rows are built on `ButtonGroup`.
+- `go-colorful` updated to 1.5.0.
+
 ## v0.2.2
 
 A feature release driven by goSSMS's framed workspace: one continuous border

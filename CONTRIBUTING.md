@@ -10,14 +10,13 @@ goSSMS, so exported surface is not removed or narrowed lightly.
 
 Read these first:
 
-- `README.md` § Design principles, § Adding a new control, § Adding a new
-  dialog in an application;
+- `README.md` § Design principles, § Using it, § Adding a control;
 - `ARCHITECTURE.md` § Mouse gestures before touching any `HandleMouse`.
 
 ## Rules that shape the code
 
-- Dependencies are the standard library, tcell v3 and displaywidth, nothing
-  else. `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`
+- Dependencies are the standard library, tcell v3, displaywidth and gokit's
+  `textenc`, nothing else. `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`
   enforce this and the one-way package graph.
 - Use `core.DisplayWidth`, never `len(s)`, for column math.
 - Check `go doc` or the module cache before writing a tcell call; tcell v3 has
