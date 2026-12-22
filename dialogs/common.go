@@ -29,6 +29,7 @@ var Strings = struct {
 	// TaskMessage's wording (TaskFailed: %s is the error).
 	TaskProgress, TaskElapsed, TaskRemaining, TaskNoEstimate string
 	TaskStarting, TaskCancelled, TaskFailed, TaskCompleted   string
+	TaskHide                                                 string
 
 	// FileDialog: field labels, column headers, a folder's size cell, and the
 	// busy line while a folder lists (%s is the folder).
@@ -84,6 +85,7 @@ var Strings = struct {
 	TaskCancelled:  "Cancelled.",
 	TaskFailed:     "Failed: %s",
 	TaskCompleted:  "Completed successfully.",
+	TaskHide:       "Hide",
 
 	PathLabel:   "Path:",
 	FileLabel:   "File:",

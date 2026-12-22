@@ -139,3 +139,25 @@ func TestTaskMessage(t *testing.T) {
 		}
 	}
 }
+
+type progressFieldProbe struct{ events, cancels int }
+
+func (f *progressFieldProbe) HandleMouse(*tcell.EventMouse) bool { f.events++; return true }
+func (f *progressFieldProbe) CancelMouseDrag()                   { f.cancels++ }
+
+func TestTaskProgressAttachRetiresHeldFieldCapture(t *testing.T) {
+	d := &ModalDialog{FieldGesture: &FieldGesture{}}
+	d.InitModal("Restore", 60, 12)
+	d.SetScreen(tuikittest.NewScreen(100, 30))
+	d.Show()
+	field := &progressFieldProbe{}
+	d.FieldGesture.Claim(field, tcell.NewEventMouse(5, 5, tcell.Button1, 0))
+	p := NewTaskProgress(&loop.Task{}, TaskProgressView{}, "Cancel")
+	if !p.Attach(d, d.Hide, nil) {
+		t.Fatal("progress did not attach")
+	}
+	d.FieldGesture.Replay(tcell.NewEventMouse(6, 5, tcell.Button1, 0))
+	if field.cancels != 1 || field.events != 1 {
+		t.Fatalf("held field capture survived progress: cancels %d, events %d", field.cancels, field.events)
+	}
+}

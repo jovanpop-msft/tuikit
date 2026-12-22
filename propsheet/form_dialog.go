@@ -30,7 +30,12 @@ type FormDialog struct {
 	DefaultButton        int
 	PaddingX, PaddingTop int
 	// FooterRows reserves caller-owned content above the separator.
-	FooterRows     int
+	FooterRows int
+	// StatusRows reserves a wrapped, bottom-aligned status above FooterRows.
+	// When positive, it replaces the legacy single StatusLine.
+	StatusRows  int
+	StatusFrame func() widgets.StateFrame
+
 	StatusLine     bool
 	Status         string
 	StatusError    bool
@@ -83,6 +88,7 @@ func (d *FormDialog) syncButtons() {
 
 // Show resets interaction, retaining the actual rows, values and callbacks.
 func (d *FormDialog) Show() {
+	d.endTaskProgress()
 	d.Form.Reset()
 	if d.mouseDepth > 0 {
 		d.gesture.Cancel()
@@ -113,13 +119,16 @@ func (d *FormDialog) Hide() {
 	d.CancelMouseDrag()
 	d.Form.Focus(false)
 	d.ModalDialog.Hide()
+	d.endTaskProgress()
 }
 
 // CancelMouseDrag retires the dialog's and its form's held input until release.
 func (d *FormDialog) CancelMouseDrag() {
 	d.gesture.Cancel()
 	d.Form.CancelMouseDrag()
-	d.ButtonGroup().CancelMouseDrag()
+	if group := d.ButtonGroup(); group != nil {
+		group.CancelMouseDrag()
+	}
 }
 
 // Relayout fits both the modal and its persistent body to a resized screen.
@@ -132,7 +141,9 @@ func (d *FormDialog) layout() {
 	inner := d.InnerRect()
 	x, y := inner.X+max(0, d.PaddingX), inner.Y+max(0, d.PaddingTop)
 	bottom := d.ButtonRowY() - 1 - max(0, d.FooterRows)
-	if d.StatusLine {
+	if d.StatusRows > 0 {
+		bottom = d.StatusFooterBounds(d.StatusRows).Y
+	} else if d.StatusLine {
 		bottom -= 2
 	}
 	r := core.Rect{X: x, Y: y, W: max(0, inner.W-2*max(0, d.PaddingX)), H: max(0, bottom-y)}
@@ -146,7 +157,7 @@ func (d *FormDialog) layout() {
 // validation failure taking the user to the field at fault. It reports false
 // for a row that cannot take focus.
 func (d *FormDialog) FocusRow(i int) bool {
-	if !d.Form.FocusRow(i) {
+	if d.TaskProgress() != nil || !d.Form.FocusRow(i) {
 		return false
 	}
 	d.buttonsFocused = false
@@ -180,10 +191,16 @@ func (d *FormDialog) DrawContent(s tcell.Screen) {
 	if !d.Visible() {
 		return
 	}
+	if progress := d.TaskProgress(); progress != nil {
+		progress.Draw(s)
+		return
+	}
 	d.DrawBase(s)
 	d.layout()
 	d.Form.Draw(s)
-	if d.StatusLine {
+	if d.StatusRows > 0 {
+		d.DrawStatusFooter(s, d.StatusRows)
+	} else if d.StatusLine {
 		inner := d.InnerRect()
 		style := theme.StyleDialogDim()
 		if d.StatusError {
@@ -198,17 +215,66 @@ func (d *FormDialog) DrawContent(s tcell.Screen) {
 }
 
 func (d *FormDialog) DrawOverlay(s tcell.Screen) {
-	if d.Visible() {
+	if d.Visible() && d.TaskProgress() == nil {
 		d.Form.DrawOverlay(s)
 	}
 }
 
+// ShowTaskProgress replaces the visible form while progress is attached.
+func (d *FormDialog) ShowTaskProgress(progress *dialogs.TaskProgress) {
+	if !d.Visible() || !progress.Attach(&d.ModalDialog, d.cancel, d.resumeForm) {
+		return
+	}
+	d.CancelMouseDrag()
+	d.Form.Focus(false)
+}
+
+func (d *FormDialog) resumeForm() {
+	d.CancelMouseDrag()
+	if group := d.ButtonGroup(); group != nil {
+		group.Focus(d.Visible() && d.buttonsFocused)
+	}
+	d.Form.Focus(d.Visible() && !d.buttonsFocused)
+}
+
+func (d *FormDialog) endTaskProgress() {
+	if progress := d.TaskProgress(); progress != nil {
+		progress.Detach()
+	}
+}
+
+// StatusFooterBounds places up to rows of wrapped status above the separator
+// and any caller-owned FooterRows. Alternate bodies can reserve fewer rows.
+func (d *FormDialog) StatusFooterBounds(rows int) core.Rect {
+	inner := d.InnerRect()
+	bottom := max(inner.Y, d.ButtonRowY()-1-max(0, d.FooterRows))
+	h := min(max(0, rows), bottom-inner.Y)
+	return core.Rect{X: inner.X + 1, Y: bottom - h, W: max(0, inner.W-2), H: h}
+}
+
+// DrawStatusFooter draws the same status in a form or alternate modal body.
+func (d *FormDialog) DrawStatusFooter(s tcell.Screen, rows int) {
+	if d.StatusFrame == nil {
+		return
+	}
+	region := widgets.StateRegion{
+		Rect: d.StatusFooterBounds(rows),
+		StateOptions: widgets.StateOptions{
+			Frame: d.StatusFrame, Wrap: true, Bottom: true,
+		},
+	}
+	region.Draw(s)
+}
+
 // ButtonsFocused reports the retained form/footer zone, including when a
 // different application view temporarily hides the form.
-func (d *FormDialog) ButtonsFocused() bool { return d.buttonsFocused }
+func (d *FormDialog) ButtonsFocused() bool { return d.TaskProgress() != nil || d.buttonsFocused }
 
 // FocusForm enters the first or last eligible field from the footer.
 func (d *FormDialog) FocusForm(dir int) {
+	if d.TaskProgress() != nil {
+		return
+	}
 	var found bool
 	if dir > 0 {
 		found = d.Form.FocusFirst()
@@ -226,7 +292,7 @@ func (d *FormDialog) FocusForm(dir int) {
 
 // FocusField moves validation focus to an actual eligible borrowed widget.
 func (d *FormDialog) FocusField(field Field) bool {
-	if !d.Form.FocusField(field) {
+	if d.TaskProgress() != nil || !d.Form.FocusField(field) {
 		return false
 	}
 	d.buttonsFocused = false
@@ -260,6 +326,9 @@ func (d *FormDialog) HandleKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	d.CancelMouseDrag()
+	if progress := d.TaskProgress(); progress != nil {
+		return progress.HandleKey(ev)
+	}
 	d.syncButtons()
 	if d.buttonsFocused {
 		d.ButtonGroup().Focus(true)
@@ -284,10 +353,21 @@ func (d *FormDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	d.mouseDepth++
 	defer func() { d.mouseDepth-- }()
 	d.TrackPress(ev)
+	progress := d.TaskProgress()
 	if ev.Buttons() == tcell.ButtonNone {
 		d.gesture.Release()
-		d.Form.HandleMouse(ev)
+		if progress == nil {
+			d.Form.HandleMouse(ev)
+		} else {
+			d.Form.HandleMouse(core.ReleaseNowhere(ev))
+		}
 		return true
+	}
+	if progress != nil {
+		if d.FreshPress(ev) {
+			d.gesture.Arm(ev, nil)
+		}
+		return progress.HandleMouse(ev)
 	}
 	if d.gesture.Route(ev, func(ev *tcell.EventMouse, owner core.Focusable) {
 		if owner == d.Form {
@@ -331,7 +411,7 @@ func (d *FormDialog) HandleMouse(ev *tcell.EventMouse) bool {
 
 // FocusClipboardTargetAt focuses the actual copyable row and its parent zone.
 func (d *FormDialog) FocusClipboardTargetAt(x, y int) bool {
-	if !d.Visible() || !d.Form.FocusCopyableAt(x, y) {
+	if !d.Visible() || d.TaskProgress() != nil || !d.Form.FocusCopyableAt(x, y) {
 		return false
 	}
 	d.buttonsFocused = false
@@ -341,7 +421,7 @@ func (d *FormDialog) FocusClipboardTargetAt(x, y int) bool {
 
 // FocusedClipboardTarget returns the native focused child, never a hidden row.
 func (d *FormDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	if !d.Visible() || d.buttonsFocused {
+	if !d.Visible() || d.TaskProgress() != nil || d.buttonsFocused {
 		return nil
 	}
 	return d.Form.FocusedClipboardTarget()

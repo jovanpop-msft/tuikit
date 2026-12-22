@@ -1,10 +1,15 @@
 package propsheet
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/loop"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -204,5 +209,185 @@ func TestFormDialogWithNoEligibleFieldsKeepsTheFooterReachable(t *testing.T) {
 		if d.FocusedButton() != 0 || field.Focused() {
 			t.Fatal("navigation entered a body with no eligible field")
 		}
+	}
+}
+
+func TestFormDialogWrapsStatusWithinItsReservedRows(t *testing.T) {
+	d, s, _, _ := formDialogRig(t, -1)
+	d.StatusRows, d.FooterRows = 2, 1
+	frame := widgets.StateFrame{Text: "Ready"}
+	d.StatusFrame = func() widgets.StateFrame { return frame }
+	d.Draw(s)
+	last := d.ButtonRowY() - 3
+	if got := s.RowOf("Ready"); got != last || d.Form.Bounds().Bottom() != last-1 {
+		t.Fatalf("short status did not sit at the bottom of its reserved space:\n%s", s.Snapshot())
+	}
+	frame = widgets.StateFrame{Text: "First row\n" + strings.Repeat("server error ", 20), Severity: widgets.StateError}
+	d.Draw(s)
+	left := d.InnerRect().X + 1
+	if s.RowOf("First row") != last-1 || !strings.Contains(s.Row(last), "\u2026") ||
+		s.StyleAt(left, last) != theme.StyleDialogError() || s.StyleAt(left, last+1) == theme.StyleDialogError() {
+		t.Fatalf("wrapped error crossed its reserved rows or lost severity:\n%s", s.Snapshot())
+	}
+}
+
+func TestFormDialogTaskProgressOwnsMouseAndRestoresForm(t *testing.T) {
+	d, s, field, _ := formDialogRig(t, -1)
+	var tasks loop.Tasks
+	var submits int
+	d.OnButton = func(int) { submits++ }
+	mouse := func(x, y int, button tcell.ButtonMask) {
+		d.HandleMouse(tcell.NewEventMouse(x, y, button, tcell.ModNone))
+	}
+	button := func(text string) (int, int) {
+		t.Helper()
+		x, y, ok := s.Find(text)
+		if !ok {
+			t.Fatalf("missing %q:\n%s", text, s.Snapshot())
+		}
+		return x + 2, y
+	}
+	view := dialogs.TaskProgressView{Header: []string{"Running task"}}
+	task, ctx := tasks.Start(context.Background(), "Cancel fixture")
+	t.Cleanup(task.Cancel)
+	mouse(field.InputX(), field.Bounds().Y, tcell.Button1)
+	d.ShowTaskProgress(dialogs.NewTaskProgress(task, view, "Cancel task"))
+	d.Draw(s)
+	x, y := button("[ Cancel task ]")
+	mouse(x, y, tcell.Button1)
+	if ctx.Err() != nil || d.FocusedClipboardTarget() != nil || d.FocusClipboardTargetAt(field.InputX(), field.Bounds().Y) {
+		t.Fatal("progress inherited the form's held press or exposed its hidden field")
+	}
+	mouse(x, y, tcell.ButtonNone)
+	mouse(x, y, tcell.Button1)
+	if ctx.Err() == nil || !d.Visible() {
+		t.Fatal("fresh Cancel did not cancel the task while leaving progress visible")
+	}
+	task.Done = true
+	d.Draw(s)
+	x, y = button("[ Close ]")
+	mouse(x, y, tcell.Button1)
+	if !d.Visible() {
+		t.Fatal("held Cancel clicked Close after completion")
+	}
+	mouse(x, y, tcell.ButtonNone)
+	mouse(x, y, tcell.Button1)
+	if d.Visible() || submits != 0 {
+		t.Fatal("fresh Close failed to dismiss progress or acted on the hidden form")
+	}
+
+	d.Show()
+	task, ctx = tasks.Start(context.Background(), "Hide fixture")
+	t.Cleanup(task.Cancel)
+	d.ShowTaskProgress(dialogs.NewTaskProgress(task, view, "Cancel task"))
+	d.Draw(s)
+	x, y = button("[ Hide ]")
+	mouse(x, y, tcell.Button1)
+	if d.Visible() || ctx.Err() != nil {
+		t.Fatal("Hide did not dismiss the view without cancelling the task")
+	}
+	d.Show()
+	d.Draw(s)
+	if !field.Focused() || s.RowOf("[ Accept ]") < 0 || s.RowOf("Running task") >= 0 {
+		t.Fatalf("reopened dialog did not restore its original form:\n%s", s.Snapshot())
+	}
+}
+
+func TestFormDialogProgressRetainsAReplacementFooter(t *testing.T) {
+	d, s, _, _ := formDialogRig(t, -1)
+	d.Buttons = nil
+	d.ShowTaskProgress(dialogs.NewTaskProgress(&loop.Task{}, dialogs.TaskProgressView{}, "Cancel task"))
+	replacement := widgets.NewButtonGroup([]widgets.ButtonAction{{ID: "apply", Label: "Apply"}})
+	d.SetButtonGroup(replacement)
+	s.Clear()
+	d.Draw(s)
+	if s.RowOf("[ Hide ]") < 0 || s.RowOf("[ Apply ]") >= 0 {
+		t.Fatalf("replacing the regular footer interrupted progress:\n%s", s.Snapshot())
+	}
+	d.HandleKey(tuikittest.Key(tcell.KeyEscape))
+	if d.Visible() {
+		t.Fatal("Escape could not dismiss progress after a footer replacement")
+	}
+	d.Show()
+	d.Draw(s)
+	if d.ButtonGroup() != replacement || s.RowOf("[ Apply ]") < 0 || s.RowOf("[ Hide ]") >= 0 {
+		t.Fatalf("reopen lost the replacement footer:\n%s", s.Snapshot())
+	}
+}
+
+func TestFormDialogMovingProgressLeavesTheOriginalFormUsable(t *testing.T) {
+	first, firstScreen, _, check := formDialogRig(t, -1)
+	second, secondScreen, _, _ := formDialogRig(t, -1)
+	var accepts int
+	first.OnButton = func(int) { accepts++ }
+	if !first.FocusField(check) {
+		t.Fatal("could not focus the original field")
+	}
+	progress := dialogs.NewTaskProgress(&loop.Task{}, dialogs.TaskProgressView{}, "Cancel task")
+	first.ShowTaskProgress(progress)
+	second.ShowTaskProgress(progress)
+	firstScreen.Clear()
+	first.Draw(firstScreen)
+	first.HandleKey(tuikittest.Key(tcell.KeyEnter))
+	if firstScreen.RowOf("[ Accept ]") < 0 || !check.Checked() || accepts != 0 {
+		t.Fatalf("the original form did not regain its content and input:\n%s", firstScreen.Snapshot())
+	}
+	first.Hide()
+	secondScreen.Clear()
+	second.Draw(secondScreen)
+	if secondScreen.RowOf("[ Hide ]") < 0 {
+		t.Fatalf("closing the original form detached progress from the second:\n%s", secondScreen.Snapshot())
+	}
+	second.HandleKey(tuikittest.Key(tcell.KeyEscape))
+	if second.Visible() {
+		t.Fatal("progress in the second form did not dismiss")
+	}
+}
+
+func TestFormDialogProgressPressDoesNotEditAfterDetach(t *testing.T) {
+	d, s, _, check := formDialogRig(t, -1)
+	bounds := check.Bounds()
+	p := dialogs.NewTaskProgress(&loop.Task{}, dialogs.TaskProgressView{}, "Cancel task")
+	d.ShowTaskProgress(p)
+	d.Draw(s)
+	d.HandleMouse(tcell.NewEventMouse(bounds.X, bounds.Y, tcell.Button1, 0))
+	p.Detach()
+	d.Draw(s)
+	d.HandleMouse(tcell.NewEventMouse(bounds.X+1, bounds.Y, tcell.Button1, 0))
+	if check.Checked() {
+		t.Fatal("a press that began in progress edited the restored form")
+	}
+	d.HandleMouse(tcell.NewEventMouse(bounds.X, bounds.Y, tcell.ButtonNone, 0))
+	d.HandleMouse(tcell.NewEventMouse(bounds.X, bounds.Y, tcell.Button1, 0))
+	if !check.Checked() {
+		t.Fatal("the restored form did not accept a fresh press")
+	}
+}
+
+func TestFormDialogProgressMessageCanDismissWhileDrawing(t *testing.T) {
+	d, s, _, _ := formDialogRig(t, -1)
+	view := dialogs.TaskProgressView{Message: func(*loop.Task) (string, bool) {
+		d.Hide()
+		return "", false
+	}}
+	d.ShowTaskProgress(dialogs.NewTaskProgress(&loop.Task{Done: true}, view, "Cancel task"))
+	s.Clear()
+	d.Draw(s)
+	if s.RowOf(d.Title()) >= 0 {
+		t.Fatalf("the dismissed dialog left a frame:\n%s", s.Snapshot())
+	}
+	d.Show()
+	d.Draw(s)
+	if s.RowOf("[ Accept ]") < 0 || s.RowOf("[ Close ]") >= 0 {
+		t.Fatalf("reopening did not restore the ordinary footer:\n%s", s.Snapshot())
+	}
+}
+func TestFormDialogRejectsProgressWithoutATask(t *testing.T) {
+	d, s, field, _ := formDialogRig(t, -1)
+	d.ShowTaskProgress(dialogs.NewTaskProgress(nil, dialogs.TaskProgressView{}, "Cancel task"))
+	s.Clear()
+	d.Draw(s)
+	if d.FocusedClipboardTarget() != field || s.RowOf("[ Accept ]") < 0 || s.RowOf("[ Hide ]") >= 0 {
+		t.Fatalf("progress without a task replaced the form:\n%s", s.Snapshot())
 	}
 }
