@@ -21,6 +21,7 @@ func TestColumnsRevealMultilineChoiceInShortForm(t *testing.T) {
 		form.SetBounds(2, 2, width, 6)
 		form.Focus(true)
 		form.HandleKey(tuikittest.Key(tcell.KeyDown))
+		form.HandleKey(tuikittest.Rune(' '))
 		form.Draw(screen)
 		if _, _, ok := screen.Find("(o) Standby"); !ok || radio.Selected() != 1 {
 			t.Fatalf("width %d: the selected multiline option was not revealed", width)
@@ -38,6 +39,7 @@ func TestStackedColumnsReserveTheFollowingMultilineMinimum(t *testing.T) {
 	form.SetBounds(2, 2, 20, 4)
 	form.Focus(true)
 	form.HandleKey(tuikittest.Key(tcell.KeyDown))
+	form.HandleKey(tuikittest.Rune(' '))
 	form.Draw(screen)
 	if _, _, ok := screen.Find("(o) Standby"); !ok || radio.Selected() != 1 {
 		t.Fatal("an earlier stacked form consumed the following control's minimum height")

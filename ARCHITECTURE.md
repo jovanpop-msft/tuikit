@@ -18,6 +18,9 @@ an earlier child's held press. Route the captured gesture before overlay dispatc
 after transition guarding, so a held wheel cannot scroll a newly opened popup.
 The clipboard target is the visible focused field
 or explicit nil, never an inferred grid policy.
+The toolbar's cells are placed first and the field takes what is left;
+`ReserveField` keeps the field's width while the row is at least twice as wide,
+folding cells behind More instead.
 
 ## Multi-child panel composition
 
@@ -755,6 +758,10 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   test its own focus: the host routes keys to the one it focused.
   (`widgets.InputField` does not follow this yet: it tests its focus and
   claims every key it binds.)
+- **A `RadioBox`'s arrows move a cursor, not the choice.** Space (or Enter off
+  the choice) chooses; a click chooses directly. A Form steps through its rows
+  with the same ↑/↓, and when they chose, walking past a group changed it. The
+  cursor returns to the choice at each focus and at each `SetSelected`.
 - **Ctrl+letter is matched in its `KeyCtrlA..KeyCtrlZ` form, after
   `core.NormalizeKey`.** tcell reports Ctrl+Shift+<letter>, and every
   Ctrl+<letter> under `tcell.OptAdvancedKeys(true)`, as `KeyRune`+`ModCtrl`.

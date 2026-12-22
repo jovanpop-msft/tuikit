@@ -169,7 +169,8 @@ func TestRadioBoxOnChangeFiresOnUserMovesOnly(t *testing.T) {
 	r.OnChange = func(i int) { got = append(got, i) }
 
 	r.SetSelected(1)                           // setter: silent
-	r.HandleKey(tuikittest.Key(tcell.KeyDown)) // 2
+	r.HandleKey(tuikittest.Key(tcell.KeyDown)) // the cursor alone: silent
+	r.HandleKey(tuikittest.Rune(' '))          // 2
 	r.HandleKey(tuikittest.Key(tcell.KeyDown)) // at the end: refused, silent
 	r.HandleMouse(tuikittest.Press(1, 2))      // the selected option again: silent
 	r.HandleMouse(tuikittest.Release(1, 2))

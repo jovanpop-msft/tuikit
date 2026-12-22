@@ -268,3 +268,53 @@ func TestToggleGridShowsHeadersBeforeSetRows(t *testing.T) {
 		t.Fatalf("an empty toggle grid should draw its headers:\n%s", s.Snapshot())
 	}
 }
+
+// A locked row draws ticks and crosses and refuses the key, the click's path and
+// Toggle, its neighbours staying live; SetRows' new rows start unlocked.
+func TestToggleGridRowLock(t *testing.T) {
+	g := newTestToggleGrid()
+	fired := 0
+	g.OnToggle = func(int, int, bool) { fired++ }
+	g.Grid.SetSelectedCell(1, 1)
+	g.SetRowReadOnly(1, true)
+	g.SetRowReadOnly(9, true) // out of range: ignored
+	if !g.RowReadOnly(1) || g.RowReadOnly(0) || g.RowReadOnly(9) {
+		t.Fatal("RowReadOnly does not report the one locked row")
+	}
+	if got := g.Grid.Row(1); got[1] != "✓" || got[2] != "✗" {
+		t.Errorf("locked row = %v, want ✓ and ✗", got)
+	}
+	if got := g.Grid.Row(0); got[1] != "[ ]" {
+		t.Errorf("the lock reached row 0: %v", got)
+	}
+	if g.Grid.SelectedRow() != 1 {
+		t.Error("locking a row moved the selection")
+	}
+	g.HandleKey(tuikittest.Rune(' '))
+	g.Toggle(1, 1)
+	if v := g.Values()[1]; !v[0] || v[1] || fired != 0 || g.Dirty() {
+		t.Fatalf("a locked row was toggled: %v, OnToggle fired %d", v, fired)
+	}
+	g.Toggle(0, 0)
+	if !g.Values()[0][0] || fired != 1 {
+		t.Error("an unlocked row refused its toggle")
+	}
+	if got := g.Grid.Row(1); got[1] != "✓" {
+		t.Errorf("the lock was lost to the re-render: %v", got)
+	}
+
+	g.SetRowReadOnly(1, false)
+	if got := g.Grid.Row(1); got[1] != "[x]" {
+		t.Errorf("unlocked row = %v, want [x]", got)
+	}
+	g.Toggle(1, 0)
+	if g.Values()[1][0] {
+		t.Error("an unlocked row still refuses its toggle")
+	}
+
+	g.SetRowReadOnly(0, true)
+	g.SetRows([][]string{{"A"}}, [][]bool{{false, false}})
+	if g.RowReadOnly(0) || g.Grid.Row(0)[1] != "[ ]" {
+		t.Error("SetRows kept a lock from the previous rows")
+	}
+}

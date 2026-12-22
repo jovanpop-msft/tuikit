@@ -20,7 +20,7 @@ func TestRadioBoxBindingUsesOfferedIdentityAndActualSelection(t *testing.T) {
 	if value, ok := b.Selected(); !ok || value != 30 {
 		t.Fatal("binding borrowed the caller's offers")
 	}
-	if !field.HandleKey(tuikittest.Key(tcell.KeyDown, 0)) {
+	if !field.HandleKey(tuikittest.Key(tcell.KeyDown, 0)) || !field.HandleKey(tuikittest.Rune(' ')) {
 		t.Fatal("actual field refused the next option")
 	}
 	if value, ok := b.Selected(); !ok || value != 7 || !slices.Equal(changed, []int{7}) {
@@ -56,7 +56,7 @@ func TestRadioBoxBindingEligibilityFollowsValuesWithoutChoosingFallback(t *testi
 		b.SetOptionEnabled("missing", false) || b.OptionEnabled("missing") {
 		t.Fatal("eligibility did not follow offered identity")
 	}
-	if !field.HandleKey(tuikittest.Key(tcell.KeyDown, 0)) || field.Selected() != 2 {
+	if !field.HandleKey(tuikittest.Key(tcell.KeyDown, 0)) || !field.HandleKey(tuikittest.Rune(' ')) || field.Selected() != 2 {
 		t.Fatal("actual keyboard did not skip the disabled middle value")
 	}
 	b.SetOptionEnabled("diff", false)

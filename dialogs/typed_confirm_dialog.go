@@ -14,16 +14,12 @@ import (
 // TypedConfirmDialog — retype-to-confirm
 // ---------------------------------------------------------------------------
 
-// typedConfirmFocus tracks which element has focus: the input, then one
-// position per button (focus-1 indexes d.buttons), so a Script button adds a
-// position rather than renumbering.
+// typedConfirmFocus tracks which element has focus: the input, the checkbox when
+// the showing has one, then one position per button (see firstButton), so a
+// Script button adds a position rather than renumbering.
 type typedConfirmFocus int
 
-const (
-	typedConfirmFocusInput typedConfirmFocus = iota
-	typedConfirmFocusConfirm
-	typedConfirmFocusCancel
-)
+const typedConfirmFocusInput typedConfirmFocus = 0
 
 const (
 	typedConfirmW = 60
@@ -45,6 +41,11 @@ type TypedConfirmDialog struct {
 	status      string
 	input       *widgets.InputField
 	focus       typedConfirmFocus
+
+	// option is the checkbox a ShowTypedConfirmScriptOption showing carries, as
+	// ConfirmDialog's; nil otherwise.
+	option      *widgets.CheckBox
+	optionLabel string
 
 	// drag owns the text-selection gesture a press in input starts; see
 	// FieldGesture.
@@ -75,6 +76,7 @@ func NewTypedConfirmDialog() *TypedConfirmDialog {
 // width, else wrapped and taller, pushing the prompt and input down.
 func (d *TypedConfirmDialog) ShowTypedConfirm(title, message, required string, onConfirm func(bool)) {
 	d.OnConfirm = onConfirm
+	d.setOption("", false)
 	d.show(title, message, required, []string{Strings.Confirm, Strings.Cancel},
 		[]ConfirmAnswer{ConfirmYes, ConfirmNo}, func(a ConfirmAnswer) {
 			if d.OnConfirm != nil {
@@ -89,9 +91,56 @@ func (d *TypedConfirmDialog) ShowTypedConfirm(title, message, required string, o
 // Script is not gated on the typed text: it runs nothing for the retyping to
 // protect. Escape still answers No.
 func (d *TypedConfirmDialog) ShowTypedConfirmScript(title, message, required string, onAnswer func(ConfirmAnswer)) {
+	d.ShowTypedConfirmScriptOption(title, message, required, "", false,
+		func(a ConfirmAnswer, _ bool) { onAnswer(a) })
+}
+
+// ShowTypedConfirmScriptOption is ShowTypedConfirmScript with one checkbox under
+// the input, its state reported with every answer, Script's included, as
+// ConfirmDialog.ShowConfirmScript reports it: it changes the statement. An empty
+// optionLabel shows none and reports false.
+func (d *TypedConfirmDialog) ShowTypedConfirmScriptOption(title, message, required, optionLabel string, initial bool,
+	onAnswer func(a ConfirmAnswer, checked bool)) {
 	d.OnConfirm = nil
+	d.setOption(optionLabel, initial)
+	checked := func() bool { return false }
+	if d.option != nil {
+		checked = d.option.Checked
+	}
 	d.show(title, message, required, []string{Strings.Confirm, Strings.Cancel, Strings.Script},
-		[]ConfirmAnswer{ConfirmYes, ConfirmNo, ConfirmScript}, onAnswer)
+		[]ConfirmAnswer{ConfirmYes, ConfirmNo, ConfirmScript}, func(a ConfirmAnswer) {
+			onAnswer(a, checked())
+		})
+}
+
+// setOption gives the next showing its checkbox, or none for an empty label.
+func (d *TypedConfirmDialog) setOption(label string, initial bool) {
+	d.option, d.optionLabel = nil, label
+	if label != "" {
+		d.option = widgets.NewCheckBox(label)
+		d.option.SetChecked(initial)
+	}
+}
+
+// optionHeight is the extra height the checkbox needs: a blank line and the box.
+func (d *TypedConfirmDialog) optionHeight() int {
+	if d.option == nil {
+		return 0
+	}
+	return 2
+}
+
+// firstButton is the focus position of the first button.
+func (d *TypedConfirmDialog) firstButton() typedConfirmFocus {
+	if d.option == nil {
+		return typedConfirmFocusInput + 1
+	}
+	return typedConfirmFocusInput + 2
+}
+
+// optFocused reports whether the keyboard is on the checkbox.
+func (d *TypedConfirmDialog) optFocused() bool {
+	return d.option != nil && d.focus == typedConfirmFocusInput+1
 }
 
 func (d *TypedConfirmDialog) show(title, message, required string, buttons []string,
@@ -131,6 +180,10 @@ func (d *TypedConfirmDialog) layout() {
 	inputW := max(20, core.DisplayWidth(d.required)+16)
 	// The input draws inputW+2 columns: its brackets.
 	minW := max(typedConfirmW, core.DisplayWidth(prompt)+messageBoxOverhead, inputW+2+messageBoxOverhead)
+	if d.option != nil {
+		minW = max(minW, d.option.Width()+messageBoxOverhead)
+	}
+	baseH := typedConfirmH + d.optionHeight()
 	sw := 0
 	if d.screen != nil {
 		sw, _ = d.screen.Size()
@@ -140,13 +193,13 @@ func (d *TypedConfirmDialog) layout() {
 	}
 	// The width does not depend on the height, so the first fit only finds it; the
 	// second caps the message's lines with the prompt's extra rows counted.
-	w, _, _ := d.fitMessage(d.message, minW, typedConfirmH)
+	w, _, _ := d.fitMessage(d.message, minW, baseH)
 	if sw > 0 {
 		w = min(w, sw) // recentre's clamp
 	}
 	contentW := w - messageBoxOverhead
 	d.promptLines = wrapPrompt(prompt, d.required, contentW)
-	w, h, lines := d.fitMessage(d.message, minW, typedConfirmH+len(d.promptLines)-1)
+	w, h, lines := d.fitMessage(d.message, minW, baseH+len(d.promptLines)-1)
 	d.msgLines = lines
 	d.input.SetWidth(min(inputW, contentW-2))
 	d.SetSize(w, h)
@@ -181,6 +234,9 @@ func wrapPrompt(prompt, required string, w int) []string {
 
 func (d *TypedConfirmDialog) syncFocus() {
 	d.input.Focus(d.focus == typedConfirmFocusInput)
+	if d.option != nil {
+		d.option.Focus(d.optFocused())
+	}
 }
 
 // matched reports whether the typed text answers required, case-insensitively,
@@ -248,6 +304,10 @@ func (d *TypedConfirmDialog) Draw(s tcell.Screen) {
 	extra += len(d.promptLines) - 1
 	d.input.SetBounds(lx, inner.Y+3+extra)
 	d.input.Draw(s)
+	if d.option != nil {
+		d.option.SetBounds(lx, inner.Y+5+extra)
+		d.option.Draw(s)
+	}
 
 	if d.status != "" {
 		errStyle := theme.StyleDialogError()
@@ -255,11 +315,8 @@ func (d *TypedConfirmDialog) Draw(s tcell.Screen) {
 	}
 
 	d.DrawSeparator(s)
-	activeIdx := -1
-	if d.focus != typedConfirmFocusInput {
-		activeIdx = int(d.focus) - 1
-	}
-	d.DrawButtons(s, d.buttons, activeIdx)
+	// Negative, no button, on the input and the checkbox.
+	d.DrawButtons(s, d.buttons, max(-1, int(d.focus-d.firstButton())))
 }
 
 // HandleKey routes keyboard events.
@@ -267,7 +324,12 @@ func (d *TypedConfirmDialog) HandleKey(ev *tcell.EventKey) bool {
 	if !d.visible {
 		return false
 	}
-	n := typedConfirmFocus(len(d.buttons) + 1)
+	// The checkbox gets the key first while focused, so Enter toggles it, as in
+	// ConfirmDialog.
+	if d.optFocused() && d.option.HandleKey(ev) {
+		return true
+	}
+	n := d.firstButton() + typedConfirmFocus(len(d.buttons))
 	if dir := core.TabDirection(ev); dir != 0 {
 		d.focus = (d.focus + typedConfirmFocus(dir) + n) % n
 		d.syncFocus()
@@ -283,7 +345,7 @@ func (d *TypedConfirmDialog) HandleKey(ev *tcell.EventKey) bool {
 		if d.focus == typedConfirmFocusInput {
 			d.finish(ConfirmYes)
 		} else {
-			d.finish(d.answerAt(int(d.focus) - 1))
+			d.finish(d.answerAt(int(d.focus - d.firstButton())))
 		}
 		return true
 	}
@@ -302,6 +364,9 @@ func (d *TypedConfirmDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	// below), or its next press is swallowed as a continuation of the stale drag.
 	if ev.Buttons() == tcell.ButtonNone {
 		d.drag.Release(ev)
+		if d.option != nil {
+			d.option.HandleMouse(ev) // its press latch, for the same reason
+		}
 	}
 	if d.ConsumeOutsideClick(ev) {
 		return true
@@ -310,6 +375,11 @@ func (d *TypedConfirmDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	// replayed there without hit-testing, ahead of ButtonClicked, which would answer
 	// the confirmation when a selection drag wandered onto the button row.
 	if d.drag.Replay(ev) {
+		return true
+	}
+	if d.option != nil && d.option.HandleMouse(ev) {
+		d.focus = typedConfirmFocusInput + 1
+		d.syncFocus()
 		return true
 	}
 	if i := d.ButtonClicked(ev, d.buttons); i >= 0 {

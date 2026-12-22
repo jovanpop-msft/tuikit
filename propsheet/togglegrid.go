@@ -35,6 +35,13 @@ type ToggleGridRow struct {
 
 	// pageReadOnly is the page's own gate — see SetReadOnly.
 	pageReadOnly bool
+
+	// rows is what the grid shows, as the last render built it; the grid reads
+	// these slices, so a cell changed here is a cell changed there.
+	rows [][]string
+
+	// lockedRows are the rows SetRowReadOnly locked, by row index; nil means none.
+	lockedRows map[int]bool
 }
 
 // SetReadOnly is the page's own gate on the row, apart from the form's (see
@@ -51,6 +58,30 @@ func (t *ToggleGridRow) SetReadOnly(v bool) {
 
 // ReadOnly reports the page's own gate, not the form's.
 func (t *ToggleGridRow) ReadOnly() bool { return t.pageReadOnly }
+
+// SetRowReadOnly locks (or unlocks) one row while the rest of the grid stays
+// live: for a row the user may see but not change, among others they may (a role
+// they cannot grant). Its cells draw as ticks and crosses and refuse the click,
+// the key and Toggle. Its values stay as they are and still count in Dirty and
+// Revert. SetRows, whose rows are a different set, clears every lock.
+func (t *ToggleGridRow) SetRowReadOnly(row int, v bool) {
+	if row < 0 || row >= len(t.values) || t.lockedRows[row] == v {
+		return
+	}
+	if t.lockedRows == nil {
+		t.lockedRows = map[int]bool{}
+	}
+	t.lockedRows[row] = v
+	// In place, not a re-render: a page locks its rows one by one as it builds the
+	// grid, and one render per row would be quadratic in them. It also leaves the
+	// view and the selection alone.
+	for j, c := range t.toggleCols {
+		t.rows[row][c] = t.toggleCell(row, t.values[row][j])
+	}
+}
+
+// RowReadOnly reports SetRowReadOnly's lock on row, not the page's or form's gate.
+func (t *ToggleGridRow) RowReadOnly(row int) bool { return t.lockedRows[row] }
 
 // SetDrawReadOnly implements ReadOnlyDrawer: the toggle columns render their
 // state as a read-only CheckRow does, so nothing on a gated page still looks like
@@ -98,6 +129,7 @@ func (t *ToggleGridRow) SetRows(text [][]string, values [][]bool) {
 	t.text = text
 	t.values = cloneBoolMatrix(values)
 	t.baseline = cloneBoolMatrix(values)
+	t.lockedRows = nil
 	t.render()
 }
 
@@ -106,7 +138,7 @@ func (t *ToggleGridRow) SetRows(text [][]string, values [][]bool) {
 func (t *ToggleGridRow) Values() [][]bool { return t.values }
 
 // renderRows builds the grid's display rows from text and values,
-// interleaving them back into columns order.
+// interleaving them back into columns order, and keeps them in t.rows.
 func (t *ToggleGridRow) renderRows() [][]string {
 	rows := make([][]string, len(t.text))
 	for i := range rows {
@@ -114,7 +146,7 @@ func (t *ToggleGridRow) renderRows() [][]string {
 		ti := 0
 		for c := range t.columns {
 			if j := slices.Index(t.toggleCols, c); j >= 0 {
-				row[c] = t.toggleCell(t.values[i][j])
+				row[c] = t.toggleCell(i, t.values[i][j])
 			} else {
 				row[c] = t.text[i][ti]
 				ti++
@@ -122,6 +154,7 @@ func (t *ToggleGridRow) renderRows() [][]string {
 		}
 		rows[i] = row
 	}
+	t.rows = rows
 	return rows
 }
 
@@ -156,7 +189,7 @@ func (t *ToggleGridRow) Toggle(row, col int) {
 
 func (t *ToggleGridRow) activateCell(row, col int) {
 	j := slices.Index(t.toggleCols, col)
-	if t.pageReadOnly || j < 0 || row < 0 || row >= len(t.values) {
+	if t.pageReadOnly || t.lockedRows[row] || j < 0 || row < 0 || row >= len(t.values) {
 		return
 	}
 	t.values[row][j] = !t.values[row][j]
@@ -200,9 +233,9 @@ func cloneBoolMatrix(m [][]bool) [][]bool {
 }
 
 // toggleCell renders a toggle column's boolean as SSMS-style checkbox text, or a
-// tick/cross when the row draws read-only.
-func (t *ToggleGridRow) toggleCell(v bool) string {
-	if t.drawReadOnly || t.pageReadOnly {
+// tick/cross when the grid or this row of it draws read-only.
+func (t *ToggleGridRow) toggleCell(row int, v bool) string {
+	if t.drawReadOnly || t.pageReadOnly || t.lockedRows[row] {
 		if v {
 			return "✓"
 		}

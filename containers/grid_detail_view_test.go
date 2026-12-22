@@ -322,3 +322,35 @@ func TestGridDetailViewClipsAndRestoresTinyLayouts(t *testing.T) {
 		t.Fatal("restoring the layout lost its data or actual field")
 	}
 }
+
+// ReserveField folds cells behind More before it gives up the field; the
+// default gives up the field first.
+func TestGridDetailViewReserveFieldKeepsTheFieldBeforeTheCells(t *testing.T) {
+	const w = 60
+	build := func(reserve bool) *GridDetailView {
+		v := testGridDetailView()
+		v.ReserveField = reserve
+		v.Tools.Cells = []controls.ToolCell{
+			{Label: "File: a-rather-long-name.log"}, {Label: "Refresh"}, {Label: "Export..."},
+		}
+		v.SetBounds(2, 2, w, 20)
+		return v
+	}
+	if v := build(false); v.FieldVisible() || len(v.Tools.Hidden) != 0 {
+		t.Fatalf("default: field visible %v, hidden cells %v", v.FieldVisible(), v.Tools.Hidden)
+	}
+	v := build(true)
+	field := v.Field.Bounds()
+	if !v.FieldVisible() || len(v.Tools.Hidden) == 0 || v.Tools.More.Rect.IsZero() {
+		t.Fatalf("reserved: field visible %v, hidden cells %v", v.FieldVisible(), v.Tools.Hidden)
+	}
+	if field.X < v.Tools.More.Rect.Right() || field.Right() > v.Bounds().Right() {
+		t.Fatalf("field %+v overlaps More %+v or leaves the view", field, v.Tools.More.Rect)
+	}
+	for w := 1; w <= 120; w++ {
+		v.SetBounds(2, 2, w, 20)
+		if w >= 2*field.W && !v.FieldVisible() {
+			t.Fatalf("width %d: the reserved field is gone", w)
+		}
+	}
+}
