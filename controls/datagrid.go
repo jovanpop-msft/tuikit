@@ -390,6 +390,7 @@ func (g *DataGrid) SetBounds(x, y, w, h int) {
 	g.computeColWidths()
 	reveal := g.revealPending
 	g.SetScroll(g.scrollRow, g.scrollCol)
+	g.dropNeedlessColScroll()
 	if reveal {
 		g.revealPending = g.dataRows() == 0
 		g.ensureVisible(g.dataRows())
@@ -595,6 +596,7 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	}
 	g.restoreOverrideWidths(moved)
 	g.SetScroll(scrollRow, survivingCol(cm, scrollCol))
+	g.dropNeedlessColScroll()
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
 	g.restoreParentFocus(parentFocused)
 	if !keepSelection {
@@ -933,6 +935,7 @@ func (g *DataGrid) SetMaxCellWidth(n int) {
 func (g *DataGrid) SetFillLastColumn(v bool) {
 	g.fillLastColumn = v
 	g.reapplyColWidths()
+	g.dropNeedlessColScroll()
 }
 
 // maxCellWidthOrDefault returns the effective column-width clamp.

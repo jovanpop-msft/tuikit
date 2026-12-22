@@ -31,8 +31,8 @@ type TextDialogSpec struct {
 
 // TextDialog is a read-only modal showing reference text with a Close button,
 // sized to its widest line or the screen, whichever is narrower, and wrapped
-// to the width that leaves so no tail is ever cut. Up/Down, PgUp/PgDn, the
-// wheel and a scrollbar drag scroll it; Escape and Enter close it.
+// to the width that leaves so no tail is ever cut. Up/Down, PgUp/PgDn,
+// Home/End, the wheel and a scrollbar drag scroll it; Escape and Enter close it.
 type TextDialog struct {
 	ModalDialog
 	spec   TextDialogSpec
@@ -169,6 +169,10 @@ func (d *TextDialog) HandleKey(ev *tcell.EventKey) bool {
 		d.scroll = max(0, d.scroll-dataH)
 	case tcell.KeyPgDn:
 		d.scroll = min(d.maxScroll(), d.scroll+dataH)
+	case tcell.KeyHome:
+		d.scroll = 0
+	case tcell.KeyEnd:
+		d.scroll = d.maxScroll()
 	}
 	return true
 }

@@ -136,6 +136,23 @@ func TestTextDialogScrollsToLastLine(t *testing.T) {
 	}
 }
 
+// Home and End go to the first and last row in view.
+func TestTextDialogHomeAndEnd(t *testing.T) {
+	d, _ := newTestText(80, 24)
+	last := len(d.Rows()) - d.DataH()
+	if last <= 0 {
+		t.Fatal("the text must exceed the view for this test to mean anything")
+	}
+	for _, step := range []struct {
+		key  tcell.Key
+		want int
+	}{{tcell.KeyEnd, last}, {tcell.KeyEnd, last}, {tcell.KeyHome, 0}, {tcell.KeyHome, 0}} {
+		if !d.HandleKey(tcell.NewEventKey(step.key, "", tcell.ModNone)) || d.Scroll() != step.want {
+			t.Errorf("%v: scroll %d, want %d", step.key, d.Scroll(), step.want)
+		}
+	}
+}
+
 func TestTextDialogHeadingStyleFollowsSourceLine(t *testing.T) {
 	d := NewTextDialog(TextDialogSpec{Lines: []string{
 		"Heading  with a gap that wraps here",

@@ -254,11 +254,14 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		g.parentClicks.Reset()
 	}
 	_, parentHeld := g.parentPress.Owner()
-	_, gestureHeld := g.gesture.Owner()
+	zone, gestureHeld := g.gesture.Owner()
 	parentReleased := parentHeld && ev.Buttons() == tcell.ButtonNone
 	if ev.Buttons() == tcell.ButtonNone {
 		g.parentPress.Release()
 		g.gesture.Release()
+		if gestureHeld && zone == gridResize {
+			g.dropNeedlessColScroll()
+		}
 	}
 	if g.overlayPress.DropWithHeld(ev, fresh, g.parentMousePress.Held(), func() [2]bool {
 		return [2]bool{g.ctxMenu.OverlayActive(), g.viewer.OverlayActive()}
@@ -723,6 +726,40 @@ const horizontalWheelCols = 1
 // to the valid column range.
 func (g *DataGrid) scrollColBy(delta int) {
 	g.scrollCol = core.Clamp(g.scrollCol+delta, 0, max(0, len(g.columns)-1))
+}
+
+// columnsFit reports whether every column fits the grid's width at once, as
+// hScrollbar measures it. A last column stretched to fill counts at its own
+// width: beside a vertical scrollbar the stretch alone reaches one cell too
+// far. False before there is a width to fit into.
+func (g *DataGrid) columnsFit() bool {
+	visible := g.rect.W - g.gutterWidth()
+	if g.showsVScrollbar() {
+		visible--
+	}
+	if visible <= 0 || len(g.colWidths) != len(g.columns) {
+		return false
+	}
+	total := 0
+	for i, w := range g.colWidths {
+		if i == len(g.colWidths)-1 && g.fillLastColumn && g.overrideWidth(i) == 0 && i < len(g.naturalWidths) {
+			w = min(w, core.Clamp(g.naturalWidths[i], 6, g.maxCellWidthOrDefault()))
+		}
+		total += w
+	}
+	return total <= visible
+}
+
+// dropNeedlessColScroll puts the first column back at the left edge once every
+// column fits. No scrollbar is drawn then, so leading columns left scrolled
+// off had nothing to say they were there (a Details grid scrolled right, then
+// widened). Called where the layout, the content or a width changes, never on
+// the user's own scrolling, and not while a gesture is held: the columns would
+// move under the pointer.
+func (g *DataGrid) dropNeedlessColScroll() {
+	if _, held := g.gesture.Owner(); !held && g.scrollCol > 0 && g.columnsFit() {
+		g.scrollCol = 0
+	}
 }
 
 // sepColAt returns the column whose right-hand boundary is at (x, y), even when
