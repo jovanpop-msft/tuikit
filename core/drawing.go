@@ -290,8 +290,12 @@ const popupDimNum, popupDimDen = 3, 5
 
 // DimBehindPopup fades the whole screen toward overlay (the theme's
 // DialogOverlay) before a modal popup draws over it — the one dim every modal
-// (dialogs.ModalDialog, controls.ValueViewer) shares, so they look alike.
+// (dialogs.ModalDialog, controls.ValueViewer) shares, so they look alike. An
+// unset overlay (ColorDefault) leaves the screen as it is.
 func DimBehindPopup(s tcell.Screen, overlay tcell.Color) {
+	if overlay == tcell.ColorDefault {
+		return
+	}
 	sw, sh := s.Size()
 	DimArea(s, Rect{X: 0, Y: 0, W: sw, H: sh}, overlay, popupDimNum, popupDimDen)
 }
@@ -391,8 +395,10 @@ func DrawScrollbar(s tcell.Screen, x, y, h, total, visible, offset int, style, t
 
 // DrawScrollbarTrack is DrawScrollbar with the track drawn in track rather
 // than │: a scrollbar not drawn over a border, where a │ track beside the
-// border would read as a second line.
+// border would read as a second line. A palette's ScrollTrackBg replaces the
+// glyph with a solid track (theme.ScrollTrack), here and in DrawScrollbarHTrack.
 func DrawScrollbarTrack(s tcell.Screen, x, y, h, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
+	track, style = theme.ScrollTrack(track, style)
 	for i := range h {
 		PutRune(s, x, y+i, track, style)
 	}
@@ -444,6 +450,7 @@ func DrawScrollbarH(s tcell.Screen, x, y, w, total, visible, offset int, style, 
 // than ─: a scrollbar on a row beside a border, where a ─ track would read as
 // a second line (see DrawScrollbarTrack).
 func DrawScrollbarHTrack(s tcell.Screen, x, y, w, total, visible, offset int, track rune, style, thumbStyle tcell.Style) {
+	track, style = theme.ScrollTrack(track, style)
 	for i := range w {
 		PutRune(s, x+i, y, track, style)
 	}

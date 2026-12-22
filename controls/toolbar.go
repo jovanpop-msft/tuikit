@@ -254,7 +254,7 @@ func (tb *Toolbar) DrawOverlay(s tcell.Screen) {
 		x = 0
 	}
 	y := tb.rect.Y + 1
-	st := theme.StyleGridStatus()
+	st := theme.StyleButtonHint()
 	core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: 1}, ' ', st)
 	core.DrawText(s, x+1, y, st, tip)
 }

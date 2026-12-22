@@ -23,8 +23,8 @@ type TextDialogSpec struct {
 	// even when the terminal has room. It is clamped to the screen regardless.
 	MinHeight int
 
-	// IsHeading reports whether a line is a heading, drawn bold in the accent
-	// colour; every row a heading wraps to is styled with it. Nil means a
+	// IsHeading reports whether a line is a heading, drawn bold in
+	// StyleTextDialogHeading; every row a heading wraps to is styled with it. Nil means a
 	// non-blank line that starts with no space.
 	IsHeading func(line string) bool
 }
@@ -48,6 +48,7 @@ func NewTextDialog(spec TextDialogSpec) *TextDialog {
 	}
 	d := &TextDialog{spec: spec}
 	d.InitModal(spec.Title, 0, spec.MinHeight)
+	d.kind = modalText
 	d.applySize()
 	return d
 }
@@ -128,9 +129,8 @@ func (d *TextDialog) Draw(s tcell.Screen) {
 		return
 	}
 	d.DrawBase(s)
-	p := theme.Active()
-	contentStyle := theme.On(p.DialogBg, p.DialogText)
-	headStyle := theme.On(p.DialogBg, p.DialogAccent).Bold(true)
+	contentStyle := theme.StyleTextDialog()
+	headStyle := theme.StyleTextDialogHeading().Bold(true)
 
 	inner := d.InnerRect()
 	dataH := d.dataH()

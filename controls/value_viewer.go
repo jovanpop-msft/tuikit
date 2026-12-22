@@ -127,7 +127,7 @@ func (v *ValueViewer) DrawOverlay(s tcell.Screen) {
 	core.DimBehindPopup(s, p.DialogOverlay)
 	core.FillRect(s, rect, ' ', theme.StyleDialog())
 	borderSt := theme.On(p.DialogBg, p.DialogBorder)
-	titleSt := theme.On(p.DialogBg, p.DialogTitle).Bold(true)
+	titleSt := theme.StyleDialogTitle(theme.StyleDialog()).Bold(true)
 	core.DrawBoxTitle(s, rect, v.title, borderSt, titleSt)
 
 	v.editor.SetBounds(x+2, y+1, w-4, max(0, h-4))

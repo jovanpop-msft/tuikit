@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -1134,5 +1135,71 @@ func TestFormCommitRunsTheHook(t *testing.T) {
 	f.Commit()
 	if !f.Dirty() || text.Value() != "committed" {
 		t.Errorf("after Commit: value %q, dirty %v — want the hook's value and a dirty form", text.Value(), f.Dirty())
+	}
+}
+
+// Classic draws the page list as SSMS's Options dialog does: white rows, the
+// unfocused selected page in #D0E6F6, the divider in the list frame's grey,
+// and a text field on the white input ground.
+func TestClassicPageListAndFieldsTakeTheDialogListRoles(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.Classic)
+	s := tuikittest.NewScreen(100, 40)
+	p := withScreen(newTestSheet("General", "Memory"), s)
+	p.Show()
+	p.SetPageForm(0, 1, NewForm(Text("Name", "value", 20)))
+	p.setZone(zoneForm)
+	p.Draw(s)
+
+	bgAt := func(sub string) tcell.Color {
+		x, y, ok := s.Find(sub)
+		if !ok {
+			t.Fatalf("%q not drawn", sub)
+		}
+		_, st, _ := s.Get(x, y)
+		return st.GetBackground()
+	}
+	c := theme.Classic
+	if got := bgAt("General"); got != c.DialogListInactiveSelectedBg {
+		t.Errorf("unfocused selected page ground = %v, want %v", got, c.DialogListInactiveSelectedBg)
+	}
+	if got := bgAt("Memory"); got != c.DialogListBg {
+		t.Errorf("page row ground = %v, want %v", got, c.DialogListBg)
+	}
+	if got := bgAt("value"); got != c.InputBg {
+		t.Errorf("text field ground = %v, want %v", got, c.InputBg)
+	}
+	lb := p.pageList.Bounds()
+	if _, st, _ := s.Get(lb.Right(), lb.Y); st.GetForeground() != c.DialogListBorder {
+		t.Errorf("page list divider = %v, want %v", st.GetForeground(), c.DialogListBorder)
+	}
+}
+
+// A focused read-only row takes PropertyRowFocusBg/Text (Classic: the light
+// #D0E6F6 bar with black text), the full selection elsewhere.
+func TestStaticRowFocusFollowsThePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, palette := range []theme.Palette{theme.Default, theme.Classic} {
+		theme.SetPalette(palette)
+		row := Static("Name", "value")
+		row.SetDrawHeight(-1)
+		row.Layout(0, 0, 60)
+		s := tuikittest.NewScreen(60, 1)
+		row.Draw(s, true)
+		want := theme.StyleSelected()
+		if palette.PropertyRowFocusBg != tcell.ColorDefault {
+			want = theme.On(palette.PropertyRowFocusBg, palette.PropertyRowFocusText)
+		}
+		for _, sub := range []string{"Name", "value"} {
+			x, y, ok := s.Find(sub)
+			if !ok {
+				t.Fatalf("%q not drawn", sub)
+			}
+			if got := s.StyleAt(x, y); got != want {
+				t.Errorf("%q focused style %v, want %v", sub, got, want)
+			}
+		}
 	}
 }

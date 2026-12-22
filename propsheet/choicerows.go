@@ -124,7 +124,7 @@ func (r *CheckRow) Draw(s tcell.Screen, focused bool) {
 		mst := theme.StyleDialog()
 		lst := theme.StyleDialogDim()
 		if focused {
-			mst, lst = theme.StyleSelected(), theme.StyleSelected()
+			mst, lst = theme.StylePropertyRowFocus(), theme.StylePropertyRowFocus()
 			core.FillRect(s, core.Rect{X: r.x, Y: r.y, W: r.w, H: 1}, ' ', lst)
 		}
 		core.DrawTextClipped(s, r.x, r.y, max(0, r.w), mst, mark)

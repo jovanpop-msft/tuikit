@@ -26,6 +26,7 @@ const selectControlWidth = 22
 type SectionRow struct {
 	title   string
 	x, y, w int
+	pane    bool
 }
 
 // Section returns a non-focusable, non-editable heading row.
@@ -41,8 +42,15 @@ func (r *SectionRow) Title() string { return r.title }
 func (r *SectionRow) Height(w int) int   { return 2 }
 func (r *SectionRow) Layout(x, y, w int) { r.x, r.y, r.w = x, y, w }
 func (r *SectionRow) Focusable() bool    { return false }
+func (r *SectionRow) setPane(v bool)     { r.pane = v }
 func (r *SectionRow) Draw(s tcell.Screen, focused bool) {
-	dialogs.DrawSectionHeading(s, r.x, r.y, r.w, r.title)
+	if !r.pane {
+		dialogs.DrawSectionHeading(s, r.x, r.y, r.w, r.title)
+		return
+	}
+	// DrawSectionHeading's shape in the pane's colours.
+	core.DrawTextClipped(s, r.x, r.y, r.w, theme.StyleTitleWeight(theme.StylePropertyPaneSection()), r.title)
+	core.DrawHLine(s, r.x, r.y+1, r.w, theme.StylePropertyPaneLine())
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +64,7 @@ type NoteRow struct {
 	lines      []string
 	x, y, w    int
 	drawHeight int
+	pane       bool
 }
 
 // Note returns a non-focusable row of word-wrapped, dimmed text.
@@ -79,8 +88,12 @@ func (r *NoteRow) Layout(x, y, w int) {
 	r.lines = core.WrapText(r.text, w)
 }
 func (r *NoteRow) Focusable() bool { return false }
+func (r *NoteRow) setPane(v bool)  { r.pane = v }
 func (r *NoteRow) Draw(s tcell.Screen, focused bool) {
 	st := theme.StyleDialogDim()
+	if r.pane {
+		st = theme.StylePropertyPaneLabel()
+	}
 	lines := r.lines
 	if r.drawHeight >= 0 && r.drawHeight < len(lines) {
 		lines = lines[:r.drawHeight]
@@ -183,6 +196,7 @@ type StaticRow struct {
 	x, y, w              int
 	drawHeight           int // see flatHeight
 	labelWidth, valueGap int
+	pane                 bool
 }
 
 // Static returns a read-only label/value row.
@@ -203,6 +217,7 @@ func (r *StaticRow) Height(w int) int {
 	return len(flatLinesAt(r.value, w, label+gap))
 }
 func (r *StaticRow) Layout(x, y, w int) { r.x, r.y, r.w = x, y, w }
+func (r *StaticRow) setPane(v bool)     { r.pane = v }
 func (r *StaticRow) Focusable() bool    { return true }
 func (r *StaticRow) CopyText() string   { return r.value }
 
@@ -225,7 +240,7 @@ func (r *StaticRow) Browsable() bool { return true }
 
 func (r *StaticRow) Draw(s tcell.Screen, focused bool) {
 	label, gap := r.columns()
-	drawFlatColumns(s, r.x, r.y, r.w, r.label, r.value, r.drawHeight, focused, label, gap)
+	drawFlatColumns(s, r.x, r.y, r.w, r.label, r.value, r.drawHeight, focused, label, gap, r.pane)
 }
 
 func (r *StaticRow) columns() (int, int) {
@@ -255,18 +270,21 @@ func (r *StaticRow) SetDrawHeight(h int) { r.drawHeight = h }
 // focused row is highlighted across every line it draws: flat rows still take
 // focus, so Ctrl+C can copy them.
 func drawFlat(s tcell.Screen, x, y, w int, label, value string, drawHeight int, focused bool) {
-	drawFlatColumns(s, x, y, w, label, value, drawHeight, focused, LabelWidth, 2)
+	drawFlatColumns(s, x, y, w, label, value, drawHeight, focused, LabelWidth, 2, false)
 }
 
-func drawFlatColumns(s tcell.Screen, x, y, w int, label, value string, drawHeight int, focused bool, labelWidth, gap int) {
+func drawFlatColumns(s tcell.Screen, x, y, w int, label, value string, drawHeight int, focused bool, labelWidth, gap int, pane bool) {
 	lst := theme.StyleDialogDim()
 	vst := theme.StyleDialog()
+	if pane {
+		lst, vst = theme.StylePropertyPaneLabel(), theme.StylePropertyPane()
+	}
 	lines := flatLinesAt(value, w, labelWidth+gap)
 	if drawHeight >= 1 && drawHeight < len(lines) {
 		lines = lines[:drawHeight]
 	}
 	if focused {
-		lst, vst = theme.StyleSelected(), theme.StyleSelected()
+		lst, vst = theme.StylePropertyRowFocus(), theme.StylePropertyRowFocus()
 		core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: len(lines)}, ' ', vst)
 	}
 	core.DrawTextClipped(s, x, y, max(0, min(w, labelWidth)), lst, label)

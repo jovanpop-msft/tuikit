@@ -23,6 +23,7 @@ type TreeNode struct {
 	IconText string // overrides Icon when nonempty, allowing grapheme-cluster icons
 	Dim      bool   // draw the row in the muted (disabled) foreground; the selection highlight wins
 	Emphasis bool   // mark the row current: current-row styles stay bold and distinct when selected, win over Dim
+	Bold     bool   // draw the icon and label bold in whatever style the row has (plain, Dim, selected); colours unchanged
 	Depth    int
 	Expanded bool
 	Loaded   bool
@@ -342,7 +343,7 @@ func (tv *TreeView) DrawOverlay(s tcell.Screen) {
 	x := min(btn.Right()-w, sw-w)
 	x = max(x, 0)
 	y := btn.Y + 1
-	st := theme.StyleGridStatus()
+	st := theme.StyleButtonHint()
 	core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: 1}, ' ', st)
 	core.DrawText(s, x+1, y, st, b.tip)
 }
@@ -410,6 +411,10 @@ func (tv *TreeView) titleLayout() treeTitleLayout {
 	l.title = " " + t + " "
 	tw := core.DisplayWidth(l.title)
 	l.titleX = min(max(r.X+(r.W-tw)/2, left), end-tw)
+	if theme.Active().TreeCaptionBar {
+		// A Visual Studio caption: the title starts at the left edge.
+		l.titleX = left
+	}
 	return l
 }
 
@@ -539,17 +544,28 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 	if tv.active {
 		borderStyle = theme.StyleActiveBorder()
 	}
-	titleStyle := theme.On(p.PanelBg, p.TextHighlight).Bold(true)
+	titleStyle := theme.StyleTreeCaption(tv.active).Bold(true)
 	core.FillRect(s, tv.rect, ' ', theme.StylePanel())
 	core.DrawBox(s, tv.rect, borderStyle)
 	l := tv.titleLayout()
+	if p.TreeCaptionBar && l.title != "" && tv.rect.W > 2 {
+		titleStyle = theme.StyleTitleInactive()
+		if tv.active {
+			titleStyle = theme.StyleTitleActive()
+		}
+		core.FillRect(s, core.Rect{X: tv.rect.X, Y: tv.rect.Y, W: tv.rect.W, H: 1}, ' ', titleStyle)
+	}
 	if l.title != "" {
 		core.DrawText(s, l.titleX, tv.rect.Y, titleStyle, l.title)
 	}
+	bracketStyle, labelStyle := borderStyle, theme.StylePanel()
+	if p.TreeCaptionBar && l.title != "" {
+		bracketStyle, labelStyle = titleStyle, titleStyle
+	}
 	drawButton := func(btn core.Rect, label string) {
-		core.PutRune(s, btn.X, btn.Y, '[', borderStyle)
-		core.DrawText(s, btn.X+1, btn.Y, theme.StylePanel(), label)
-		core.PutRune(s, btn.Right()-1, btn.Y, ']', borderStyle)
+		core.PutRune(s, btn.X, btn.Y, '[', bracketStyle)
+		core.DrawText(s, btn.X+1, btn.Y, labelStyle, label)
+		core.PutRune(s, btn.Right()-1, btn.Y, ']', bracketStyle)
 	}
 	if l.hasButton {
 		drawButton(l.button, tv.titleButton.text())
@@ -572,8 +588,12 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		y := inner.Y + row
 
 		style := theme.StylePanel()
-		if idx == tv.sel && (tv.active || !tv.hideInactiveSelection) {
-			style = theme.StyleTreeSelected()
+		plain, selected := false, false
+		inactiveSel, hasInactiveSel := theme.StyleTreeInactiveSelected()
+		if idx == tv.sel && !tv.active && hasInactiveSel {
+			style, selected = inactiveSel.Bold(node.Emphasis), true
+		} else if idx == tv.sel && (tv.active || !tv.hideInactiveSelection) {
+			style, selected = theme.StyleTreeSelected(), true
 			if node.Emphasis {
 				style = theme.StyleTreeCurrentSelected()
 			}
@@ -581,8 +601,17 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 			style = theme.StyleTreeCurrent()
 		} else if node.Dim {
 			style = style.Foreground(theme.StyleDisabled().GetForeground())
+		} else {
+			plain = true
 		}
-		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: tv.rowsRect().W, H: 1}, ' ', style)
+		// TreeSelectionLabelOnly: the selection covers the icon and label alone,
+		// the rest of the row keeps the panel ground.
+		labelOnly := selected && theme.Active().TreeSelectionLabelOnly
+		fill := style
+		if labelOnly {
+			fill = theme.StylePanel()
+		}
+		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: tv.rowsRect().W, H: 1}, ' ', fill)
 
 		// The whole row (indent, expander, icon, label) is built as one logical line
 		// and drawn through DrawTextOffset, so tv.scrollX shifts it uniformly and wide
@@ -602,13 +631,28 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 			line.WriteString(strings.Repeat(" ", node.Depth*2))
 			line.WriteString(expander)
 		}
+		prefix := line.Len()
 		if icon := node.iconText(); icon != "" {
 			line.WriteString(icon)
 			line.WriteByte(' ')
 		}
 		line.WriteString(node.Label)
 		text := tv.textRect(node.Depth)
-		core.DrawTextOffset(s, text.X, y, tv.scrollX, text.W, style, line.String())
+		textStyle := style
+		if node.Bold {
+			textStyle = style.Bold(true)
+		}
+		core.DrawTextOffset(s, text.X, y, tv.scrollX, text.W, textStyle, line.String())
+		// An ordinary row's expander and connectors may take a lighter colour
+		// than its label (TreeGlyphText), and stay regular beside a Bold label;
+		// the prefix is redrawn over itself.
+		prefixStyle := style
+		if plain || labelOnly {
+			prefixStyle = theme.StyleTreeGlyph(fill)
+		}
+		if prefixStyle != textStyle {
+			core.DrawTextOffset(s, text.X, y, tv.scrollX, text.W, prefixStyle, line.String()[:prefix])
+		}
 	}
 
 	if len(tv.nodes) > inner.H {
@@ -617,7 +661,7 @@ func (tv *TreeView) Draw(s tcell.Screen) {
 		track := '│'
 		if tv.vbarX() != tv.rect.Right()-1 {
 			track = '░' // inset: a │ beside the border would double it
-			sbStyle = theme.StyleBorder()
+			sbStyle = theme.On(p.PanelBg, p.Border)
 		}
 		core.DrawScrollbarTrack(s, tv.vbarX(), inner.Y, inner.H,
 			len(tv.nodes), inner.H, tv.scroll, track, sbStyle, sbThumb)

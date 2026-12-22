@@ -51,13 +51,44 @@ func TestPalettesSetEveryColour(t *testing.T) {
 		"ToolbarInputBg":          true,
 		"ToolbarInputFg":          true,
 	}
-	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro} {
+	// Roles added for Classic that only an unset value can express: every
+	// palette, MCRetro included, may leave them unset. Every other role added
+	// with Classic is set in the older palettes to what they drew before it.
+	newerOptional := map[string]bool{
+		// Unset keeps each row's ground / the track glyph: no colour can stand
+		// for "the row's own ground" or "░", so only Classic sets them (the
+		// others pin tcell.ColorDefault explicitly).
+		"GridRowNumberBg": true,
+		"GridNullBg":      true,
+		"ScrollTrackBg":   true,
+		// Unset keeps the frameless list / the focus-following title rows /
+		// the focused tree selection while unfocused.
+		"DropDownListBorder":     true,
+		"InfoBarBg":              true,
+		"TreeInactiveSelectedBg": true,
+		// Unset draws the mark and brackets in the control's own style, which
+		// no colour can stand for.
+		"ControlMarkBg":  true,
+		"ControlBracket": true,
+		// Unset keeps TextDim, and TextDisabled on modal buttons: no one colour
+		// stands for both.
+		"ButtonDisabledText": true,
+	}
+	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "Classic": Classic, "MC": MC, "MCRetro": MCRetro, "Norton": Norton} {
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
 			c, ok := v.Field(i).Interface().(tcell.Color)
+			field := v.Type().Field(i).Name
+			// DialogOverlay unset means no dimming, which only Classic and
+			// Norton (NC shadows its dialogs instead) want; the older palettes
+			// always dimmed.
+			if field == "DialogOverlay" && (name == "Classic" || name == "Norton") {
+				continue
+			}
 			if ok && c == tcell.ColorDefault &&
-				(name == "MCRetro" || !optional[v.Type().Field(i).Name]) {
-				t.Errorf("%s.%s is unset", name, v.Type().Field(i).Name)
+				!newerOptional[field] &&
+				(name == "MCRetro" || name == "Norton" || !optional[field]) {
+				t.Errorf("%s.%s is unset", name, field)
 			}
 		}
 	}
@@ -203,5 +234,159 @@ func TestGridItemFallbackIsLiveAndIndependentOfEmphasis(t *testing.T) {
 			StyleGridEmphasis().GetForeground() != tc.wantEmphasis {
 			t.Fatal("item text changed ordinary grid or emphasis fallback")
 		}
+	}
+}
+
+// The Classic roles are set on every other built-in palette to what it drew
+// before they existed: each new style must equal the older one it replaced.
+func TestClassicRolesLeaveOtherPalettesUnchanged(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro} {
+		SetPalette(p)
+		popup := StyleMenuBar()
+		if p.PopupMenuText != tcell.ColorDefault {
+			popup = On(p.MenuBar, p.PopupMenuText)
+		}
+		row := StyleGridRowAlt()
+		for role, c := range map[string][2]tcell.Style{
+			"popup":             {StylePopupMenu(), popup},
+			"popup frame":       {StylePopupMenuBorder(), StyleMenuLine()},
+			"popup separator":   {StylePopupMenuSeparator(), StyleMenuLine()},
+			"popup selected":    {StylePopupMenuSelected(), StyleMenuSelected()},
+			"popup disabled":    {StylePopupMenuDisabled(), StyleDisabled()},
+			"context":           {StyleContextMenu(), StylePopupMenu()},
+			"context shortcut":  {StyleContextMenuShortcut(), StylePopupMenuShortcut()},
+			"context frame":     {StyleContextMenuBorder(), StylePopupMenuBorder()},
+			"context separator": {StyleContextMenuSeparator(), StylePopupMenuSeparator()},
+			"context selected":  {StyleContextMenuSelected(), StylePopupMenuSelected()},
+			"context disabled":  {StyleContextMenuDisabled(), StylePopupMenuDisabled()},
+			"open title":        {StyleMenuBarOpenTitle(), StyleMenuSelected()},
+			"tab well":          {StyleTabWell(), StyleMenuBar()},
+			"tab glyph":         {StyleTabWellGlyph(), StyleMenuDim()},
+			"last active tab":   {StyleTabLastActive(), StyleTitleInactive()},
+			"tab strip":         {StyleTabBar(), StyleMenuBar()},
+			"tab strip active":  {StyleTabBarActive(), StyleTitleActive()},
+			"inner splitter":    {StyleInnerSplitter(), StyleSplitter()},
+			"tree glyph":        {StyleTreeGlyph(StylePanel()), StylePanel()},
+			"button disabled":   {StyleButtonDisabled(), On(p.ButtonBg, p.TextDim)},
+			"modal disabled":    {StyleDialogButtonDisabled(), On(p.ButtonBg, p.TextDisabled)},
+			"tooltip frame":     {StyleCellTooltipBorder(), StyleTooltip()},
+			"grid header bars":  {StyleGridHeaderBorder(), On(p.GridHeader, p.GridBorder)},
+			"grid header rule":  {StyleGridHeaderRule(), On(p.GridHeader, p.GridBorder)},
+			"KPI value":         {StyleKPIValue(), StyleGridSelected()},
+			"control bracket":   {StyleControlBracket(StyleDialog()), StyleDialog()},
+			"input caret":       {StyleInputCaret(), StyleActiveBlock()},
+			"property row":      {StylePropertyRowFocus(), StyleSelected()},
+			"title weight":      {StyleTitleWeight(StyleDialog()), StyleDialog().Bold(true)},
+			"grid row number":   {StyleGridRowNumber(row), row.Foreground(p.TextDim)},
+			"editor margin":     {StyleEditorLineNum(), On(p.EditorBg, p.EditorLineNum)},
+			"editor inactive":   {StyleEditorInactiveSelection(), StyleSelected()},
+			"system function":   {On(p.EditorBg, p.EditorSystemFunction), On(p.EditorBg, p.EditorKeyword)},
+			"operator":          {On(p.EditorBg, p.EditorOperator), On(p.EditorBg, p.Text)},
+			"DBCC command name": {On(p.EditorBg, p.EditorBuiltin), On(p.EditorBg, p.Text)},
+			"dialog list":       {StyleDialogList(), StyleDialog()},
+			"dialog list line":  {StyleDialogListBorder(), StyleDialogLine()},
+			"dialog list blur":  {StyleDialogListInactiveSelected(), StyleDialogHighlight()},
+			"dialog list focus": {StyleDialogListSelected(), StyleSelected()},
+			"check box mark":    {StyleControlMark(StyleDialogAccent()), StyleDialogAccent()},
+			"focused mark":      {StyleControlFocusMark(), StyleDialogAccent()},
+			"frame":             {StyleBorder(), On(p.PanelBg, p.Border)},
+			"focused label":     {StyleControlFocusLabel(), StyleDialogAccent()},
+			"combo field":       {StyleDropDownField(p.InputBorder), On(p.DialogBg, p.InputBorder)},
+			"combo list":        {StyleDropDownList(), StyleMenuBar()},
+			"combo selected":    {StyleDropDownListSelected(), StyleMenuSelected()},
+			"panel title":       {StylePanelTitle(true), StyleTitleActive()},
+			"panel title blur":  {StylePanelTitle(false), StyleTitleInactive()},
+			"active frame":      {StyleActiveBorder(), On(p.PanelBg, p.BorderActive)},
+			"scroll thumb":      {StyleScrollThumb(), On(p.BorderActive, p.BorderActive)},
+			"splitter":          {StyleSplitter(), On(p.Splitter, p.TextDim)},
+			"title blur":        {StyleTitleInactive(), On(p.MenuBar, p.MenuText)},
+			"selection":         {StyleSelected(), On(p.TreeSelected, p.SelectedText)},
+			"grid selection":    {StyleGridSelected(), On(p.GridSelected, p.SelectedText)},
+			"button hint":       {StyleButtonHint(), StyleGridStatus()},
+		} {
+			if c[0] != c[1] {
+				t.Errorf("%s %s = %v, want the older %v", name, role, c[0], c[1])
+			}
+		}
+		if r, st := ScrollTrack('░', StyleBorder()); r != '░' || st != StyleBorder() {
+			t.Errorf("%s scroll track = %q %v, want the glyph unchanged", name, r, st)
+		}
+		if _, ok := StyleTreeInactiveSelected(); ok {
+			t.Errorf("%s gives the unfocused tree its own selection", name)
+		}
+		if _, framed := StyleDropDownListBorder(); framed {
+			t.Errorf("%s frames the combo list", name)
+		}
+		if p.MenuBarOpenTitleOnPopup || p.EditorOperatorWordsAsOperators || p.InnerSplitterPlain ||
+			p.TabWellFillsRow || p.TreeSelectionLabelOnly || p.ShowGridItemIcons || PanelTitleIsStatic() ||
+			p.TabGroupAsTabBar || p.HideOutputLineNumbers || p.GridSelectionKeepsGridlines ||
+			p.PopupMenuSeparatorInset {
+			t.Errorf("%s turns on a Classic-only flag", name)
+		}
+	}
+}
+
+// The dialog title chip, alert ground, unfocused field, help title, panel
+// property form and completion roles came with Norton (Classic re-colours the
+// completion popup); every other palette draws them as before.
+func TestNortonDialogRolesLeaveOtherPalettesUnchanged(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "MC": MC, "MCRetro": MCRetro, "Classic": Classic} {
+		SetPalette(p)
+		for role, c := range map[string][2]tcell.Style{
+			"dialog title":   {StyleDialogTitle(StyleDialog()), On(p.DialogBg, p.DialogTitle)},
+			"alert dialog":   {StyleAlertDialog(), StyleDialog()},
+			"inactive input": {StyleInputInactive(), StyleInput()},
+			"help title":     {StyleTextDialogTitle(), StyleDialogTitle(StyleTextDialog())},
+			"pane values":    {StylePropertyPane(), StyleDialog()},
+			"pane labels":    {StylePropertyPaneLabel(), StyleDialogDim()},
+			"pane section":   {StylePropertyPaneSection(), StyleDialogSection()},
+			"pane line":      {StylePropertyPaneLine(), StyleDialogLine()},
+		} {
+			if c[0] != c[1] {
+				t.Errorf("%s %s = %v, want the older %v", name, role, c[0], c[1])
+			}
+		}
+		if name == "Classic" { // SSMS's own white IntelliSense list
+			continue
+		}
+		for role, c := range map[string][2]tcell.Style{
+			"completion":          {StyleCompletion(), StyleDialog()},
+			"completion detail":   {StyleCompletionDim(), StyleDialogDim()},
+			"completion track":    {StyleCompletionLine(), StyleDialogLine()},
+			"completion selected": {StyleCompletionSelected(), StyleSelected()},
+		} {
+			if c[0] != c[1] {
+				t.Errorf("%s %s = %v, want the older %v", name, role, c[0], c[1])
+			}
+		}
+	}
+}
+
+func TestClassicPopupAndTabRolesUseTheirOwnColours(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	SetPalette(Classic)
+	ground := Classic.PopupMenuBg
+	if StylePopupMenu().GetBackground() != ground || StylePopupMenuBorder().GetBackground() != ground {
+		t.Error("popup rows and frame must share the popup ground, or the frame shows a second edge")
+	}
+	if StyleMenuBarOpenTitle() != StylePopupMenu() {
+		t.Error("the open title must join its dropdown on the popup ground")
+	}
+	if got := StyleTabWell().GetBackground(); got != Classic.TabWellBg {
+		t.Errorf("tab well = %v, want %v", got, Classic.TabWellBg)
+	}
+	if got := StyleTabLastActive().GetBackground(); got != Classic.TabLastActiveBg {
+		t.Errorf("last-active tab = %v, want %v", got, Classic.TabLastActiveBg)
+	}
+	if StyleBorder().GetBackground() != Classic.FrameBg || StyleActiveBorder().GetBackground() != Classic.FrameBg {
+		t.Error("window frames must sit on the navy frame ground")
+	}
+	if r, st := ScrollTrack('░', StyleBorder()); r != ' ' || st.GetBackground() != Classic.ScrollTrackBg {
+		t.Errorf("scroll track = %q on %v, want a blank on %v", r, st.GetBackground(), Classic.ScrollTrackBg)
 	}
 }

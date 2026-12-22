@@ -12,7 +12,7 @@ import (
 func TestMenuBarHostsRealToolbarLayoutAndDrawing(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		bar := NewMenuBar()
 		bar.SetMenus([]Menu{{Label: "File"}, {Label: "Edit"}})

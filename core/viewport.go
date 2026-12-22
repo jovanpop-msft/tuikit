@@ -1,6 +1,10 @@
 package core
 
-import "github.com/gdamore/tcell/v3"
+import (
+	"github.com/gdamore/tcell/v3"
+
+	"github.com/radix29/tuikit/theme"
+)
 
 // Viewport is the scroll state of a view onto a canvas larger than it in both
 // axes: the offset and its clamp, wheel steps, the two scrollbars and their
@@ -206,7 +210,8 @@ func (v *Viewport) showsH() bool {
 }
 
 // DrawScrollbars draws the bars at the current offset. Outside, the corner
-// cell where the two meet is filled with track, so it isn't left stale.
+// cell where the two meet is filled with the track's ground (theme.ScrollTrack),
+// so it isn't left stale.
 func (v *Viewport) DrawScrollbars(s tcell.Screen, track, thumb tcell.Style) {
 	w, h := v.Visible()
 	if v.showsV() {
@@ -218,7 +223,8 @@ func (v *Viewport) DrawScrollbars(s tcell.Screen, track, thumb tcell.Style) {
 		DrawScrollbarHTrack(s, b.X, b.Y, b.W, v.ContentW, w, v.X, trackRune('─', v.FrameBottom), track, thumb)
 	}
 	if !v.BarsInside && v.View.W > 0 && v.View.H > 0 {
-		PutRune(s, v.View.Right(), v.View.Bottom(), ' ', track)
+		_, corner := theme.ScrollTrack(' ', track)
+		PutRune(s, v.View.Right(), v.View.Bottom(), ' ', corner)
 	}
 }
 

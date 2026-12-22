@@ -15,8 +15,9 @@ type HeaderContent interface {
 
 // HeaderBar draws plain identification/status data, optionally as a panel
 // title with a raised action. Data formatting and action gates remain host-owned.
-// Title uses the current active/inactive title styles instead of Style,
-// LeftStyle and RightStyle; Active has no effect outside Title mode.
+// Title uses theme.StylePanelTitle (the active/inactive title styles, or a
+// static info bar) instead of Style, LeftStyle and RightStyle; Active has no
+// effect outside Title mode.
 type HeaderBar struct {
 	Left, Right, RightCaption, SecondLine, Status string
 	Style, LeftStyle, RightStyle                  tcell.Style
@@ -57,10 +58,7 @@ func (h *HeaderBar) styles() (bar, left, right tcell.Style) {
 		right = bar
 	}
 	if h.Title {
-		bar = theme.StyleTitleInactive()
-		if h.Active {
-			bar = theme.StyleTitleActive()
-		}
+		bar = theme.StylePanelTitle(h.Active)
 		left, right = bar, bar
 	}
 	return
@@ -124,7 +122,12 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 		core.DrawTextRight(s, r.X, r.Y+1, r.W-1, style.Foreground(theme.Active().Warning), h.Status)
 	}
 	if !action.IsZero() {
-		core.DrawText(s, action.X, action.Y, theme.RaisedStyle(style).Dim(h.ActionDisabled), h.ActionLabel)
+		// On a static info bar the action is a plain button on the bar's ground.
+		actionStyle := theme.RaisedStyle(style)
+		if h.Title && theme.PanelTitleIsStatic() {
+			actionStyle = style
+		}
+		core.DrawText(s, action.X, action.Y, actionStyle.Dim(h.ActionDisabled), h.ActionLabel)
 	}
 }
 

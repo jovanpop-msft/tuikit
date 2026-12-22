@@ -28,6 +28,7 @@ type AlertDialog struct {
 func NewAlertDialog() *AlertDialog {
 	d := new(AlertDialog{})
 	d.InitModal(Strings.AlertTitle, alertDialogMinW, alertDialogBaseH)
+	d.kind = modalAlert
 	return d
 }
 
@@ -58,7 +59,7 @@ func (d *AlertDialog) Draw(s tcell.Screen) {
 		return
 	}
 	d.DrawBase(s)
-	msgStyle := theme.StyleDialog()
+	msgStyle := theme.StyleAlertDialog()
 	inner := d.InnerRect()
 	contentW := inner.W - 2
 	for i, line := range d.msgLines {

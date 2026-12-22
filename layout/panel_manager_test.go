@@ -611,7 +611,7 @@ func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *test
 		t.Fatalf("framed child bounds = %v, want %v", a.rect, want)
 	}
 	s := tuikittest.NewScreen(44, 18)
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, focused := range []bool{false, true} {
 			pm.Focus(focused)
@@ -624,7 +624,11 @@ func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *test
 			if s.RuneAt(want.X, want.Y) != '.' || pm.ActiveIndex() != 0 {
 				t.Fatal("frame changed the selected tab or overwrote the child")
 			}
-			if s.RuneAt(20, 2) != '─' || s.StyleAt(20, 2) != style {
+			wantRune, wantStyle := '─', style
+			if palette.TabWellFillsRow {
+				wantRune, wantStyle = ' ', theme.StyleTabWell() // Classic: the tab well fills the row
+			}
+			if s.RuneAt(20, 2) != wantRune || s.StyleAt(20, 2) != wantStyle {
 				t.Fatal("unused caption row is not a continuous border")
 			}
 		}
@@ -647,7 +651,11 @@ func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *test
 	pm.EmptyText = ""
 	pm.Draw(s)
 	assertPanelFrame(t, s, pm.Bounds(), theme.StyleActiveBorder())
-	if s.RuneAt(5, 4) != ' ' || s.RuneAt(10, 3) != '─' {
+	topRune := '─'
+	if theme.Active().TabWellFillsRow {
+		topRune = ' '
+	}
+	if s.RuneAt(5, 4) != ' ' || s.RuneAt(10, 3) != topRune {
 		t.Fatal("removing the last panel left old content or broke the frame")
 	}
 }
@@ -655,7 +663,7 @@ func TestPanelManagerFrameSharesBoundsAndLiveFocusWithoutChangingDefault(t *test
 func TestPanelManagerSelectedCaptionTracksFramedFocus(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, framed := range []bool{false, true} {
 			pm := NewPanelManager()
@@ -673,7 +681,7 @@ func TestPanelManagerSelectedCaptionTracksFramedFocus(t *testing.T) {
 					segment := segments[selected-first]
 					want := theme.StyleTitleActive()
 					if framed && !focused {
-						want = theme.StyleTitleInactive()
+						want = theme.StyleTabLastActive()
 					}
 					if s.RuneAt(segment[0].X+1, 2) != rune('A'+selected) {
 						t.Fatal("selected caption was not rendered at its tab")
@@ -1351,5 +1359,32 @@ func TestPanelManagerShortensLongTitlesBeforeHidingTabs(t *testing.T) {
 	}
 	if missing, got := labels(full - 10); missing == 0 || got != core.Truncate(long, tabTitleMin) {
 		t.Fatalf("far too narrow: %d hidden, first title %q", missing, got)
+	}
+}
+
+// Classic fills the whole framed tab row with the tab well, as SSMS's document
+// well runs the full width; Default keeps its frame line past the last tab.
+func TestPanelManagerTabWellFillsTheRowInClassic(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, p := range []theme.Palette{theme.Classic, theme.Default} {
+		theme.SetPalette(p)
+		pm := NewPanelManager()
+		pm.SetFramed(true)
+		pm.AddPanel(&framePanel{fakePanel: fakePanel{title: "Q1"}})
+		pm.SetBounds(0, 0, 40, 6)
+		s := tuikittest.NewScreen(40, 6)
+		pm.Draw(s)
+		r, st := s.RuneAt(20, 0), s.StyleAt(20, 0)
+		if p.TabWellFillsRow {
+			if r != ' ' || st.GetBackground() != p.TabWellBg {
+				t.Errorf("Classic: tab row past the tabs = %q on %v, want the well", r, st.GetBackground())
+			}
+			if s.RuneAt(39, 0) != '┐' && s.RuneAt(39, 0) != '╗' {
+				t.Errorf("Classic: corner = %q, want it kept", s.RuneAt(39, 0))
+			}
+		} else if r == ' ' {
+			t.Error("Default: tab row past the tabs lost its frame line")
+		}
 	}
 }

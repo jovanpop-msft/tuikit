@@ -246,12 +246,15 @@ func (d *DropDown) Draw(s tcell.Screen) {
 	if d.focused && !d.disabled {
 		borderColor = p.InputFocused
 	}
-	borderStyle := theme.On(p.DialogBg, borderColor)
+	borderStyle := theme.StyleDropDownField(borderColor)
 	core.PutRune(s, ix, d.rect.Y, '[', borderStyle)
 	core.PutRune(s, ix+d.rect.W+1, d.rect.Y, ']', borderStyle)
 	core.PutRune(s, ix+d.rect.W, d.rect.Y, 'v', borderStyle)
 
 	inputStyle := theme.StyleInput()
+	if !d.focused {
+		inputStyle = theme.StyleInputInactive()
+	}
 	if d.disabled {
 		inputStyle = theme.StyleControlDisabled()
 	}
@@ -270,8 +273,8 @@ func (d *DropDown) DrawOverlay(s tcell.Screen) {
 	}
 	d.screenW, d.screenH = s.Size()
 	ix := d.inputX()
-	listStyle := theme.StyleMenuBar()
-	selStyle := theme.StyleMenuSelected()
+	listStyle := theme.StyleDropDownList()
+	selStyle := theme.StyleDropDownListSelected()
 	y0, rows := d.listGeometry()
 	top := d.firstShown()
 	textW := d.rect.W
@@ -290,6 +293,33 @@ func (d *DropDown) DrawOverlay(s tcell.Screen) {
 	if d.scrolled() {
 		core.DrawScrollbar(s, ix+d.rect.W, y0, rows, len(d.items), rows, top, listStyle, listStyle)
 	}
+	d.drawListFrame(s, y0, rows)
+}
+
+// drawListFrame frames the open list where the palette asks for one
+// (DropDownListBorder): down both sides, in the bracket columns, and across
+// the end away from the control, which itself closes the near end. The frame
+// is decoration only: a click on it lands outside the list, as before.
+func (d *DropDown) drawListFrame(s tcell.Screen, y0, rows int) {
+	st, ok := theme.StyleDropDownListBorder()
+	if !ok || rows <= 0 {
+		return
+	}
+	left, right := d.inputX(), d.inputX()+d.rect.W+1
+	for y := y0; y < y0+rows; y++ {
+		core.PutRune(s, left, y, '│', st)
+		core.PutRune(s, right, y, '│', st)
+	}
+	end, lc, rc := y0+rows, '└', '┘'
+	if y0 < d.rect.Y {
+		end, lc, rc = y0-1, '┌', '┐'
+	}
+	if end < 0 || d.screenH > 0 && end >= d.screenH {
+		return
+	}
+	core.PutRune(s, left, end, lc, st)
+	core.DrawHLine(s, left+1, end, d.rect.W, st)
+	core.PutRune(s, right, end, rc, st)
 }
 
 // HandleKey processes keyboard input. Up/Down/Escape while closed return false

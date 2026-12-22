@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -376,5 +377,52 @@ func TestSplitterCollapseEndsDrag(t *testing.T) {
 	sp.SetCollapsed(CollapseNone)
 	if sp.Ratio() != ratio {
 		t.Fatalf("ratio %v after a drag cut by a collapse, want %v", sp.Ratio(), ratio)
+	}
+}
+
+// Classic's inner splitter is SSMS's light editor/results bar: a bare rule on
+// the results strip's ground, its label shown only while focused. Default
+// keeps the labelled bar in the Splitter colours, as before the role.
+func TestInnerSplitterFollowsThePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	sp := NewStackSplitter("Results")
+	sp.SetInner(true)
+	sp.SetBounds(0, 0, 40, 10)
+	draw := func(focused bool) *tuikittest.Screen {
+		s := tuikittest.NewScreen(40, 10)
+		sp.Focus(focused)
+		sp.Draw(s)
+		return s
+	}
+	theme.SetPalette(theme.Classic)
+	s := draw(false)
+	if _, _, ok := s.Find("Results"); ok {
+		t.Error("Classic: the unfocused inner splitter shows its label")
+	}
+	y := sp.SplitPos()
+	if str, st, _ := s.Get(0, y); str != "─" || st != theme.StyleInnerSplitter() || st.GetBackground() != theme.Classic.InnerSplitterBg {
+		t.Errorf("Classic: bar cell = %q %v, want a rule in StyleInnerSplitter", str, st)
+	}
+	s = draw(true)
+	x, y, ok := s.Find("Results")
+	if !ok {
+		t.Fatal("Classic: the focused inner splitter hides its label")
+	}
+	// Focus keeps the light bar: no yellow active block, no bold.
+	if _, st, _ := s.Get(x, y); st.GetBackground() != theme.Classic.InnerSplitterBg || st.GetForeground() != theme.Classic.Text || st.HasBold() {
+		t.Errorf("Classic: focused label style = %v, want plain text on the bar ground", st)
+	}
+	if _, st, _ := s.Get(0, y); st != theme.StyleInnerSplitter() {
+		t.Errorf("Classic: focused bar cell = %v, want StyleInnerSplitter", st)
+	}
+	theme.SetPalette(theme.Default)
+	s = draw(false)
+	x, y, ok = s.Find("Results")
+	if !ok {
+		t.Fatal("Default: the inner splitter lost its label")
+	}
+	if _, st, _ := s.Get(x, y); st != theme.StyleSplitter() {
+		t.Errorf("Default: label style = %v, want StyleSplitter as before", st)
 	}
 }

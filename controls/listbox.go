@@ -111,7 +111,7 @@ func (l *ListBox) Bounds() core.Rect { return l.rect }
 
 // Draw renders the list.
 func (l *ListBox) Draw(s tcell.Screen) {
-	base := theme.StyleDialog()
+	base := theme.StyleDialogList()
 	core.FillRect(s, l.rect, ' ', base)
 
 	// The scrollbar takes the last column, so text stops short of it rather
@@ -133,9 +133,9 @@ func (l *ListBox) Draw(s tcell.Screen) {
 		if idx == l.sel {
 			marker = "▸ "
 			if l.focused {
-				st = theme.StyleSelected()
+				st = theme.StyleDialogListSelected()
 			} else {
-				st = theme.StyleDialogHighlight()
+				st = theme.StyleDialogListInactiveSelected()
 			}
 			core.FillRect(s, core.Rect{X: l.rect.X, Y: y, W: l.rect.W, H: 1}, ' ', st)
 		}

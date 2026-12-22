@@ -318,12 +318,25 @@ func (tr *ToolRow) FittedText(r core.Rect, text string, truncate bool) string {
 // DrawWithText draws the cells, surviving prefix and fitted right text from
 // LayoutWithText. It preserves ToolRow's existing dimming and gate semantics.
 func (tr *ToolRow) DrawWithText(s tcell.Screen, r core.Rect, prefix, text string, reserveText bool) {
+	tr.drawWithText(s, r, prefix, text, reserveText, false)
+}
+
+// drawWithText is DrawWithText; asTabBar draws it in a TabBar's styles
+// instead (theme.Palette.TabGroupAsTabBar): the row, its cells and its text
+// on the tab bar, the selected cell as the bar's selected tab.
+func (tr *ToolRow) drawWithText(s tcell.Screen, r core.Rect, prefix, text string, reserveText, asTabBar bool) {
 	tr.LayoutWithText(r, prefix, text, reserveText)
 	if r.H != 1 || r.W <= 0 {
 		return
 	}
-	tr.Draw(s, r, nil, false)
 	style := theme.StyleMenuDim()
+	if asTabBar {
+		bar := theme.StyleTabBar()
+		tr.drawStyled(s, r, bar, bar, theme.StyleTabBarActive(), bar.Foreground(theme.Active().TextDisabled), nil, false)
+		style = bar
+	} else {
+		tr.Draw(s, r, nil, false)
+	}
 	if prefix != "" && !tr.Uniformed() && tr.PrefixShown(r) {
 		core.DrawTextClipped(s, r.X+1, r.Y, max(r.W-2, 0), style, prefix)
 	}

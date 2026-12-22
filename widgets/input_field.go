@@ -428,6 +428,9 @@ func (f *InputField) Draw(s tcell.Screen) {
 	p := theme.Active()
 	inputStyle := theme.StyleInput()
 	grounded := f.onToolbar && f.hasToolbarGround && !f.disabled
+	if !f.focused {
+		inputStyle = theme.StyleInputInactive()
+	}
 	if f.onToolbar {
 		inputStyle = theme.StyleToolbarInput()
 	}
@@ -487,10 +490,10 @@ func (f *InputField) Draw(s tcell.Screen) {
 	// A right-aligned field's end-of-value caret is past the box: the bracket.
 	if f.rightAligned && f.focused && !f.disabled && f.cursor == len(runes) &&
 		f.alignPad(runes)+core.ColumnOfRune(runes, len(runes))-f.scroll >= f.rect.W {
-		core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', theme.StyleActiveBlock())
+		core.PutRune(s, ix+f.rect.W+1, f.rect.Y, ']', theme.StyleInputCaret())
 	}
 	selStyle := theme.StyleInputSelected()
-	cursorStyle := theme.StyleActiveBlock()
+	cursorStyle := theme.StyleInputCaret()
 	if grounded {
 		// ActiveBlock can be the ground itself (mc): the caret inverts it.
 		cursorStyle = theme.On(f.toolbarGround.GetForeground(), f.toolbarGround.GetBackground())

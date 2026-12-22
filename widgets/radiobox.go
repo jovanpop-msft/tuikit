@@ -136,23 +136,33 @@ func (r *RadioBox) Draw(s tcell.Screen) {
 		drawLabel(s, r.rect.X, r.rect.Y, r.label, p)
 	}
 	base := theme.StyleDialog()
-	activeStyle := theme.StyleDialogAccent()
+	activeStyle, activeLabel := theme.StyleControlFocusMark(), theme.StyleControlFocusLabel()
 	if r.disabled {
-		base, activeStyle = theme.StyleControlDisabled(), theme.StyleControlDisabled()
+		base, activeStyle, activeLabel = theme.StyleControlDisabled(), theme.StyleControlDisabled(), theme.StyleControlDisabled()
 	}
 	for i, opt := range r.options {
-		st := base
+		st, label := base, base
 		if r.focused && i == r.selected {
-			st = activeStyle
+			st, label = activeStyle, activeLabel
+		} else if !r.disabled {
+			st = theme.StyleControlBracket(base)
 		}
+		live := !r.disabled && r.OptionEnabled(i)
 		if !r.OptionEnabled(i) {
-			st = theme.StyleControlDisabled()
+			st, label = theme.StyleControlDisabled(), theme.StyleControlDisabled()
 		}
-		mark := "( ) "
+		mark := ' '
 		if i == r.selected {
-			mark = "(o) "
+			mark = 'o'
 		}
-		core.DrawText(s, r.rect.X, r.optionsY()+i, st, mark+opt)
+		y := r.optionsY() + i
+		core.DrawText(s, r.rect.X, y, st, "( ) ")
+		core.DrawText(s, r.rect.X+4, y, label, opt)
+		markSt := st
+		if live {
+			markSt = theme.StyleControlMark(st)
+		}
+		core.PutRune(s, r.rect.X+1, y, mark, markSt)
 	}
 }
 

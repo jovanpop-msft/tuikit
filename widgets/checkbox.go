@@ -58,18 +58,24 @@ func (c *CheckBox) Width() int { return core.DisplayWidth(c.label) + 4 }
 
 // Draw renders the check box.
 func (c *CheckBox) Draw(s tcell.Screen) {
-	st := theme.StyleDialog()
+	st, label := theme.StyleControlBracket(theme.StyleDialog()), theme.StyleDialog()
 	switch {
 	case c.disabled:
-		st = theme.StyleControlDisabled()
+		st, label = theme.StyleControlDisabled(), theme.StyleControlDisabled()
 	case c.focused:
-		st = theme.StyleDialogAccent()
+		st, label = theme.StyleControlFocusMark(), theme.StyleControlFocusLabel()
 	}
-	box := "[ ] "
+	mark := ' '
 	if c.checked {
-		box = "[x] "
+		mark = 'x'
 	}
-	core.DrawText(s, c.rect.X, c.rect.Y, st, box+c.label)
+	markSt := st
+	if !c.disabled {
+		markSt = theme.StyleControlMark(st)
+	}
+	core.DrawText(s, c.rect.X, c.rect.Y, st, "[ ] ")
+	core.DrawText(s, c.rect.X+4, c.rect.Y, label, c.label)
+	core.PutRune(s, c.rect.X+1, c.rect.Y, mark, markSt)
 }
 
 // HandleKey processes keyboard input.

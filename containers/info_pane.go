@@ -55,7 +55,7 @@ func (p *InfoPane) lines() ([]string, bool) {
 
 func (p *InfoPane) Draw(s tcell.Screen) {
 	lines, present := p.lines()
-	style := theme.StyleDefault()
+	style := theme.StyleContent()
 	if !present {
 		p.LinePane.DrawEmpty(s, p.rect, style, p.Empty)
 		return

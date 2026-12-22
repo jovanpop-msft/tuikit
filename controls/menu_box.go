@@ -5,7 +5,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 )
 
 // ---------------------------------------------------------------------------
@@ -110,20 +109,19 @@ func (b *menuBox) visibleRows() int { return b.rect.H - 2 }
 
 // paint draws the box at rect, scrolled so hover is in view. measure must
 // have run first in the same draw.
-func (b *menuBox) paint(s tcell.Screen) {
+func (b *menuBox) paint(s tcell.Screen, ms menuStyles) {
 	rows := b.visibleRows()
 	b.top = clampMenuScroll(b.top, b.hover, len(b.items), rows)
-	borderStyle := theme.StyleMenuLine()
-	core.FillRect(s, b.rect, ' ', theme.StyleMenuBar())
-	core.DrawBox(s, b.rect, borderStyle)
+	core.FillRect(s, b.rect, ' ', ms.ground)
+	core.DrawBox(s, b.rect, ms.border)
 	for i := range rows {
 		item := b.top + i
 		if item >= len(b.items) {
 			break
 		}
-		drawMenuRow(s, b.rect.X, b.rect.Y+1+i, b.rect.W, b.mark, b.items[item], b.rows[item], item == b.hover, borderStyle)
+		drawMenuRow(s, b.rect.X, b.rect.Y+1+i, b.rect.W, b.mark, b.items[item], b.rows[item], item == b.hover, ms)
 	}
-	drawMenuScrollMarks(s, b.rect, b.top, len(b.items), rows, borderStyle)
+	drawMenuScrollMarks(s, b.rect, b.top, len(b.items), rows, ms.border)
 }
 
 // rowY returns the screen row item i is drawn on (it may be scrolled out).
@@ -169,6 +167,9 @@ func (b *menuBox) wheel(ev *tcell.EventMouse) (hoverMoved bool) {
 // it; the host owns only what lies outside (the header strip, dismissal).
 type menuCascade struct {
 	boxes []menuBox
+	// context draws every level in the ContextMenu roles
+	// (ContextMenu.MarkContext) instead of the PopupMenu ones.
+	context bool
 }
 
 // setRoot shows items as the root with nothing open under it.
@@ -244,7 +245,8 @@ func (c *menuCascade) sync(reselect bool) {
 func (c *menuCascade) draw(s tcell.Screen) bool {
 	sw, _ := s.Size()
 	moved := false
-	c.boxes[0].paint(s)
+	ms := popupMenuStyles(c.context)
+	c.boxes[0].paint(s, ms)
 	for i := 1; i < len(c.boxes); i++ {
 		parent, b := &c.boxes[i-1], &c.boxes[i]
 		// Parent rows were measured in this draw; don't re-run Enabled.
@@ -262,7 +264,7 @@ func (c *menuCascade) draw(s tcell.Screen) bool {
 		if b.place(s, x, parent.rowY(parent.hover)-1, w, false) {
 			moved = true
 		}
-		b.paint(s)
+		b.paint(s, ms)
 	}
 	return moved
 }

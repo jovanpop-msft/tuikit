@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -266,6 +267,20 @@ func TestListBoxHeldPressConsumesMotionOffTheList(t *testing.T) {
 	}
 	if l.HandleMouse(tcell.NewEventMouse(1, 30, tcell.Button1, tcell.ModNone)) {
 		t.Error("a fresh press off the list consumed")
+	}
+}
+
+// The focused selection takes the dialog-list role, not the tree/grid
+// selection: Norton draws a focused dialog list red on yellow.
+func TestListBoxFocusedSelectionTakesTheDialogListRole(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	l := newTestListBox("a", "b")
+	s := tuikittest.NewScreen(20, 5)
+	l.Draw(s)
+	if _, st, _ := s.Get(5, 0); st != theme.On(theme.Norton.DialogListSelectedBg, theme.Norton.DialogListSelectedText) {
+		t.Errorf("focused selection = %v, want DialogListSelectedBg/Text", st)
 	}
 }
 

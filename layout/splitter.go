@@ -44,6 +44,7 @@ type Splitter struct {
 	active   bool   // see Focus
 	collapse SplitterCollapse
 	joined   bool // see SetJoinedFrames
+	inner    bool // see SetInner
 
 	// press is held from the first Button1 of a gesture until its release,
 	// wherever the press landed: HandleMouse calls Fresh on every event, not only
@@ -141,6 +142,11 @@ func (sp *Splitter) SetJoinedFrames(v bool) { sp.joined = v }
 
 // JoinedFrames reports whether SetJoinedFrames is on.
 func (sp *Splitter) JoinedFrames() bool { return sp.joined }
+
+// SetInner marks the bar as dividing two panes of one window (a query editor
+// and its results) rather than two windows: Draw uses theme.StyleInnerSplitter
+// instead of theme.StyleSplitter. Dragging and focus look the same either way.
+func (sp *Splitter) SetInner(v bool) { sp.inner = v }
 
 // Dragging reports whether a mouse drag of the bar is in progress.
 func (sp *Splitter) Dragging() bool { return sp.dragging }
@@ -267,20 +273,30 @@ func (sp *Splitter) Draw(s tcell.Screen) {
 		return
 	}
 	p := theme.Active()
-	barColor := p.Splitter
-	if sp.dragging {
-		barColor = p.SplitterHover
+	style := theme.StyleSplitter()
+	if sp.inner {
+		style = theme.StyleInnerSplitter()
 	}
-	style := theme.On(barColor, p.TextDim)
-	if sp.active {
-		style = theme.StyleActiveBlock().Bold(true)
+	// A plain inner bar keeps its ground and rule when focused or dragged; only
+	// its label appears, in ordinary text.
+	plainBar := sp.inner && p.InnerSplitterPlain
+	labelStyle := style.Foreground(p.Text)
+	if !plainBar {
+		if sp.dragging {
+			style = theme.On(p.SplitterHover, p.TextDim)
+		}
+		if sp.active {
+			style = theme.StyleActiveBlock().Bold(true)
+		}
+		labelStyle = style
 	}
 	pos := sp.SplitPos()
 
 	if sp.dir == SplitterHorizontal {
 		core.FillRect(s, core.Rect{X: sp.rect.X, Y: pos, W: sp.rect.W, H: 1}, '─', style)
-		if sp.label != "" {
-			core.DrawTextClipped(s, sp.rect.X+2, pos, sp.rect.W-4, style, sp.label)
+		hidden := plainBar && !sp.dragging && !sp.active
+		if sp.label != "" && !hidden {
+			core.DrawTextClipped(s, sp.rect.X+2, pos, sp.rect.W-4, labelStyle, sp.label)
 		}
 	} else {
 		core.FillRect(s, core.Rect{X: pos, Y: sp.rect.Y, W: 1, H: sp.rect.H}, '│', style)

@@ -165,7 +165,7 @@ func (g *DataGrid) drawCellTooltip(s tcell.Screen) {
 	rect := core.Rect{X: x, Y: y, W: width, H: height}
 	style := theme.StyleTooltip()
 	core.FillRect(s, rect, ' ', style)
-	core.DrawBox(s, rect, style)
+	core.DrawBox(s, rect, theme.StyleCellTooltipBorder())
 	for i, line := range lines {
 		core.DrawTextClipped(s, x+1, y+1+i, width-2, style, line)
 	}

@@ -39,6 +39,7 @@ func TestTreeViewContentLeftPaddingDraw(t *testing.T) {
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	for name, palette := range map[string]theme.Palette{
 		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		for _, connected := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/lines=%v", name, connected), func(t *testing.T) {
@@ -67,11 +68,13 @@ func TestTreeViewContentLeftPaddingDraw(t *testing.T) {
 							if dataRow && x >= 4+padding {
 								sourceX -= padding
 							}
-							want := baseline.RuneAt(sourceX, y)
+							want, wantStyle := baseline.RuneAt(sourceX, y), baseline.StyleAt(sourceX, y)
 							if dataRow && x < 4+padding {
-								want = ' '
+								// The gap takes the row's fill, which a trailing cell shows
+								// (it differs from the first glyph's under TreeGlyphText).
+								want, wantStyle = ' ', baseline.StyleAt(27, y)
 							}
-							if s.RuneAt(x, y) != want || s.StyleAt(x, y) != baseline.StyleAt(sourceX, y) {
+							if s.RuneAt(x, y) != want || s.StyleAt(x, y) != wantStyle {
 								t.Fatalf("padding=%d cell=(%d,%d) differs from shifted row or unchanged chrome\n%s",
 									padding, x, y, s.Snapshot())
 							}

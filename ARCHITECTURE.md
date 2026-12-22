@@ -722,9 +722,11 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   function goes in `styleFuncs` (`theme/contrast_test.go`), so
   `TestEveryStyleMeetsTheContrastFloor` checks it in every palette.
 - **Pick the foreground that belongs to the ground** — on `DialogBg` the
-  `Dialog*` foregrounds, on `MenuBar` the `Menu*` ones; text on an accent
-  ground is `SelectedText`, and a ground with its own text role uses it. Dark
-  and Light set each pair equal, so a mismatch only shows in the mc palettes.
+  `Dialog*` foregrounds, on `MenuBar` the `Menu*` ones; text on the active
+  block is `SelectedText`, text on a selection ground `SelectedRowText`
+  (falling back to `SelectedText`), and a ground with its own text role uses it. Dark
+  and Light set each pair equal, so a mismatch only shows in the mc palettes,
+  Norton and Classic.
 - **Fill a `core.Buffer` with a styled ground before rendering a chart onto
   it** — `NewBuffer` starts every cell colourless and `Blit` copies cells as
   they are, so an unpainted gutter shows the screen's default ground as a
@@ -840,8 +842,12 @@ unless Wrap is set. Modal FieldRing keeps its button-row and consumption policy.
 With a title HeaderBar, TabGroup derives the header and selected-tab styles
 from group focus. Header.Active is ignored within that composition. The host
 supplies the title and calls Focus, without separate palette or active-state
-bindings. An unset BarStyle uses the chart-section role for the remaining strip.
-Explicit overrides, non-title headers and standalone TabBar retain their styles.
+bindings. An unset BarStyle uses `theme.StyleTabGroupBar()` for the remaining
+strip: the chart-section role, or under the palette's `TabGroupAsTabBar`
+(Classic) the TabBar's own ground — and then the selected tab keeps the
+TabBar's selected style instead of following the title, like SSMS's
+Results/Messages tabs. Explicit overrides, non-title headers and standalone
+TabBar retain their styles.
 
 `TabGroup.SharedContent` optionally hosts one persistent child for pages without
 their own Content. Configure it before the first layout; OnSelect rebinds its
@@ -1066,7 +1072,7 @@ The file-level package map and the long palette / DataGrid notes live here so th
 
 ```
 tuikit/
-├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, MC and MCRetro), styles.go (tree selection/current, menu, grid and editor-line styles included), raised.go (contrast-preserving action tint)
+├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, Classic, MC, MCRetro and Norton), styles.go (tree selection/current, menu, grid and editor-line styles included), raised.go (contrast-preserving action tint)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
 │               gutter), screen.go, drawing.go, strutil.go (width, ClippedTextWidth,
@@ -1230,6 +1236,7 @@ tuikit/
 │               treeview.go (with an
 │               optional top-border action, SetTitleButton, and SetCloseButton;
 │               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
+│               TreeNode.Bold bold label, colours kept;
 │               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected
 │               branches),
 │               treemodel.go (TreeModel: a lazily loaded tree projected
@@ -1440,8 +1447,15 @@ palettes separate action numbers from labels by at least 3:1 background contrast
 plain open-bar labels and popup labels/shortcuts. Unset (`tcell.ColorDefault`)
 roles inherit the live `MenuText`/`MenuTextDim`, including terminal defaults;
 selected/disabled rows and closed-bar labels retain their existing styles.
-MC Retro sets these overrides to white; the other built-ins leave them unset.
+MC Retro sets these overrides to white; Norton keeps its white popup labels
+with a black open-bar title; Classic sets the popup shortcut colour; Default,
+Light and MC leave them unset.
 Customize by copying a built-in or using keyed palette literals.
+
+`Palette.ContextMenu*` colour a right-click menu: `ContextMenu.MarkContext`,
+called after `Show` (which clears it), draws that menu and its submenus in
+`StyleContextMenu*` instead of `StylePopupMenu*`; unset roles fall back to the
+popup ones. DataGrid marks its own cell and gutter menus.
 
 `Palette.GridVerticalSeparatorRune` sets DataGrid and PropertiesDialog column
 separators. Glyphs must be valid, printable, one-cell runes; unset or invalid
@@ -1515,6 +1529,19 @@ the editor's current-line background and selected grid cells/rows after focus
 leaves the grid. Unset roles inherit the live `GridRowAlt`. MC Retro retains
 its darker shade for both highlights while ordinary grid rows share `PanelBg`.
 Text selection and focused grid selection keep their existing styles.
+
+Dialog sub-roles let a theme recolour one kind of dialog surface without
+touching the rest: `DialogTitleBg` (title chip), `AlertDialog*` (an
+`AlertDialog`'s ground, text and title), `TextDialog*` (a `TextDialog`'s ground,
+text, headings, frame and title chip), `DialogSectionText`, `InputInactive*`
+(unfocused fields), `TreeCaption*` (tree title chip), `Completion*` (the
+editor's completion popup), `DialogButtonDisabledText` (a disabled button in
+`ModalDialog`'s own button row; `TextDisabled` when unset) and
+`PropertyPane*` (a `propsheet.Form` set with
+`SetPane(true)`: its ground, Static/Note/Section rows and scroll track; other
+rows and the focused row keep the dialog styles). Every built-in pins each to
+the colours it drew before the role existed; unset roles fall back to the
+dialog/panel ones. Norton and Classic are the palettes that differ.
 
 ## Design-principle detail moved from the README
 

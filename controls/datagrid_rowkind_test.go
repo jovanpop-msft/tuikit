@@ -18,7 +18,7 @@ func TestDataGridTextColorIsIndependentOfPanelText(t *testing.T) {
 		p    theme.Palette
 	}{
 		{"Dark", theme.Default}, {"Light", theme.Light},
-		{"MC", theme.MC}, {"MCRetro", theme.MCRetro},
+		{"MC", theme.MC}, {"MCRetro", theme.MCRetro}, {"Classic", theme.Classic}, {"Norton", theme.Norton},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			theme.SetPalette(tc.p)
