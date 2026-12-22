@@ -1083,6 +1083,10 @@ tuikit/
 │               bytes; ParseClock: FormatClock's inverse, interval forms
 │               too ("2 days 03:04:05.5"); MatchesAny:
 │               a filter box's case-insensitive substring test), mathutil.go,
+│               focus_group.go (FocusGroup: nonmodal child traversal, focus,
+│               overlays and clipboard), context_menu_key.go
+│               (IsContextMenuKey: Shift+F10, Menu, Ctrl+Space), press.go
+│               (PressLatch: fresh press against a resent hold),
 │               viewport.go (Viewport: 2-D scroll offset, clamp, wheel,
 │               navigation keys (ScrollKey: End keeps the column), both
 │               scrollbars and their drag latches),
@@ -1131,6 +1135,8 @@ tuikit/
 ├── widgets/    InputField, DropDown, CheckBox, Button, RadioBox, Spinner — one file each;
 │               button_group.go (owned/borrowed action groups), button_layout.go
 │               (shared widths, split-row geometry and clamped/wrapping stepping);
+│               value_binding.go, dropdown_binding.go, radiobox_binding.go
+│               (typed option bindings over DropDown and RadioBox);
 │               state_region.go (passive StateRegion: one host snapshot per
 │               draw/measure/query, wrapping, clipping, live severity styles
 │               and elapsed/spinner output; host owns background and timers);
@@ -1154,8 +1160,8 @@ tuikit/
 │               PanelManager.SetFramed opts into one continuous border sharing
 │               the tab row; default false preserves the unframed layout.
 │               Framed children lose two columns and one additional row.
-│               Focus/Focused control the frame, not panel activation;
-│               hosts synchronize their own workspace focus separately.
+│               Focus/Focused control the frame and, when framed, the
+│               active panel's Activatable state and tab style.
 │               splitter_join.go: Splitter.SetJoinedFrames, where two
 │               framed panes share the bar as one border and Draw (called
 │               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼.
@@ -1169,6 +1175,8 @@ tuikit/
 │               report children, recursive sections, focus, overlays and capture),
 │               choice_selector.go (controlled typed inline/popup binding),
 │               choice_picker.go (persistent ToolRow picker and value clipping),
+│               checklist_selector.go (controlled live/staged checklist over
+│               CheckItems and ContextMenu),
 │               panes.go (Panes: multi-child/splitter gesture, overlay, focus
 │               and retirement routing over a FocusGroup)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
@@ -1333,6 +1341,8 @@ tuikit/
 │               Select that shows a value its list lacks, with a stand-in
 │               for none that never reads back as a value), buttonsrow.go,
 │               status_action.go (StatusAction: host-controlled button feedback),
+│               fieldrow.go, fieldsrow.go (borrowed native widgets hosted as
+│               form rows, one or several to a line),
 │               gridrow.go, editorrow.go, togglegrid.go, griddetail.go
 │               (BindGridSelection: source-aware read-only selection binding;
 │               BindGridDetail: editable detail rows following a grid's selection;

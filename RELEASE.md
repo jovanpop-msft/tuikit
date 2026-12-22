@@ -1,32 +1,39 @@
 # Release notes
 
-The current release, in brief. Detail and history are in
+The current release, in brief. Detail, history and migration notes are in
 [CHANGELOG.md](CHANGELOG.md).
 
-## v0.2.2
+## v0.3.0
 
 ### New
 
-- Opt-in continuous workspace frame: `PanelManager.SetFramed`, `Splitter.SetJoinedFrames`, `LayeredPanel`, and `SetFrameEdges`/`SetFrameRight`/`SetFrameBottom` on `DataGrid`, `Editor`, `ListBox`, `Form` and `EditorRow`.
-- `DataGrid` passive cell tooltips (`SetCellTooltips`, `CellTooltipSource`), `CellForegroundSource`, leading/trailing separators, `ShowText`.
-- `TreeView`: `SetContentLeftPadding`, `SetRootContentLeftPadding`, `SetInsetScrollbar`, `SetHideInactiveSelection`.
-- `ToolRow`: uniform layout, `Numbered`, `MaxVisible`, `KeepFirst`, `OverflowAbove`, multiple `Shorts`, `RunPosition`, `DrawStatus`.
-- `InputField`/`TextRow`: `SetRightAligned` and `InputKind` input restriction.
-- `MenuItem.AltKey`, `StackedBar.Format`, `Editor.SelectionStartCol`.
-- Palette roles for status-bar buttons, grid item text and header junction, with matching styles.
-- `core.DrawScrollbarTrack`, `DrawScrollbarHTrack`, `OffsetTextDrawnAt`, `GridHeaderJunctionRune`.
+- `containers` package: report regions, grid/detail view, multi-child panes, info pane, choice and checklist selectors, chart sections.
+- `TabGroup`, `GridTabs`, `HeaderBar`, `HierarchyProjection`, `GridGroupBinding`.
+- `DataGrid` native sorting, keyed refresh and per-cell hints.
+- App-wide menu shortcuts and a toolbar on the menu row.
+- `ToolRow` keyboard focus, compact layout, right text, cell IDs and gates.
+- `FormDialog`, multi-field and column rows, `FilterGrid`, `StatusAction`.
+- `ButtonGroup`, typed dropdown/radio bindings, `StateRegion`, passive tables.
+- `ChartCanvas` and chart panels.
+- Editor block selection by triple-click or gutter.
+- `loop.EventLoop`, `loop.RunLatest`, `core.FocusGroup`, `layout.TitleFrame`.
+- Toolbar-input and tool-cell theme roles.
 
 ### Fixes
 
-- Y-axis labels align and small-scale ticks stay distinct.
-- Popup border corruption and retained-viewer dropdown input.
-- Narrow widget scrolling and framed workspace boundaries.
-- Double-click on clipped wide glyphs in `TreeView`; inert tree-padding clicks.
-- `core.Pad` closes a trailing Prepend character.
+- Held mouse input no longer reaches replaced popups, menus, panels or forms.
+- Property sheets release input held by discarded forms.
+- `FileDialog` drive and rooted paths on Windows.
+- `PanelManager` combo panic after resize; `Splitter` zero-size rects.
+- Shift+Tab traversal in dialogs and sheets.
+- Unfocused `TabGroup` no longer switches tabs from the keyboard.
+- Disabled submenus, clipped menu shortcuts and invisible text selection.
 
 ### Changes
 
-- Line endings normalised through gokit `textenc`; gokit is now v0.0.2.
-- `ToolRow` overflow shortcuts and slot layout reworked.
-- `golang.org/x` dependencies bumped.
-- README slimmed; design principles moved to ARCHITECTURE.md.
+- F10 opens the menu bar.
+- A framed `PanelManager` passes workspace focus to its active panel.
+- Menus dismiss only on a fresh outside press.
+- `PropertySheet.Refresh` is refused while applying.
+- Read-only editors no longer undo or redo.
+- Requires gokit `v0.0.3`.
