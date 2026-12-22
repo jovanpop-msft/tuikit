@@ -252,10 +252,20 @@ func (g *TabGroup) RightRect() core.Rect { return g.BarView().RightRect() }
 func (g *TabGroup) barView() (*TabBar, bool) {
 	b := g.TabBar
 	if g.Header != nil && g.Header.Title {
-		header := g.headerView()
-		b.selectedStyle, _, _ = header.styles()
+		// b is a copy, so an unset BarStyle is resolved afresh on every draw
+		// and follows a run-time palette change.
 		if b.BarStyle == (tcell.Style{}) {
-			b.BarStyle = theme.StyleChartSectionText()
+			b.BarStyle = theme.StyleTabGroupBar()
+		}
+		// TabGroupAsTabBar leaves the selected tab the TabBar's own style.
+		b.selectedStyle = tcell.Style{}
+		if !theme.Active().TabGroupAsTabBar {
+			// The selected tab follows focus in the title styles even where the
+			// header itself is a static info bar (theme.PanelTitleIsStatic).
+			b.selectedStyle = theme.StyleTitleInactive()
+			if g.headerView().Active {
+				b.selectedStyle = theme.StyleTitleActive()
+			}
 		}
 	}
 	r := g.Rects().Tabs
@@ -334,7 +344,7 @@ func (g *TabGroup) DrawContent(s tcell.Screen) {
 		core.DrawTextClipped(s, r.Caption.X, r.Caption.Y+i, r.Caption.W, style, lines[i])
 	}
 	if g.Tools != nil && r.Tools.H > 0 {
-		g.Tools.DrawWithText(s, r.Tools, g.ToolsPrefix, g.ToolsText, g.ReserveToolsText)
+		g.Tools.drawWithText(s, r.Tools, g.ToolsPrefix, g.ToolsText, g.ReserveToolsText, theme.Active().TabGroupAsTabBar)
 	} else if g.Tools != nil {
 		g.LayoutTools()
 	}

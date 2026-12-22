@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -847,5 +848,35 @@ func TestFormMeasuresEachRowOncePerWidthPerDraw(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFormPaneDrawsStaticRowsOnThePanelPropertyColours(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	for _, pane := range []bool{false, true} {
+		f := NewForm(Static("Owner", "dbo"))
+		f.SetAutoLabelWidth(true)
+		f.SetReadOnly(true)
+		f.SetPane(pane)
+		f.SetBounds(0, 0, 30, 3)
+		screen := tuikittest.NewScreen(30, 3)
+		f.Draw(screen)
+		label, value := theme.StyleDialogDim(), theme.StyleDialog()
+		if pane {
+			label, value = theme.StylePropertyPaneLabel(), theme.StylePropertyPane()
+		}
+		lx, ly, _ := screen.Find("Owner")
+		vx, vy, _ := screen.Find("dbo")
+		if _, st, _ := screen.Get(lx, ly); st != label {
+			t.Errorf("pane=%v label style = %v, want %v", pane, st, label)
+		}
+		if _, st, _ := screen.Get(vx, vy); st != value {
+			t.Errorf("pane=%v value style = %v, want %v", pane, st, value)
+		}
+		if _, st, _ := screen.Get(29, 2); st.GetBackground() != value.GetBackground() {
+			t.Errorf("pane=%v ground = %v, want %v", pane, st.GetBackground(), value.GetBackground())
+		}
 	}
 }

@@ -218,20 +218,34 @@ func (it MenuItem) disabledNote() string {
 	return it.Note
 }
 
+// menuStyles is the style set one open menu draws in: the PopupMenu roles, or
+// the ContextMenu roles for a menu marked as a right-click menu
+// (ContextMenu.MarkContext).
+type menuStyles struct {
+	ground, shortcut, border, separator, selected, disabled tcell.Style
+}
+
+// popupMenuStyles returns the live style set for a menu of the given kind.
+func popupMenuStyles(context bool) menuStyles {
+	if context {
+		return menuStyles{theme.StyleContextMenu(), theme.StyleContextMenuShortcut(), theme.StyleContextMenuBorder(),
+			theme.StyleContextMenuSeparator(), theme.StyleContextMenuSelected(), theme.StyleContextMenuDisabled()}
+	}
+	return menuStyles{theme.StylePopupMenu(), theme.StylePopupMenuShortcut(), theme.StylePopupMenuBorder(),
+		theme.StylePopupMenuSeparator(), theme.StylePopupMenuSelected(), theme.StylePopupMenuDisabled()}
+}
+
 // menuRowStyles returns the label and suffix styles for one item — disabled
 // beats selected/hovered, which beats the plain default — so every menu box
 // greys out a disabled item identically.
-func menuRowStyles(enabled, selected bool) (label, suffix tcell.Style) {
+func menuRowStyles(enabled, selected bool, ms menuStyles) (label, suffix tcell.Style) {
 	switch {
 	case !enabled:
-		st := theme.StyleDisabled()
-		return st, st
+		return ms.disabled, ms.disabled
 	case selected:
-		st := theme.StyleMenuSelected()
-		return st, st
+		return ms.selected, ms.selected
 	default:
-		return theme.StylePopupMenu(),
-			theme.StylePopupMenuShortcut()
+		return ms.ground, ms.shortcut
 	}
 }
 
@@ -240,16 +254,26 @@ func menuRowStyles(enabled, selected bool) (label, suffix tcell.Style) {
 // from the state menuBox.measure evaluated for this draw. mark is the box's
 // mark column width (menuMarkColumn): the label starts after it, and a
 // checked toggle draws MenuTick in it.
-func drawMenuRow(s tcell.Screen, x, y, w, mark int, item MenuItem, st menuRowState, selected bool, borderStyle tcell.Style) {
+func drawMenuRow(s tcell.Screen, x, y, w, mark int, item MenuItem, st menuRowState, selected bool, ms menuStyles) {
 	if item.Divider {
-		for cx := x + 1; cx < x+w-1; cx++ {
-			core.PutRune(s, cx, y, '─', borderStyle)
+		rule := ms.separator
+		if theme.Active().PopupMenuSeparatorInset {
+			// The frame's sides stay unbroken; the rule stops one blank short
+			// of each.
+			core.FillRect(s, core.Rect{X: x + 1, Y: y, W: w - 2, H: 1}, ' ', rule)
+			for cx := x + 2; cx < x+w-2; cx++ {
+				core.PutRune(s, cx, y, '─', rule)
+			}
+			return
 		}
-		core.PutRune(s, x, y, '├', borderStyle)
-		core.PutRune(s, x+w-1, y, '┤', borderStyle)
+		for cx := x + 1; cx < x+w-1; cx++ {
+			core.PutRune(s, cx, y, '─', rule)
+		}
+		core.PutRune(s, x, y, '├', ms.border)
+		core.PutRune(s, x+w-1, y, '┤', ms.border)
 		return
 	}
-	labelStyle, suffixStyle := menuRowStyles(st.enabled, selected)
+	labelStyle, suffixStyle := menuRowStyles(st.enabled, selected, ms)
 	core.FillRect(s, core.Rect{X: x + 1, Y: y, W: w - 2, H: 1}, ' ', labelStyle)
 	if st.checked && mark > 0 {
 		core.DrawTextClipped(s, x+2, y, w-4, labelStyle, MenuTick)

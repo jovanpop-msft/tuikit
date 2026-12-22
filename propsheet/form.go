@@ -64,6 +64,9 @@ type Form struct {
 	// frameRight: the form's right side is flush against a border; see
 	// SetFrameRight.
 	frameRight bool
+
+	// pane: the form is drawn in a panel, not a dialog; see SetPane.
+	pane bool
 }
 
 // NewForm creates a Form from an initial set of rows; order is tab order and
@@ -596,6 +599,15 @@ func (f *Form) drawHeight(i, w, avail int, first bool) (int, bool) {
 // draws every track as a line.
 func (f *Form) SetFrameRight(v bool) { f.frameRight = v }
 
+// SetPane tells the form it is drawn in a panel rather than a dialog (Object
+// Explorer Details' summary, a plan operator's details): its ground, Static
+// rows, notes, section headings and scrollbar track take the PropertyPane*
+// palette roles. Other rows keep their dialog colours.
+func (f *Form) SetPane(v bool) { f.pane = v }
+
+// paneRow is a row drawn in the PropertyPane* roles inside a SetPane form.
+type paneRow interface{ setPane(bool) }
+
 // setRowFrameRight passes a framed form's right edge on to every row that
 // draws a scrollbar there: v is true when the form has no bar of its own, false
 // when the row sits beside it.
@@ -619,7 +631,11 @@ func (f *Form) Draw(s tcell.Screen) {
 	clip := core.NewClipScreen(s)
 	clip.SetClip(f.rect)
 	s = clip
-	core.FillRect(s, f.rect, ' ', theme.StyleDialog())
+	ground, line := theme.StyleDialog(), theme.StyleDialogLine()
+	if f.pane {
+		ground, line = theme.StylePropertyPane(), theme.StylePropertyPaneLine()
+	}
+	core.FillRect(s, f.rect, ' ', ground)
 	defer func() { f.measured = false }()
 	f.measure(f.rect.W)
 	w := f.contentWidth()
@@ -658,13 +674,16 @@ func (f *Form) Draw(s tcell.Screen) {
 			sh.SetDrawHeight(h)
 		}
 		row.Layout(f.rect.X, y, w)
+		if pr, ok := row.(paneRow); ok {
+			pr.setPane(f.pane)
+		}
 		row.Draw(s, f.formFocused && i == f.focus)
 		f.bands = append(f.bands, band{row: i, y: y, h: h})
 		y += h
 	}
 
 	if total > f.rect.H {
-		sbStyle := theme.StyleDialogLine()
+		sbStyle := line
 		sbThumb := theme.StyleScrollThumb()
 		offset := f.scrollLines(w)
 		if f.scroll >= f.maxScroll(w) {

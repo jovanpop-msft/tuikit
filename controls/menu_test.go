@@ -29,7 +29,7 @@ func TestMenuBarColorsFollowOpenState(t *testing.T) {
 	custom.MenuBarOpenText = tcell.NewRGBColor(220, 190, 90)
 	for name, p := range map[string]theme.Palette{
 		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
-		"Custom": custom,
+		"Classic": theme.Classic, "Norton": theme.Norton, "Custom": custom,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
@@ -46,7 +46,13 @@ func TestMenuBarColorsFollowOpenState(t *testing.T) {
 				want = tcell.NewRGBColor(220, 190, 90)
 			}
 			assertMenuTextStyle(t, s, "Edit", want, p.MenuBar)
-			assertMenuTextStyle(t, s, "File", p.MenuSelectedText, p.MenuSelected)
+			if p.MenuBarOpenTitleOnPopup {
+				// Classic: the open title joins its dropdown on the popup ground.
+				open := theme.StylePopupMenu()
+				assertMenuTextStyle(t, s, "File", open.GetForeground(), open.GetBackground())
+			} else {
+				assertMenuTextStyle(t, s, "File", p.MenuSelectedText, p.MenuSelected)
+			}
 			if s.StyleAt(35, 0) != theme.StyleMenuBar() {
 				t.Fatal("opening the menu changed the unused bar/toolbar ground")
 			}
@@ -75,7 +81,7 @@ func TestPopupMenuColorsAcrossHostsAndCascades(t *testing.T) {
 	custom.PopupMenuShortcutText = tcell.NewRGBColor(120, 210, 240)
 	for name, p := range map[string]theme.Palette{
 		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
-		"Custom": custom,
+		"Classic": theme.Classic, "Norton": theme.Norton, "Custom": custom,
 	} {
 		for _, host := range []string{"bar", "context"} {
 			t.Run(name+"/"+host, func(t *testing.T) {
@@ -103,16 +109,28 @@ func TestPopupMenuColorsAcrossHostsAndCascades(t *testing.T) {
 					label, suffix = tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(255, 255, 255)
 				} else if name == "Custom" {
 					label, suffix = tcell.NewRGBColor(230, 170, 120), tcell.NewRGBColor(120, 210, 240)
+				} else if name == "Norton" {
+					// NC's pull-down: White items on the Cyan bar ground.
+					label, suffix = theme.StylePopupMenu().GetForeground(), theme.StylePopupMenuShortcut().GetForeground()
+				}
+				ground, selText, selBg, disabled := p.MenuBar, p.MenuSelectedText, p.MenuSelected, p.TextDisabled
+				if name == "Classic" {
+					// Classic's popups have their own ground, highlight and
+					// disabled text (the PopupMenu* roles).
+					label, suffix = theme.StylePopupMenu().GetForeground(), theme.StylePopupMenuShortcut().GetForeground()
+					ground = p.PopupMenuBg
+					selText, selBg = theme.StylePopupMenuSelected().GetForeground(), p.PopupMenuSelectedBg
+					disabled = p.PopupMenuDisabledText
 				}
 				draw()
-				assertMenuTextStyle(t, s, "Selected", p.MenuSelectedText, p.MenuSelected)
-				assertMenuTextStyle(t, s, "Ctrl+S", p.MenuSelectedText, p.MenuSelected)
-				assertMenuTextStyle(t, s, "Checked", label, p.MenuBar)
-				assertMenuTextStyle(t, s, MenuTick, label, p.MenuBar)
-				assertMenuTextStyle(t, s, "Ctrl+C", suffix, p.MenuBar)
-				assertMenuTextStyle(t, s, "Disabled", p.TextDisabled, p.MenuBar)
-				assertMenuTextStyle(t, s, "Ctrl+D", p.TextDisabled, p.MenuBar)
-				assertMenuTextStyle(t, s, "▸", suffix, p.MenuBar)
+				assertMenuTextStyle(t, s, "Selected", selText, selBg)
+				assertMenuTextStyle(t, s, "Ctrl+S", selText, selBg)
+				assertMenuTextStyle(t, s, "Checked", label, ground)
+				assertMenuTextStyle(t, s, MenuTick, label, ground)
+				assertMenuTextStyle(t, s, "Ctrl+C", suffix, ground)
+				assertMenuTextStyle(t, s, "Disabled", disabled, ground)
+				assertMenuTextStyle(t, s, "Ctrl+D", disabled, ground)
+				assertMenuTextStyle(t, s, "▸", suffix, ground)
 				if name == "Custom" {
 					p.PopupMenuText = tcell.NewRGBColor(200, 220, 130)
 					p.PopupMenuShortcutText = tcell.NewRGBColor(190, 150, 230)
@@ -126,10 +144,10 @@ func TestPopupMenuColorsAcrossHostsAndCascades(t *testing.T) {
 				key(tcell.KeyDown)
 				key(tcell.KeyRight)
 				draw()
-				assertMenuTextStyle(t, s, "Nested selected", p.MenuSelectedText, p.MenuSelected)
-				assertMenuTextStyle(t, s, "Nested normal", label, p.MenuBar)
-				assertMenuTextStyle(t, s, "Alt+N", suffix, p.MenuBar)
-				assertMenuTextStyle(t, s, "Nested disabled", p.TextDisabled, p.MenuBar)
+				assertMenuTextStyle(t, s, "Nested selected", selText, selBg)
+				assertMenuTextStyle(t, s, "Nested normal", label, ground)
+				assertMenuTextStyle(t, s, "Alt+N", suffix, ground)
+				assertMenuTextStyle(t, s, "Nested disabled", disabled, ground)
 			})
 		}
 	}

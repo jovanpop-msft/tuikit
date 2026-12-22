@@ -325,6 +325,50 @@ func TestTabGroupPartitionsToolsRulesExtrasAndFooterOnResize(t *testing.T) {
 	}
 }
 
+// TabGroupAsTabBar (Classic) draws a titled group's tabs and tool cells as
+// the Results/Messages strip; a palette switch restyles the group in place.
+func TestTabGroupAsTabBarPaletteRestylesTitledGroup(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	g := NewTabGroup("", []string{"Processes", "History"}, nil)
+	g.Layout.HeaderRows = 1
+	g.Header = &HeaderBar{Title: true, Left: "Activity Monitor"}
+	g.Tools = &ToolRow{Cells: []ToolCell{{Label: "5s", Selected: true}, {Label: "10s"}}}
+	g.SetBounds(0, 0, 60, 8)
+	g.Focus(true)
+	for _, p := range []theme.Palette{theme.Default, theme.Classic, theme.Default} {
+		theme.SetPalette(p)
+		s := tuikittest.NewScreen(60, 8)
+		g.Draw(s)
+		r := g.Rects()
+		tab, _, _ := s.Find("Processes")
+		blank := r.Tabs.Right() - 1
+		chip, _, _ := s.Find(" 5s")
+		other, _, _ := s.Find("10s")
+		chip++
+		wantTab, wantBar := theme.StyleTitleActive(), theme.StyleChartSectionText()
+		wantChip, wantCell := theme.StyleToolCellSelected(), theme.StyleMenuBar()
+		if p.TabGroupAsTabBar {
+			wantTab, wantBar = theme.StyleTabBarActive(), theme.StyleTabBar()
+			wantChip, wantCell = theme.StyleTabBarActive(), theme.StyleTabBar()
+		}
+		if got := s.StyleAt(tab, r.Tabs.Y).GetBackground(); got != wantTab.GetBackground() {
+			t.Errorf("TabGroupAsTabBar=%v: selected tab ground %v, want %v", p.TabGroupAsTabBar, got, wantTab.GetBackground())
+		}
+		if got := s.StyleAt(blank, r.Tabs.Y).GetBackground(); got != wantBar.GetBackground() {
+			t.Errorf("TabGroupAsTabBar=%v: strip ground %v, want %v", p.TabGroupAsTabBar, got, wantBar.GetBackground())
+		}
+		if got := s.StyleAt(chip, r.Tools.Y).GetBackground(); got != wantChip.GetBackground() {
+			t.Errorf("TabGroupAsTabBar=%v: selected chip ground %v, want %v", p.TabGroupAsTabBar, got, wantChip.GetBackground())
+		}
+		if p.TabGroupAsTabBar {
+			if got := s.StyleAt(other, r.Tools.Y).GetBackground(); got != wantCell.GetBackground() {
+				t.Errorf("chip ground %v, want the strip's %v", got, wantCell.GetBackground())
+			}
+		}
+	}
+}
+
 func TestTabGroupRendersAndDispatchesHeaderToolsAndSeparator(t *testing.T) {
 	headerCalls, toolCalls := 0, 0
 	g := NewTabGroup("", []string{"A", "B"}, nil)
@@ -471,7 +515,7 @@ func TestTabGroupTitleAndSelectedTabShareFocus(t *testing.T) {
 	} {
 		group := newGroup()
 		group.ActiveSummary = true
-		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 			theme.SetPalette(palette)
 			for _, focused := range []bool{false, true, false} {
 				group.Focus(focused)
@@ -491,6 +535,12 @@ func TestTabGroupTitleAndSelectedTabShareFocus(t *testing.T) {
 						if focused {
 							want = theme.StyleTitleActive()
 						}
+						wantTab := want
+						if palette.TabGroupAsTabBar {
+							// Classic: the title is the panel's own title row and
+							// the tabs a TabBar, Results/Messages style.
+							want, wantTab = theme.StylePanelTitle(focused), theme.StyleTabBarActive()
+						}
 						if screen.StyleAt(3, 1) != want {
 							t.Fatalf("width=%d focused=%v: title does not follow group focus", width, focused)
 						}
@@ -499,7 +549,7 @@ func TestTabGroupTitleAndSelectedTabShareFocus(t *testing.T) {
 						for i, segments := range bar.Segments() {
 							if i == bar.Active {
 								drawn++
-								if screen.StyleAt(segments[0].X, bar.Bounds().Y) != want {
+								if screen.StyleAt(segments[0].X, bar.Bounds().Y) != wantTab {
 									t.Fatalf("width=%d focused=%v: selected tab and title differ", width, focused)
 								}
 							}

@@ -32,7 +32,7 @@ type TabBar struct {
 	// Inset is the number of bar columns left blank before the first tab.
 	Inset int
 	// BarStyle fills the bar and draws inactive tabs and the Right cell; the
-	// zero Style means theme.StyleMenuBar().
+	// zero Style means theme.StyleTabBar().
 	BarStyle tcell.Style
 	// Right, when non-empty, is drawn right-aligned with a one-column margin,
 	// and only if it fits clear of the last tab (see RightRect).
@@ -119,14 +119,15 @@ func (t *TabBar) RightRect() core.Rect {
 
 func (t *TabBar) barStyle() tcell.Style {
 	if t.BarStyle == (tcell.Style{}) {
-		return theme.StyleMenuBar()
+		return theme.StyleTabBar()
 	}
 	return t.BarStyle
 }
 
-// activeTabStyle is the highlighted tab, the same as an active panel title.
+// activeTabStyle is the highlighted tab: an active panel title's look, in the
+// palette's TabBarActive colours.
 func activeTabStyle() tcell.Style {
-	return theme.StyleTitleActive()
+	return theme.StyleTabBarActive()
 }
 
 // Draw fills the bar, then draws the tabs and the Right cell.

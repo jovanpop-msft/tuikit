@@ -22,11 +22,11 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 	}
 	gw := g.gutterWidth()
 	if gw > 0 {
-		g.drawGutterCell(s, g.rect.Y, "", theme.StyleGridHeader())
+		g.drawGutterCell(s, g.rect.Y, "", theme.StyleGridHeader(), false)
 	}
 	nulls, _ := g.rows.(NullSource)
 	g.drawRow(s, g.rect.Y, -1, g.headerCells(), nil, theme.StyleGridHeader(), gw, 1, 0)
-	sep := theme.On(theme.Active().GridHeader, theme.Active().GridBorder)
+	sep := theme.StyleGridHeaderRule()
 	if !g.drawParentRow(s) {
 		g.drawHeaderSeparator(s, sep)
 	}
@@ -49,11 +49,12 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 		if kind == RowMarked {
 			style = style.Foreground(theme.Active().Warning)
 		}
-		if !parentFocused && dataIdx == g.selRow && !g.cellCursor {
+		rowSelected := !parentFocused && dataIdx == g.selRow && !g.cellCursor
+		if rowSelected {
 			style = theme.StyleGridSelected()
 		}
 		if gw > 0 {
-			g.drawGutterCell(s, y, strconv.Itoa(dataIdx+1), style)
+			g.drawGutterCell(s, y, strconv.Itoa(dataIdx+1), style, rowSelected && theme.Active().GridSelectionKeepsText)
 		}
 		cells := g.rows.Row(dataIdx)
 		if kind == RowGroup {
@@ -83,7 +84,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 	core.DrawTextRight(s, g.rect.X+1, g.rect.Y+g.rect.H-1, g.rect.W-2, statusStyle, g.status)
 
 	// Scrollbars
-	sbStyle := theme.On(p.GridHeader, p.Border)
+	sbStyle := theme.StyleGridScrollTrack()
 	sbThumb := theme.StyleScrollThumb()
 	if g.showsVScrollbar() {
 		track := '│'
@@ -179,14 +180,22 @@ func (g *DataGrid) hScrollbar() (x, y, w, total, visible, offset int, ok bool) {
 const hScrollbarMinWidth = 8
 
 // drawGutterCell renders one row-number column cell (or the blank header cell)
-// at y: right-aligned and dim, since unlike data columns it is never selectable.
-func (g *DataGrid) drawGutterCell(s tcell.Screen, y int, text string, style tcell.Style) {
+// at y: right-aligned in theme.StyleGridRowNumber, dim by default, since unlike
+// data columns it is never selectable. keep draws it in style instead: a
+// selected row keeps the selection's text colour (GridSelectionKeepsText).
+func (g *DataGrid) drawGutterCell(s tcell.Screen, y int, text string, style tcell.Style, keep bool) {
 	w := g.gutterWidth()
-	p := theme.Active()
-	gstyle := style.Foreground(p.TextDim)
+	gstyle := style
+	if !keep {
+		gstyle = theme.StyleGridRowNumber(style)
+	}
+	bar := theme.Active().GridBorder
+	if y == g.rect.Y {
+		bar = theme.StyleGridHeaderBorder().GetForeground()
+	}
 	core.FillRect(s, core.Rect{X: g.rect.X, Y: y, W: w, H: 1}, ' ', gstyle)
 	core.DrawTextRight(s, g.rect.X, y, w-1, gstyle, text)
-	core.PutRune(s, g.rect.X+w-1, y, core.GridVerticalSeparatorRune(), style.Foreground(p.GridBorder))
+	core.PutRune(s, g.rect.X+w-1, y, core.GridVerticalSeparatorRune(), gstyle.Foreground(bar))
 }
 
 // drawRow renders cells starting at the scrollCol-th column, at screen x
@@ -194,7 +203,8 @@ func (g *DataGrid) drawGutterCell(s tcell.Screen, y int, text string, style tcel
 // scrollCol, like scrollRow, is a data index (leading columns hidden), not a
 // pixel offset, so a scrolled grid's columns start flush left and boundaries
 // never split mid-cell. row is the data row, for nulls (nil for the header row);
-// a NULL cell is dimmed.
+// a NULL cell takes StyleGridNull, except in the selection under
+// GridSelectionKeepsText.
 //
 // Columns selFrom..selTo (none when selFrom > selTo) draw in the selection
 // style, dimmed while the grid is inactive — a marked row, or the row's slice of
@@ -211,6 +221,10 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 	selSt := theme.StyleGridSelected()
 	if !g.active {
 		selSt = theme.StyleGridInactiveSelected()
+	}
+	bar := p.GridBorder
+	if row < 0 {
+		bar = theme.StyleGridHeaderBorder().GetForeground()
 	}
 	col := g.rect.X + xOffset
 	for i := g.scrollCol; i < len(g.colWidths); i++ {
@@ -243,10 +257,10 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 				cellStyle = cellStyle.Foreground(emphasisText)
 			}
 		}
-		if nulls != nil && nulls.IsNull(row, i) {
-			cellStyle = cellStyle.Foreground(p.TextDim)
+		if nulls != nil && !(p.GridSelectionKeepsText && (selected || wholeRowSelected)) && nulls.IsNull(row, i) {
+			cellStyle = theme.StyleGridNull(cellStyle, selected || wholeRowSelected)
 		}
-		if selected {
+		if selected && !p.GridSelectionKeepsGridlines {
 			sepStyle = cellStyle
 		}
 		avail := min(cw, g.rect.Right()-col)
@@ -261,10 +275,10 @@ func (g *DataGrid) drawRow(s tcell.Screen, y, row int, cells []string, nulls Nul
 		}
 		core.DrawTextLine(s, col+1+pad, y, avail-2-pad, cellStyle, cell)
 		if g.leadingBar() && xOffset == 0 && i == g.scrollCol {
-			core.PutRune(s, col, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(p.GridBorder))
+			core.PutRune(s, col, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(bar))
 		}
 		if col+cw-1 < g.rect.Right() && g.barAfter(i, col+cw-1) {
-			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(p.GridBorder))
+			core.PutRune(s, col+cw-1, y, core.GridVerticalSeparatorRune(), sepStyle.Foreground(bar))
 		}
 		col += cw
 	}

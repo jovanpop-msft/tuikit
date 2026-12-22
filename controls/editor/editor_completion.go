@@ -677,7 +677,7 @@ func (e *Editor) DrawOverlay(s tcell.Screen) {
 		return
 	}
 	rect := e.completionRect()
-	base := theme.StyleDialog()
+	base := theme.StyleCompletion()
 	core.FillRect(s, rect, ' ', base)
 
 	labelW, detailW := e.completionColumnWidths()
@@ -692,9 +692,9 @@ func (e *Editor) DrawOverlay(s tcell.Screen) {
 		st := base
 		switch {
 		case item.Placeholder:
-			st = theme.StyleDialogDim()
+			st = theme.StyleCompletionDim()
 		case idx == e.completionSel:
-			st = theme.StyleSelected()
+			st = theme.StyleCompletionSelected()
 		}
 		core.FillRect(s, core.Rect{X: rect.X, Y: y, W: rect.W, H: 1}, ' ', st)
 
@@ -707,14 +707,14 @@ func (e *Editor) DrawOverlay(s tcell.Screen) {
 		if detailW > 0 && item.Detail != "" {
 			detailSt := st
 			if idx != e.completionSel {
-				detailSt = theme.StyleDialogDim()
+				detailSt = theme.StyleCompletionDim()
 			}
 			core.DrawTextClipped(s, x+labelW+2, y, detailW, detailSt, item.Detail)
 		}
 	}
 
 	if len(e.completionItems) > rect.H {
-		sbStyle := theme.StyleDialogLine()
+		sbStyle := theme.StyleCompletionLine()
 		sbThumb := theme.StyleScrollThumb()
 		core.DrawScrollbar(s, rect.Right()-1, rect.Y, rect.H, len(e.completionItems), rect.H, e.completionScroll, sbStyle, sbThumb)
 	}

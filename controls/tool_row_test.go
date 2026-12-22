@@ -479,6 +479,7 @@ func TestStatusFieldsSeparateNumbersFromLabelsInEveryThemeAndState(t *testing.T)
 	defer theme.SetPalette(saved)
 	for name, p := range map[string]theme.Palette{
 		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
@@ -1866,7 +1867,7 @@ func TestMenuRowClampedSuffixPolicy(t *testing.T) {
 func TestMenuRowClippedWideNoteStaysRightAligned(t *testing.T) {
 	s := tuikittest.NewScreen(8, 1)
 	item := MenuItem{Label: "X"}
-	drawMenuRow(s, 0, 0, 8, 0, item, menuRowState{suffix: "A界B", note: true}, false, tcell.StyleDefault)
+	drawMenuRow(s, 0, 0, 8, 0, item, menuRowState{suffix: "A界B", note: true}, false, popupMenuStyles(false))
 	if got := s.RuneAt(5, 0); got != 'A' {
 		t.Errorf("column 5 = %q, want the clipped note %q flush right: %q", got, 'A', s.Row(0))
 	}

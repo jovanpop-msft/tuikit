@@ -22,7 +22,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 	}
 	p := theme.Active()
 	bgStyle := theme.On(p.EditorBg, p.Text)
-	gutterStyle := theme.On(p.EditorBg, p.EditorLineNum)
+	gutterStyle := theme.StyleEditorLineNum()
 	gw := e.gutterWidth()
 	contentX := e.rect.X + gw
 	contentW := e.rect.W - gw
@@ -35,7 +35,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 	}
 	contentW = e.textWidth(e.doc.Len())
 
-	selStyle := theme.StyleSelected()
+	selStyle := e.selectionStyle()
 	matchStyle := theme.StyleSearchMatch()
 	// Hoisted: contentH consults the horizontal scrollbar, which measures the widest
 	// line in the buffer; in the loop condition that costs a lookup per drawn row.
@@ -370,6 +370,11 @@ func (e *Editor) drawScrollbarH(s tcell.Screen, p *theme.Palette) {
 	if !ok {
 		return
 	}
+	// The gutter runs on under the track, as in SSMS's margin; where it has
+	// the text's ground the row was blank already.
+	if margin := theme.StyleEditorLineNum(); x > e.rect.X && margin.GetBackground() != p.EditorBg {
+		core.FillRect(s, core.Rect{X: e.rect.X, Y: y, W: x - e.rect.X, H: 1}, ' ', margin)
+	}
 	sbStyle := theme.On(p.EditorBg, p.Border)
 	sbThumb := theme.StyleScrollThumb()
 	track := '─'
@@ -425,7 +430,7 @@ func (e *Editor) cursorLineScreenPos(col int) (x, y int) {
 func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterStyle tcell.Style) {
 	p := theme.Active()
 	bgStyle := theme.On(p.EditorBg, p.Text)
-	selStyle := theme.StyleSelected()
+	selStyle := e.selectionStyle()
 	matchStyle := theme.StyleSearchMatch()
 
 	vls := e.buildVisualLines(e.wrapWidth())
@@ -524,4 +529,13 @@ func styleAt(runs []ColorRun, i int, def tcell.Style) tcell.Style {
 		}
 	}
 	return st
+}
+
+// selectionStyle is the selection's style: StyleSelected while the editor has
+// focus, the palette's inactive editor selection otherwise.
+func (e *Editor) selectionStyle() tcell.Style {
+	if e.active {
+		return theme.StyleSelected()
+	}
+	return theme.StyleEditorInactiveSelection()
 }

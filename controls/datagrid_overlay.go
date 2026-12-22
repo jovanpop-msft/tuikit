@@ -94,6 +94,7 @@ func (g *DataGrid) showCellContextMenu(x, y int) bool {
 		return false
 	}
 	g.ctxMenu.Show(x, y, items)
+	g.ctxMenu.MarkContext()
 	return true
 }
 

@@ -54,8 +54,8 @@ func TestDrawSectionHeadingDrawsABoldTitleOverARule(t *testing.T) {
 	if got := s.Snapshot(); got != want {
 		t.Errorf("snapshot =\n%q\nwant\n%q", got, want)
 	}
-	if st := s.StyleAt(2, 1); st != theme.StyleDialog().Bold(true) {
-		t.Errorf("title style = %v, want StyleDialog().Bold(true)", st)
+	if st := s.StyleAt(2, 1); st != theme.StyleDialogSection().Bold(true) {
+		t.Errorf("title style = %v, want StyleDialogSection().Bold(true)", st)
 	}
 	if st := s.StyleAt(2, 2); st != theme.StyleDialogLine() {
 		t.Errorf("rule style = %v, want StyleDialogLine()", st)

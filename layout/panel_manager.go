@@ -488,7 +488,7 @@ func (pm *PanelManager) Draw(s tcell.Screen) {
 // overlays are deferred to DrawOverlay; other panels retain their legacy Draw.
 // Call DrawOverlay once after any further frame composition.
 func (pm *PanelManager) DrawContent(s tcell.Screen) {
-	barStyle := theme.StyleMenuBar()
+	barStyle := theme.StyleTabWell()
 	if pm.framed {
 		if pm.rect.W <= 0 || pm.rect.H <= 0 {
 			pm.drawActivePanel(s)
@@ -510,6 +510,9 @@ func (pm *PanelManager) DrawContent(s tcell.Screen) {
 			return
 		default:
 			core.DrawBox(s, pm.rect, border)
+			if theme.Active().TabWellFillsRow && pm.rect.W > 2 {
+				core.FillRect(s, core.Rect{X: pm.rect.X + 1, Y: pm.rect.Y, W: pm.rect.W - 2, H: 1}, ' ', barStyle)
+			}
 		}
 	} else {
 		core.FillRect(s, core.Rect{X: pm.rect.X, Y: pm.rect.Y, W: pm.rect.W, H: 1}, ' ', barStyle)
@@ -531,7 +534,7 @@ func (pm *PanelManager) DrawContent(s tcell.Screen) {
 			if i == pm.active {
 				tabStyle = theme.StyleTitleActive()
 				if pm.framed && !pm.focused {
-					tabStyle = theme.StyleTitleInactive()
+					tabStyle = theme.StyleTabLastActive()
 				}
 			}
 			label := " " + tabLabelText(panel, pm.tabLimit) + " "
@@ -539,13 +542,13 @@ func (pm *PanelManager) DrawContent(s tcell.Screen) {
 			if seg[1].W > 0 {
 				closeStyle := tabStyle
 				if i != pm.active {
-					closeStyle = theme.StyleMenuDim()
+					closeStyle = theme.StyleTabWellGlyph()
 				}
 				core.DrawText(s, seg[1].X, pm.rect.Y, closeStyle, tabCloseGlyph)
 			}
 		}
 		// Combo arrow
-		arrowStyle := theme.StyleMenuDim()
+		arrowStyle := theme.StyleTabWellGlyph()
 		if arrow := pm.arrowRect(); arrow.W > 0 {
 			core.DrawText(s, arrow.X, arrow.Y, arrowStyle, " [v]")
 		}

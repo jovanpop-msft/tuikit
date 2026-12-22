@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -107,6 +108,61 @@ func TestAlertDialogRelayoutRewrapsMessage(t *testing.T) {
 	}
 	if sw, sh := scr.Size(); d.rect.Right() > sw || d.rect.Bottom() > sh {
 		t.Errorf("rect %+v extends past the %dx%d screen", d.rect, sw, sh)
+	}
+}
+
+// An AlertDialog draws its box and message on the alert ground (Norton's red
+// error box) under a title on DialogTitleBg; other dialogs keep DialogBg.
+func TestAlertDialogDrawsOnTheAlertGround(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	scr := tuikittest.NewScreen(80, 24)
+	a := withScreen(NewAlertDialog(), scr)
+	a.ShowAlert("Error", "Disk full")
+	a.Draw(scr)
+	in := a.InnerRect()
+	if got, want := scr.StyleAt(in.X, in.Y), theme.StyleAlertDialog(); got != want || want == theme.StyleDialog() {
+		t.Errorf("alert ground %v, want %v\n%s", got, want, scr.Snapshot())
+	}
+	title := theme.StyleTitleWeight(theme.StyleAlertDialogTitle())
+	if title.GetBackground() != theme.Active().DialogTitleBg || title.GetForeground() != theme.Active().AlertDialogTitleText ||
+		!strings.Contains(scr.Snapshot(), " Error ") {
+		t.Fatalf("title style %v", title)
+	}
+	found := false
+	for x := a.rect.X; x < a.rect.Right(); x++ {
+		found = found || scr.StyleAt(x, a.rect.Y) == title
+	}
+	if !found {
+		t.Errorf("no title cell drawn in %v\n%s", title, scr.Snapshot())
+	}
+
+	c := withScreen(NewConfirmDialog(), tuikittest.NewScreen(80, 24))
+	c.ShowConfirm("Delete", "Delete it?", func(bool) {})
+	c.Draw(c.Screen())
+	in = c.InnerRect()
+	if got := c.Screen().(*tuikittest.Screen).StyleAt(in.X, in.Y); got != theme.StyleDialog() {
+		t.Errorf("confirm ground %v, want %v", got, theme.StyleDialog())
+	}
+}
+
+// A TextDialog (help) draws on its own ground and frame (Norton's black on
+// cyan help screen), not DialogBg.
+func TestTextDialogDrawsOnTheTextDialogGround(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	scr := tuikittest.NewScreen(80, 24)
+	d := withScreen(NewTextDialog(TextDialogSpec{Title: "Help", Lines: []string{"body"}}), scr)
+	d.Show()
+	d.Draw(scr)
+	in := d.InnerRect()
+	if got, want := scr.StyleAt(in.Right()-2, in.Y), theme.StyleTextDialog(); got != want || want == theme.StyleDialog() {
+		t.Errorf("text dialog ground %v, want %v\n%s", got, want, scr.Snapshot())
+	}
+	if got, want := scr.StyleAt(d.rect.X, d.rect.Y+1), theme.StyleTextDialogBorder(); got != want {
+		t.Errorf("text dialog frame %v, want %v", got, want)
 	}
 }
 
@@ -259,5 +315,30 @@ func TestDrawButtonsClearsTheRowOnAClampedRect(t *testing.T) {
 	}
 	if got := rec.RuneAt(d.ButtonRowStartX([]string{"OK"}), d.ButtonRowY()); got != '[' {
 		t.Errorf("button row starts with %q, want '['", got)
+	}
+}
+
+// A modal dialog's disabled button takes DialogButtonDisabledText: Classic
+// and Norton draw it as every other disabled button, not in TextDisabled.
+func TestModalDisabledButtonUsesDialogButtonDisabledText(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for name, p := range map[string]theme.Palette{"Classic": theme.Classic, "Norton": theme.Norton} {
+		theme.SetPalette(p)
+		scr := tuikittest.NewScreen(50, 10)
+		d := &ModalDialog{}
+		d.InitModal("Confirm", 44, 8)
+		d.SetScreen(scr)
+		d.Show()
+		d.DrawBase(scr)
+		labels := []string{"OK", "Off"}
+		d.DrawButtonsGated(scr, labels, 0, []bool{false, true})
+		x, y, ok := scr.Find("Off")
+		if !ok {
+			t.Fatalf("%s: no disabled button drawn\n%s", name, scr.Snapshot())
+		}
+		if got, want := scr.StyleAt(x, y), theme.StyleButtonDisabled(); got != want || want.GetForeground() != p.DialogButtonDisabledText {
+			t.Errorf("%s: disabled button %v, want %v", name, got, want)
+		}
 	}
 }

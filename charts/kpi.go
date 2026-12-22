@@ -15,11 +15,11 @@ type KPI struct {
 	Value string
 
 	// ValueBg fills the value box; the zero colour uses the theme's
-	// selection blue, matching the mockups.
+	// KPIValueBg (theme.StyleKPIValue), by default the grid selection ground.
 	ValueBg tcell.Color
 
 	// ValueFg draws the value text; the zero colour uses the theme's
-	// highlight text.
+	// KPIValueText (theme.StyleKPIValue).
 	ValueFg tcell.Color
 
 	// LabelBg backs the label text; the zero colour uses the panel background. A KPI
@@ -40,13 +40,13 @@ func (k KPI) Draw(s tcell.Screen, r core.Rect) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	pal := theme.Active()
+	chip := theme.StyleKPIValue()
 	valueBg, valueFg := k.ValueBg, k.ValueFg
 	if valueBg == tcell.ColorDefault {
-		valueBg = pal.GridSelected
+		valueBg = chip.GetBackground()
 	}
 	if valueFg == tcell.ColorDefault {
-		valueFg = pal.SelectedText
+		valueFg = chip.GetForeground()
 	}
 
 	value := " " + k.Value + " "

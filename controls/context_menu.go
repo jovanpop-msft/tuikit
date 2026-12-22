@@ -55,8 +55,15 @@ func (cm *ContextMenu) Show(x, y int, items []MenuItem) {
 	root.rect = core.Rect{X: x, Y: y, W: root.liveWidth(contextMenuMinW), H: len(items) + 2}
 	cm.visible = true
 	cm.refresh = nil
+	cm.menu.context = false
 	cm.generation++
 }
+
+// MarkContext draws the menu just shown, and every submenu it opens, in the
+// ContextMenu roles (theme.StyleContextMenu*) rather than the PopupMenu ones:
+// it marks a right-click menu, as opposed to a drop-down or a choice list
+// shown through the same ContextMenu. Show clears it; call it after Show.
+func (cm *ContextMenu) MarkContext() { cm.menu.context = true }
 
 // CancelMouseDrag forgets the held press without dismissing the menu.
 func (cm *ContextMenu) CancelMouseDrag() {

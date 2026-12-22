@@ -59,6 +59,7 @@ func parentDoubleClick(g *DataGrid, x, y int) {
 func TestParentRowShapesAndPaletteIsolation(t *testing.T) {
 	for name, p := range map[string]theme.Palette{
 		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro,
+		"Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			parentPalette(t, p)

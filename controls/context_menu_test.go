@@ -6,6 +6,7 @@ import (
 	"weak"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -344,5 +345,75 @@ func TestStepSelectableItemFromNothing(t *testing.T) {
 	}
 	if got := stepSelectableItem(items, -1, 1); got != 0 {
 		t.Errorf("Down from -1 = %d, want 0", got)
+	}
+}
+
+// PopupMenuSeparatorInset (Classic) draws a divider as a rule inset one blank
+// from each side, leaving the frame's sides unbroken; other palettes join the
+// rule to the frame with ├ ┤.
+func TestContextMenuDividerInsetFollowsThePalette(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, p := range []theme.Palette{theme.Default, theme.Classic} {
+		theme.SetPalette(p)
+		cm := &ContextMenu{}
+		cm.Show(0, 0, []MenuItem{{Label: "one"}, {Divider: true}, {Label: "two"}})
+		s := tuikittest.NewScreen(40, 10)
+		cm.DrawOverlay(s)
+		_, y, ok := s.Find("one")
+		if !ok {
+			t.Fatalf("menu not drawn:\n%s", s.Snapshot())
+		}
+		y++
+		left := 0 // Show(0, 0): the frame's left side
+		wantLeft, wantInner := '├', '─'
+		if p.PopupMenuSeparatorInset {
+			wantLeft, wantInner = '│', ' '
+		}
+		if s.RuneAt(left, y) != wantLeft || s.RuneAt(left+1, y) != wantInner || s.RuneAt(left+2, y) != '─' {
+			t.Errorf("inset=%t: divider row starts %q%q%q\n%s", p.PopupMenuSeparatorInset,
+				s.RuneAt(left, y), s.RuneAt(left+1, y), s.RuneAt(left+2, y), s.Snapshot())
+		}
+		if p.PopupMenuSeparatorInset && s.StyleAt(left, y) != s.StyleAt(left, y-1) {
+			t.Error("inset divider recoloured the frame side")
+		}
+	}
+}
+
+// A right-click menu marked with MarkContext draws itself and its submenus in
+// the ContextMenu roles; the next Show, unmarked, is a popup again.
+func TestContextMenuMarkContextColoursTheCascadeUntilTheNextShow(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Classic)
+	items := func() []MenuItem {
+		return []MenuItem{{Label: "Parent", Sub: []MenuItem{{Label: "Child", Action: func() {}}}}}
+	}
+	var cm ContextMenu
+	cm.Show(0, 0, items())
+	cm.MarkContext()
+	cm.SetHover(0)
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+	s := tuikittest.NewScreen(60, 20)
+	cm.DrawOverlay(s)
+	if got := s.StyleAt(0, 0); got != theme.StyleContextMenuBorder() {
+		t.Errorf("marked root frame = %v, want %v", got, theme.StyleContextMenuBorder())
+	}
+	x, y, ok := s.Find("Child")
+	if !ok {
+		t.Fatalf("submenu not drawn:\n%s", s.Snapshot())
+	}
+	if got := s.StyleAt(x, y); got != theme.StyleContextMenuSelected() && got != theme.StyleContextMenu() {
+		t.Errorf("marked submenu row = %v, want a ContextMenu role", got)
+	}
+
+	cm.Show(0, 0, items())
+	s = tuikittest.NewScreen(60, 20)
+	cm.DrawOverlay(s)
+	if got := s.StyleAt(0, 0); got != theme.StylePopupMenuBorder() {
+		t.Errorf("unmarked root frame = %v, want the popup's %v", got, theme.StylePopupMenuBorder())
+	}
+	if theme.StyleContextMenuBorder() == theme.StylePopupMenuBorder() || theme.StyleContextMenu() == theme.StylePopupMenu() {
+		t.Fatal("Classic must tell the two menu kinds apart for this test to mean anything")
 	}
 }

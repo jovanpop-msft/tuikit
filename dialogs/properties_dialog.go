@@ -158,9 +158,9 @@ func (d *PropertiesDialog) Draw(s tcell.Screen) {
 	core.PutRune(s, inner.X+keyW+2, inner.Y+1, core.GridVerticalSeparatorRune(), hdrStyle)
 	core.DrawTextClipped(s, inner.X+keyW+4, inner.Y+1, inner.W-keyW-4, hdrStyle, Strings.ValueCol)
 
-	keyStyle := theme.StyleDialogAccent().Bold(true)
+	keyStyle := theme.StyleTitleWeight(theme.StyleDialogAccent())
 	valStyle := theme.StyleDialog()
-	secStyle := theme.StyleDialogAccent().Bold(true)
+	secStyle := theme.StyleTitleWeight(theme.StyleDialogAccent())
 	ruleStyle := theme.StyleDialogLine()
 
 	for row := range dataH {
@@ -181,8 +181,8 @@ func (d *PropertiesDialog) Draw(s tcell.Screen) {
 		if idx == d.cursor {
 			// The whole row, key included, so the cursor reads at a glance; the
 			// value is what Copy takes.
-			vs = theme.StyleSelected()
-			ks = vs.Bold(true)
+			vs = theme.StylePropertyRowFocus()
+			ks = theme.StyleTitleWeight(vs)
 		}
 		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}, ' ', vs)
 		core.DrawTextClipped(s, inner.X+1, y, keyW, ks, pr.Key)

@@ -77,13 +77,53 @@ func TestInputFieldSelectionContrastsWithInputAcrossPalettes(t *testing.T) {
 	}
 }
 
+// A field without focus takes InputInactiveBg/Text (Norton's grey field), the
+// focused one the input colours.
+func TestInputFieldWithoutFocusTakesTheInactiveColours(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	f := NewInputField("Name: ", 8, false)
+	s := tuikittest.NewScreen(30, 1)
+	f.Draw(s)
+	if got, want := s.StyleAt(f.InputX()+3, 0), theme.StyleInputInactive(); got != want || want == theme.StyleInput() {
+		t.Errorf("unfocused field %v, want %v\n%s", got, want, s.Snapshot())
+	}
+	f.Focus(true)
+	f.Draw(s)
+	if got, want := s.StyleAt(f.InputX()+3, 0), theme.StyleInput(); got != want {
+		t.Errorf("focused field %v, want %v\n%s", got, want, s.Snapshot())
+	}
+}
+
+// The focused caret takes InputCaretBg/Text where a palette sets them
+// (Classic: black block, white text) and the active block otherwise.
+func TestInputFieldCaretFollowsThePalette(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, p := range []theme.Palette{theme.Default, theme.Classic} {
+		theme.SetPalette(p)
+		f := NewInputField("Find: ", 8, false)
+		f.Focus(true)
+		s := tuikittest.NewScreen(30, 1)
+		f.Draw(s)
+		want := theme.StyleActiveBlock()
+		if p.InputCaretBg != tcell.ColorDefault {
+			want = theme.On(p.InputCaretBg, p.InputCaretText)
+		}
+		if got := s.StyleAt(f.InputX()+1, 0); got != want {
+			t.Errorf("caret style %v, want %v\n%s", got, want, s.Snapshot())
+		}
+	}
+}
+
 func TestInputFieldBracketsShareBoxGroundAndToolbarLabel(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
 	for _, tc := range []struct {
 		name    string
 		palette theme.Palette
-	}{{"Default", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"MCRetro", theme.MCRetro}} {
+	}{{"Default", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"MCRetro", theme.MCRetro}, {"Classic", theme.Classic}, {"Norton", theme.Norton}} {
 		theme.SetPalette(tc.palette)
 		p := theme.Active()
 		for _, onToolbar := range []bool{false, true} {
@@ -92,7 +132,7 @@ func TestInputFieldBracketsShareBoxGroundAndToolbarLabel(t *testing.T) {
 			s := tuikittest.NewScreen(30, 1)
 			f.Draw(s)
 			ix := f.InputX()
-			box := theme.StyleInput().GetBackground()
+			box := theme.StyleInputInactive().GetBackground() // the field has no focus
 			if onToolbar {
 				box = theme.StyleToolbarInput().GetBackground()
 				if box == p.MenuBar {

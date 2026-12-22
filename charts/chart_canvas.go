@@ -107,9 +107,7 @@ func (c *ChartCanvas[K]) Draw(s tcell.Screen) {
 	b := c.Render()
 	c.panned(vp.Clamp())
 	b.Blit(s, core.Rect{X: vp.X, Y: vp.Y, W: w, H: h}, vp.View)
-	p := theme.Active()
-	track := tcell.StyleDefault.Background(p.GridHeader).Foreground(p.Border)
-	vp.DrawScrollbars(s, track, theme.StyleScrollThumb())
+	vp.DrawScrollbars(s, theme.StyleGridScrollTrack(), theme.StyleScrollThumb())
 	if c.Readout != nil {
 		c.Readout(s, b, b != previous)
 	}

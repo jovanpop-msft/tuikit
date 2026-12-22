@@ -345,3 +345,35 @@ func TestDropDownEmptyListNeverOpens(t *testing.T) {
 		t.Fatal("Enter after SetItems did not open the list")
 	}
 }
+
+// Classic draws a Windows 7 combo: the field white like a text box, the open
+// list white and framed, the highlighted item white on #3399FF. Default keeps
+// its menu-coloured, frameless list.
+func TestDropDownListFollowsThePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, p := range []theme.Palette{theme.Classic, theme.Default} {
+		theme.SetPalette(p)
+		s := tuikittest.NewMockScreen(t, 40, 12)
+		d := newTestDropDown([]string{"a", "b", "c"})
+		d.SetBounds(0, 2)
+		openOn(t, s, d)
+		if _, st, _ := s.Get(0, 2); st.GetBackground() != theme.StyleDropDownField(0).GetBackground() {
+			t.Errorf("bracket ground = %v, want the combo field ground", st.GetBackground())
+		}
+		_, sel, _ := s.Get(1, 3)
+		_, item, _ := s.Get(1, 4)
+		if sel != theme.StyleDropDownListSelected() || item != theme.StyleDropDownList() {
+			t.Errorf("list rows = %v / %v, want the drop-down list styles", sel, item)
+		}
+		left, _, _ := s.Get(0, 4)
+		bottom, _, _ := s.Get(5, 6)
+		if p.DropDownListBorder != tcell.ColorDefault {
+			if item.GetBackground() != tcell.NewRGBColor(255, 255, 255) || left != "│" || bottom != "─" {
+				t.Errorf("Classic list: ground %v, side %q, end %q; want white, framed", item.GetBackground(), left, bottom)
+			}
+		} else if item != theme.StyleMenuBar() || left == "│" {
+			t.Errorf("Default list: %v, side %q; want the menu bar style, no frame", item, left)
+		}
+	}
+}

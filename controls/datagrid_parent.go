@@ -166,7 +166,7 @@ func (g *DataGrid) drawParentRow(s tcell.Screen) bool {
 	core.FillRect(s, core.Rect{X: g.rect.X, Y: y, W: g.rect.W, H: 1}, ' ', style)
 	gw := g.gutterWidth()
 	if gw > 0 && gw <= g.rect.W {
-		g.drawGutterCell(s, y, "", style)
+		g.drawGutterCell(s, y, "", style, false)
 	}
 	if g.errorMode && (len(g.colWidths) == 0 || g.colWidths[0] <= 0) {
 		return true

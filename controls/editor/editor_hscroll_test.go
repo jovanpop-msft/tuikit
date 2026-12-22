@@ -5,8 +5,30 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+// A margin with its own ground (Classic) runs on under the horizontal
+// scrollbar instead of leaving the gutter's last row in the text's ground.
+func TestEditorLineNumGutterContinuesUnderHorizontalScrollbar(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Classic)
+	e := newTestEditor(strings.Repeat("x", 80))
+	e.SetBounds(0, 0, 40, 6)
+	x, y, _, _, _, ok := e.hScrollbar()
+	if !ok || x == 0 {
+		t.Fatalf("want a scrollbar after a gutter, got x=%d ok=%v", x, ok)
+	}
+	s := tuikittest.NewScreen(40, 6)
+	e.Draw(s)
+	for cx := range x {
+		if got := s.StyleAt(cx, y).GetBackground(); got != theme.Classic.EditorLineNumBg {
+			t.Errorf("gutter cell %d on the scrollbar row = %v, want the margin ground", cx, got)
+		}
+	}
+}
 
 func TestEditorResizeRoundTripReturnsOnlyLayoutAddedScroll(t *testing.T) {
 	for _, mode := range []string{"focused", "blurred", "manual-before", "manual-after"} {

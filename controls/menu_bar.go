@@ -195,7 +195,10 @@ func (mb *MenuBar) Draw(s tcell.Screen) {
 	for i, m := range mb.menus {
 		label := " " + m.Label + " "
 		st := labelStyle
-		if i == mb.openMenu || i == mb.hoverMenu {
+		switch i {
+		case mb.openMenu:
+			st = theme.StyleMenuBarOpenTitle()
+		case mb.hoverMenu:
 			st = theme.StyleMenuSelected()
 		}
 		core.DrawTextClipped(s, col, mb.rect.Y, max(0, mb.rect.Right()-col), st, label)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -124,5 +125,36 @@ func TestRadioBoxGreyedOptionIsSkipped(t *testing.T) {
 	r.SetOptionEnabled(1, true)
 	if !r.OptionEnabled(1) {
 		t.Error("SetOptionEnabled(1, true) did not restore it")
+	}
+}
+
+// Classic gives a radio's mark the check box's white cell, a focused mark the
+// #3399FF focus colour and a focused option's label ordinary text; Default
+// draws both in the accent as before.
+func TestRadioBoxMarkCellAndFocusedLabelFollowThePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, p := range []theme.Palette{theme.Classic, theme.Default} {
+		theme.SetPalette(p)
+		r := NewRadioBox("", []string{"Full", "Differential"})
+		r.SetBounds(0, 0)
+		r.Focus(true)
+		s := tuikittest.NewMockScreen(t, 20, 4)
+		r.Draw(s)
+		y := r.optionsY()
+		_, mark, _ := s.Get(1, y)
+		_, label, _ := s.Get(4, y)
+		if mark != theme.StyleControlMark(theme.StyleControlFocusMark()) {
+			t.Errorf("mark cell = %v, want the check box mark style", mark)
+		}
+		if label != theme.StyleControlFocusLabel() {
+			t.Errorf("focused label = %v, want StyleControlFocusLabel", label)
+		}
+	}
+	theme.SetPalette(theme.Classic)
+	if theme.StyleControlFocusLabel().GetForeground() != theme.Classic.Text ||
+		theme.StyleControlMark(theme.StyleDialog()).GetBackground() != theme.Classic.ControlMarkBg ||
+		theme.StyleControlFocusMark().GetForeground() != theme.Classic.InputFocused {
+		t.Error("Classic: focused label must be text-coloured and the mark cell ControlMarkBg")
 	}
 }

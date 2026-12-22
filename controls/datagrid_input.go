@@ -362,6 +362,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 			}
 			if len(items) > 0 {
 				g.ctxMenu.Show(mx, my, items)
+				g.ctxMenu.MarkContext()
 			}
 			return true
 		}

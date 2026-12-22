@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -234,5 +235,40 @@ func TestDisabledCheckBoxRefusesInput(t *testing.T) {
 	c.SetEnabled(true)
 	if !c.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) || !c.Checked() {
 		t.Error("re-enabling did not restore input")
+	}
+}
+
+// Classic draws the mark cell on its white ControlMarkBg, as SSMS's white box on
+// the grey dialog, with a black mark even when focused; the brackets stay on
+// the dialog ground, grey like a text box's until focused. Default's mark cell
+// and brackets keep the check box's own style.
+func TestCheckBoxMarkCellTakesTheControlMarkGround(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for name, p := range map[string]theme.Palette{"Classic": theme.Classic, "Default": theme.Default} {
+		theme.SetPalette(p)
+		for _, focused := range []bool{false, true} {
+			s := tuikittest.NewScreen(20, 1)
+			c := NewCheckBox("Encrypt")
+			c.SetChecked(true)
+			c.Focus(focused)
+			c.Draw(s)
+			wantMark, wantBracket := theme.StyleDialog(), theme.StyleDialog()
+			if focused {
+				wantMark, wantBracket = theme.StyleControlFocusMark(), theme.StyleControlFocusMark()
+			}
+			if name == "Classic" {
+				wantMark = theme.On(theme.Classic.ControlMarkBg, theme.Classic.DialogText)
+				if !focused {
+					wantBracket = theme.StyleDialog().Foreground(theme.Classic.ControlBracket)
+				}
+			}
+			if str, st, _ := s.Get(1, 0); str != "x" || st != wantMark {
+				t.Errorf("%s focused=%v mark = %q %v, want x %v", name, focused, str, st, wantMark)
+			}
+			if _, st, _ := s.Get(0, 0); st != wantBracket {
+				t.Errorf("%s focused=%v bracket = %v, want %v", name, focused, st, wantBracket)
+			}
+		}
 	}
 }

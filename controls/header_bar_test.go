@@ -94,3 +94,33 @@ func TestHeaderBarHostsActualStateRegionWithoutOverlap(t *testing.T) {
 		t.Fatal("legacy one-row Status did not retire the replaced child")
 	}
 }
+
+// Classic's panel title rows are a static info bar, focused or not, with the
+// action drawn plain on it; Default follows focus with the title styles.
+func TestHeaderBarTitleIsAStaticInfoBarInClassic(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, p := range []theme.Palette{theme.Classic, theme.Default} {
+		theme.SetPalette(p)
+		for _, active := range []bool{true, false} {
+			h := HeaderBar{Title: true, Active: active, Left: "Path", ActionLabel: "[R]", OnAction: func() {}}
+			h.SetBounds(0, 0, 30, 1)
+			s := tuikittest.NewScreen(30, 1)
+			h.Draw(s)
+			want := theme.StyleTitleInactive()
+			if active {
+				want = theme.StyleTitleActive()
+			}
+			if theme.PanelTitleIsStatic() {
+				want = theme.StylePanelTitle(active)
+			}
+			if got := s.StyleAt(0, 0); got.GetBackground() != want.GetBackground() {
+				t.Errorf("active=%v: title ground %v, want %v", active, got.GetBackground(), want.GetBackground())
+			}
+			a := h.ActionRect()
+			if got := s.StyleAt(a.X, a.Y); theme.PanelTitleIsStatic() && got.GetBackground() != p.InfoBarBg {
+				t.Errorf("Classic active=%v: action ground %v, want the info bar", active, got.GetBackground())
+			}
+		}
+	}
+}

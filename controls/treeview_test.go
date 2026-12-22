@@ -522,7 +522,7 @@ func TestTreeViewScrollbarTracksFollowFrameFocus(t *testing.T) {
 	for _, palette := range []struct {
 		name string
 		p    theme.Palette
-	}{{"dark", theme.Default}, {"light", theme.Light}, {"mc", theme.MC}, {"mc-retro", theme.MCRetro}} {
+	}{{"dark", theme.Default}, {"light", theme.Light}, {"mc", theme.MC}, {"mc-retro", theme.MCRetro}, {"classic", theme.Classic}, {"norton", theme.Norton}} {
 		for _, focused := range []bool{false, true} {
 			for _, inset := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/focused=%t/inset=%t", palette.name, focused, inset), func(t *testing.T) {
@@ -549,13 +549,14 @@ func TestTreeViewScrollbarTracksFollowFrameFocus(t *testing.T) {
 						t.Fatal("left frame does not reflect focus")
 					}
 					text := tv.textRect(1)
+					hRune, hStyle := theme.ScrollTrack('─', border)
 					hTrack := 0
 					for x := text.X; x < text.Right(); x++ {
-						if s.RuneAt(x, tv.rect.Bottom()-1) != '─' {
+						if s.RuneAt(x, tv.rect.Bottom()-1) != hRune {
 							continue
 						}
 						hTrack++
-						if s.StyleAt(x, tv.rect.Bottom()-1) != border {
+						if s.StyleAt(x, tv.rect.Bottom()-1) != hStyle {
 							t.Error("horizontal track overwrote the bottom frame's focus style")
 							break
 						}
@@ -566,6 +567,7 @@ func TestTreeViewScrollbarTracksFollowFrameFocus(t *testing.T) {
 						vStyle = theme.StyleBorder()
 						track = '░'
 					}
+					track, vStyle = theme.ScrollTrack(track, vStyle)
 					vTrack := 0
 					inner := tv.rect.Inner(1)
 					for y := inner.Y; y < inner.Bottom(); y++ {
@@ -1439,12 +1441,16 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 	}
 	for name, p := range map[string]theme.Palette{
 		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
 			wantText, wantBg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
 			if name == "MCRetro" {
 				wantText, wantBg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
+			}
+			if name == "Norton" {
+				wantText, wantBg = p.TreeSelectedText, p.TreeSelectedBg
 			}
 			tv.SelectID(1)
 			tv.Draw(s)
@@ -1463,6 +1469,18 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 					currentText, currentBg := p.TreeCurrentText, p.PanelBg
 					if focused || !hideInactive {
 						currentText, currentBg = tcell.NewRGBColor(255, 255, 0), tcell.NewRGBColor(0, 114, 191)
+						if name == "Norton" {
+							currentText, currentBg = p.TreeCurrentSelectedText, p.TreeCurrentSelectedBg
+						}
+					}
+					inactive := !focused && p.TreeInactiveSelectedBg != tcell.ColorDefault
+					if name == "Classic" {
+						// Classic's own selection colours; unfocused, the inactive
+						// selection wins whatever hideInactive says.
+						currentText, currentBg = p.TreeCurrentSelectedText, p.TreeCurrentSelectedBg
+						if inactive {
+							currentText, currentBg = p.TreeInactiveSelectedText, p.TreeInactiveSelectedBg
+						}
 					}
 					if st := styleOf("current"); !st.HasBold() ||
 						st.GetForeground() != currentText ||
@@ -1477,7 +1495,12 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 						tv.SelectID(c.id)
 						tv.Draw(s)
 						text, bg := wantText, wantBg
-						if !focused && hideInactive {
+						if name == "Classic" {
+							text, bg = p.TreeSelectedText, p.TreeSelectedBg
+							if inactive {
+								text, bg = p.TreeInactiveSelectedText, p.TreeInactiveSelectedBg
+							}
+						} else if !focused && hideInactive {
 							text, bg = p.Text, p.PanelBg
 							if c.label == "dimmed" {
 								text = theme.StyleDisabled().GetForeground()
@@ -1496,6 +1519,65 @@ func TestTreeViewEmphasisDrawsCurrentStyle(t *testing.T) {
 				t.Fatal("deselecting a current row did not restore its normal style")
 			}
 		})
+	}
+}
+
+// TestTreeViewBoldOnlyAddsBoldToLabel: a Bold row differs from the same row
+// without it only by the bold attribute on its icon and label, in every
+// palette, plain, Dim and selected (focused, inactive, label-only), with
+// either branch style; the prefix and the rest of the row stay as they were.
+func TestTreeViewBoldOnlyAddsBoldToLabel(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	const w, h = 40, 6
+	draw := func(bold, dim, connected, focused, hideInactive bool, sel TreeNodeID) *tuikittest.Screen {
+		tv := NewTreeView()
+		tv.SetBounds(0, 0, w, h)
+		tv.SetConnectedBranches(connected)
+		tv.SetHideInactiveSelection(hideInactive)
+		tv.Focus(focused)
+		tv.SetNodes([]TreeNode{
+			{ID: 1, Label: "root", HasKids: true, Expanded: true, Loaded: true},
+			{ID: 2, Label: "target", Icon: '#', Depth: 1, Parent: 1, Bold: bold, Dim: dim, HasKids: true},
+			{ID: 3, Label: "other", Depth: 1, Parent: 1},
+		})
+		tv.SelectID(sel)
+		s := tuikittest.NewScreen(w, h)
+		tv.Draw(s)
+		return s
+	}
+	for name, p := range map[string]theme.Palette{
+		"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Classic": theme.Classic, "Norton": theme.Norton,
+	} {
+		theme.SetPalette(p)
+		for _, connected := range []bool{false, true} {
+			for _, focused := range []bool{false, true} {
+				for _, hideInactive := range []bool{false, true} {
+					for _, dim := range []bool{false, true} {
+						for _, sel := range []TreeNodeID{2, 3} {
+							before := draw(false, dim, connected, focused, hideInactive, sel)
+							after := draw(true, dim, connected, focused, hideInactive, sel)
+							x, y, ok := after.Find("# target")
+							if !ok {
+								t.Fatalf("%s: target not drawn:\n%s", name, after.Snapshot())
+							}
+							for cy := range h {
+								for cx := range w {
+									b, a := before.StyleAt(cx, cy), after.StyleAt(cx, cy)
+									inLabel := cy == y && cx >= x && cx < x+len("# target")
+									if before.RuneAt(cx, cy) != after.RuneAt(cx, cy) ||
+										(inLabel && a != b.Bold(true)) || (!inLabel && a != b) {
+										t.Fatalf("%s connected=%t focused=%t hide=%t dim=%t sel=%d: cell %d,%d = %v, was %v",
+											name, connected, focused, hideInactive, dim, sel, cx, cy, a, b)
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -1569,5 +1651,39 @@ func TestTreeViewInsetScrollbar(t *testing.T) {
 	tv.SetNodes(nodes[:3]) // no scrollbar: the rows get the column back
 	if id, ok := tv.NodeIDAt(38, 1); !ok || id != 1 {
 		t.Errorf("without a scrollbar, NodeIDAt on its column = (%d, %v)", id, ok)
+	}
+}
+
+// Classic keeps an unfocused selection visible in its inactive-selection
+// colours, and draws the title as a caption bar that follows focus.
+func TestTreeViewClassicInactiveSelectionAndCaption(t *testing.T) {
+	defer theme.SetPalette(theme.Default)
+	theme.SetPalette(theme.Classic)
+	p := theme.Classic
+	tv := NewTreeView()
+	tv.SetTitle("Object Explorer")
+	tv.SetBounds(0, 0, 40, 6)
+	tv.SetHideInactiveSelection(true)
+	tv.SetNodes([]TreeNode{{ID: 1, Label: "master"}, {ID: 2, Label: "model"}})
+	tv.SelectID(1)
+	s := tuikittest.NewScreen(40, 6)
+	for _, focused := range []bool{false, true} {
+		tv.Focus(focused)
+		tv.Draw(s)
+		x, y, ok := s.Find("master")
+		if !ok {
+			t.Fatalf("row not drawn:\n%s", s.Snapshot())
+		}
+		sel, cap := s.StyleAt(x, y), s.StyleAt(38, 0)
+		wantSelBg, wantCapBg := p.TreeInactiveSelectedBg, p.TitleInactiveBg
+		if focused {
+			wantSelBg, wantCapBg = p.TreeSelected, p.BorderActive
+		}
+		if sel.GetBackground() != wantSelBg {
+			t.Errorf("focused=%t: selection bg = %v, want %v", focused, sel.GetBackground(), wantSelBg)
+		}
+		if cap.GetBackground() != wantCapBg {
+			t.Errorf("focused=%t: caption bg = %v, want %v", focused, cap.GetBackground(), wantCapBg)
+		}
 	}
 }

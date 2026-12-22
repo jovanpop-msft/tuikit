@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 func TestKPIRightAlignsValue(t *testing.T) {
@@ -34,6 +35,25 @@ func TestKPIValueCarriesItsOwnBackground(t *testing.T) {
 	_, valStyle, _ := c.Get(16, 0) // inside "5761"
 	if valStyle.GetForeground() != fg {
 		t.Errorf("value foreground = %v, want %v", valStyle.GetForeground(), fg)
+	}
+}
+
+// Unset ValueBg/ValueFg take the palette's KPI chip: the grid selection in the
+// older palettes, a neutral grey with black text in Classic.
+func TestKPIValueDefaultsToThePaletteChip(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, p := range []theme.Palette{theme.Default, theme.Classic} {
+		theme.SetPalette(p)
+		c := core.NewBuffer(20, 1)
+		KPI{Label: "PLE", Value: "5761"}.Draw(c, c.Rect())
+		wantBg, wantFg := p.GridSelected, p.SelectedText
+		if p.KPIValueBg != tcell.ColorDefault {
+			wantBg, wantFg = p.KPIValueBg, p.KPIValueText
+		}
+		if _, st, _ := c.Get(16, 0); st.GetBackground() != wantBg || st.GetForeground() != wantFg {
+			t.Errorf("value style %v, want %v on %v", st, wantFg, wantBg)
+		}
 	}
 }
 

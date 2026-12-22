@@ -46,7 +46,20 @@ type ModalDialog struct {
 	sbDragging     bool
 	buttonGroup    *widgets.ButtonGroup
 	buttonDispatch int
+
+	// kind picks the box's colours: a dialog's, an alert's (set by
+	// NewAlertDialog) or a text dialog's (set by NewTextDialog).
+	kind modalKind
 }
+
+// modalKind is which palette roles a ModalDialog's box is drawn in.
+type modalKind uint8
+
+const (
+	modalPlain modalKind = iota
+	modalAlert           // StyleAlertDialog and StyleAlertDialogTitle
+	modalText            // StyleTextDialog, StyleTextDialogTitle and StyleTextDialogBorder
+)
 
 // InitModal sets up the dialog's title and requested size. Call it from the
 // embedding type's constructor. The dialog has no screen yet, so it is not
@@ -248,11 +261,20 @@ func (d *ModalDialog) DrawBase(s tcell.Screen) {
 	core.DimBehindPopup(s, p.DialogOverlay)
 
 	// Dialog background (opaque, over the dimmed UI)
-	core.FillRect(s, d.rect, ' ', theme.StyleDialog())
+	ground := d.ground()
+	core.FillRect(s, d.rect, ' ', ground)
 
 	// Border + title
-	borderStyle := theme.On(p.DialogBg, p.DialogBorder)
-	titleStyle := theme.On(p.DialogBg, p.DialogTitle).Bold(true)
+	borderStyle := ground.Foreground(p.DialogBorder)
+	titleStyle := theme.StyleDialogTitle(ground)
+	switch d.kind {
+	case modalAlert:
+		titleStyle = theme.StyleAlertDialogTitle()
+	case modalText:
+		titleStyle = theme.StyleTextDialogTitle()
+		borderStyle = theme.StyleTextDialogBorder()
+	}
+	titleStyle = theme.StyleTitleWeight(titleStyle)
 	core.DrawBoxTitle(s, d.rect, d.title, borderStyle, titleStyle)
 
 	// Everything the embedding type draws from here is confined to the box (see
@@ -260,6 +282,18 @@ func (d *ModalDialog) DrawBase(s tcell.Screen) {
 	if d.clamped() {
 		core.SetClip(s, d.contentClip())
 	}
+}
+
+// ground is the style the box is filled with: the dialog's, an alert's or a
+// text dialog's.
+func (d *ModalDialog) ground() tcell.Style {
+	switch d.kind {
+	case modalAlert:
+		return theme.StyleAlertDialog()
+	case modalText:
+		return theme.StyleTextDialog()
+	}
+	return theme.StyleDialog()
 }
 
 // clamped reports whether recentre had to shrink the dialog. Embedding types lay
@@ -286,7 +320,7 @@ func (d *ModalDialog) DrawContentScrollbar(s tcell.Screen, trackY, trackH, total
 		c.SetClip(d.rect)
 		defer c.SetClip(saved)
 	}
-	sbStyle := theme.StyleDialogLine()
+	sbStyle := d.ground().Foreground(theme.Active().DialogLine)
 	sbThumb := theme.StyleScrollThumb()
 	core.DrawScrollbar(s, d.rect.Right()-1, trackY, trackH, total, trackH, offset, sbStyle, sbThumb)
 }
@@ -300,7 +334,7 @@ func (d *ModalDialog) ButtonRowY() int { return d.rect.Y + d.rect.H - 3 }
 
 // DrawSeparator draws a horizontal line one row above ButtonRowY.
 func (d *ModalDialog) DrawSeparator(s tcell.Screen) {
-	sep := theme.StyleDialogLine()
+	sep := d.ground().Foreground(theme.Active().DialogLine)
 	core.DrawHLine(s, d.rect.X+1, d.ButtonRowY()-1, d.rect.W-2, sep)
 }
 
@@ -342,13 +376,12 @@ func (d *ModalDialog) clearButtonRows(s tcell.Screen) {
 		return
 	}
 	y := d.ButtonRowY()
-	core.FillRect(s, core.Rect{X: d.rect.X + 1, Y: y, W: d.rect.W - 2, H: d.rect.Bottom() - 1 - y}, ' ', theme.StyleDialog())
+	core.FillRect(s, core.Rect{X: d.rect.X + 1, Y: y, W: d.rect.W - 2, H: d.rect.Bottom() - 1 - y}, ' ', d.ground())
 }
 
 // drawButtonGroup draws one group of buttons starting at (x, y).
 func (d *ModalDialog) drawButtonGroup(s tcell.Screen, x, y int, labels []string, activeIdx int, disabled []bool) {
-	p := theme.Active()
-	disabledStyle := theme.On(p.ButtonBg, p.TextDisabled)
+	disabledStyle := theme.StyleDialogButtonDisabled()
 	btnStyle := theme.StyleButton()
 	activeStyle := theme.StyleButtonActive()
 	col := x

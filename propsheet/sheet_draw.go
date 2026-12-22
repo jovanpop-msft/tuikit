@@ -31,7 +31,7 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 
 	p.pageList.SetBounds(inner.X, bodyY, pageListWidth, bodyH)
 	p.pageList.Draw(s)
-	core.DrawVLine(s, inner.X+pageListWidth, bodyY, bodyH, sep)
+	core.DrawVLine(s, inner.X+pageListWidth, bodyY, bodyH, theme.StyleDialogListBorder())
 
 	contentX := inner.X + pageListWidth + 2
 	contentW := max(0, inner.Right()-contentX)

@@ -126,7 +126,7 @@ func (d *ListDialog) Draw(s tcell.Screen) {
 		y := inner.Y + 1 + row
 		st := theme.On(p.DialogBg, p.DialogText)
 		if idx == d.sel {
-			st = theme.StyleSelected()
+			st = theme.StyleDialogListSelected()
 		}
 		core.FillRect(s, core.Rect{X: inner.X, Y: y, W: inner.W, H: 1}, ' ', st)
 		core.DrawTextClipped(s, inner.X+1, y, inner.W-2, st, d.spec.Item(idx))
