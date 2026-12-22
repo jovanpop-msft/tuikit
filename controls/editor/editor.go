@@ -216,9 +216,13 @@ type Editor struct {
 	// completionExplicit marks a popup opened by Ctrl+Space, which always keeps a
 	// selection; cleared when it closes.
 	completionExplicit bool
-	// completionPicked marks a selection moved with Up/Down since the items last
-	// changed: Enter then commits even a Soft candidate.
+	// completionPicked marks a selection the user made (Up/Down, the wheel, a
+	// click) at completionAt: Enter then commits even a Soft candidate.
 	completionPicked bool
+	// completionAt is the text and caret the provider last answered for. A repeat
+	// query there (RefreshCompletion) keeps the user's pick; any other starts over
+	// from the best match.
+	completionAt completionPos
 
 	// completionSuppressed, set by Escape, stops the popup reopening at the token it
 	// was dismissed at; completionSuppressRow/Col pin that token's start. Moving off
@@ -591,8 +595,10 @@ func (e *Editor) resetForNewText() {
 }
 
 // GoToLine moves the caret to the start of document line row (clamped), drops
-// any selection and scrolls the line into view.
+// any selection and scrolls the line into view. An open completion popup closes,
+// as in settleCursor.
 func (e *Editor) GoToLine(row int) {
+	e.closeCompletion()
 	e.selecting, e.selBlock = false, false
 	e.cursorRow, e.cursorCol, e.desiredCol = row, 0, 0
 	e.clampCursor()

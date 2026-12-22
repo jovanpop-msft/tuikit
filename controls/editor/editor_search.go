@@ -605,8 +605,10 @@ func (e *Editor) FindAtCursor() bool {
 }
 
 // selectMatch makes m the editor's selection, cursor at its end, and scrolls it
-// into view.
+// into view. An open completion popup closes, as in settleCursor: F3 reaches a
+// host's Find Next with the popup still up.
 func (e *Editor) selectMatch(m searchMatch) {
+	e.closeCompletion()
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow, e.selAnchorCol = m.row, m.startCol
@@ -642,7 +644,11 @@ func (e *Editor) ReplaceCurrent() bool {
 	// inside, as undo allows): Replace/F3 down a large script is a held key.
 	e.pushUndoSpan(m.row, m.row+1)
 	e.replaceMatch(m, repl)
-	e.FindNext(1)
+	if !e.FindNext(1) {
+		// The last match: no selectMatch to re-anchor the goal column and scroll
+		// to a caret a line break in repl moved down.
+		e.settleCursor()
+	}
 	return true
 }
 

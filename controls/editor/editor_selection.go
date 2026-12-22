@@ -80,16 +80,18 @@ func (e *Editor) extendWordTo(row, col int) {
 
 // selectWordAt selects the word under (row, col), a double-click's result (see
 // HandleMouse). A position with no word (whitespace between words, past the end
-// of an empty line) just places the cursor there.
+// of an empty line) just places the cursor there, its anchor armed as a single
+// click arms it, so a drag from it selects.
 func (e *Editor) selectWordAt(row, col int) {
 	e.cursorRow, e.cursorCol = row, col
-	e.selecting, e.selBlock = false, false
+	e.selBlock = false
 	start, end, ok := core.WordBoundsAt(e.doc.Line(row), col)
+	e.selecting = true
 	if !ok {
+		e.selAnchorRow, e.selAnchorCol = row, col
 		e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
 		return
 	}
-	e.selecting = true
 	e.selAnchorRow, e.selAnchorCol = row, start
 	e.dragWord = wordSpan{ok: true, row: row, start: start, end: end, version: e.doc.Version()}
 	e.cursorCol = end

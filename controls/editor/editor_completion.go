@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -170,9 +171,34 @@ func (e *Editor) completionRequest() CompletionRequest {
 	}
 }
 
+// completionPos is a text revision and the caret in it (Editor.completionAt).
+type completionPos struct {
+	version  uint64
+	row, col int
+}
+
+func (e *Editor) completionPosNow() completionPos {
+	return completionPos{e.doc.Version(), e.cursorRow, e.cursorCol}
+}
+
+// pickedCompletionIn returns the index in items of the candidate the user picked,
+// or -1 with no pick, one made for other text or another caret, or one items no
+// longer offers.
+func (e *Editor) pickedCompletionIn(items []CompletionItem) int {
+	if !e.completionOpen || !e.completionPicked || e.completionAt != e.completionPosNow() ||
+		e.completionSel < 0 || e.completionSel >= len(e.completionItems) {
+		return -1
+	}
+	return slices.Index(items, e.completionItems[e.completionSel])
+}
+
 // updateCompletion re-queries the provider at the cursor and opens, refreshes or
 // closes the popup to match. Called after every key that reached Editor's normal
 // handling, keeping the popup in sync without per-key special-casing.
+//
+// The selection goes back to the best match whenever the text or caret moved. Its
+// index used to stay instead: Down twice and another letter left the third row of
+// the narrowed list selected, a candidate nobody chose, for Enter to commit.
 func (e *Editor) updateCompletion() {
 	if e.completionProvider == nil || e.readOnly {
 		return
@@ -189,18 +215,20 @@ func (e *Editor) updateCompletion() {
 		e.closeCompletion()
 		return
 	}
+	picked := e.pickedCompletionIn(items)
 	e.setCompletionItems(items, from)
 	e.completionClicks.Reset()
-	e.completionPicked = false
+	e.completionPicked = picked >= 0
+	e.completionAt = e.completionPosNow()
 	switch {
+	case picked >= 0:
+		e.completionSel = picked
 	case !e.completionExplicit && !hasPrefixCompletion(items):
 		e.completionSel = -1
 		e.completionScroll = 0
-	case !e.completionOpen || e.completionSel < 0:
+	default:
 		e.completionSel = e.firstSelectableCompletion(0, 1)
 		e.completionScroll = 0
-	default:
-		e.completionSel = core.Clamp(e.completionSel, 0, len(items)-1)
 	}
 	e.completionOpen = true
 	e.ensureCompletionVisible()
@@ -322,6 +350,8 @@ func (e *Editor) triggerCompletionExplicit() {
 	e.completionClicks.Reset()
 	e.completionOpen = true
 	e.completionExplicit = true
+	e.completionPicked = false
+	e.completionAt = e.completionPosNow()
 	e.completionSel = e.firstSelectableCompletion(0, 1)
 	e.completionScroll = 0
 	e.ensureCompletionVisible()
@@ -592,6 +622,7 @@ func (e *Editor) handleCompletionMouse(ev *tcell.EventMouse) bool {
 		// was selected: committing on a click on the selected row made one click
 		// commit on the preselected first row and only select on any other.
 		e.completionSel = idx
+		e.completionPicked = true
 		if e.completionClicks.Press(idx, ev.When()) {
 			e.commitSelectedCompletion()
 		}

@@ -50,8 +50,9 @@ func (e *Editor) SelectAll() {
 // SelectRange selects the stream from (anchorRow, anchorCol) to (row, col),
 // leaving the cursor at the second end and scrolled into view: what a host's
 // "select the statement at the cursor" command sets. Both ends are clamped to
-// the buffer.
+// the buffer. An open completion popup closes, as in settleCursor.
 func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
+	e.closeCompletion()
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow = core.Clamp(anchorRow, 0, e.doc.Len()-1)
@@ -72,7 +73,10 @@ func (e *Editor) Redo() { e.redo(); e.settleCursor() }
 // clamped, goal column re-anchored on it, scrolled into view. applyKey does the
 // same for keys, but Cut, Paste and the Edit menu never pass through it; without
 // the re-anchor, Down after a Paste aimed for the column the caret had before it.
+// An open completion popup closes: its replace span is a column of the text and
+// caret this action just moved, and committing it afterwards rewrote other text.
 func (e *Editor) settleCursor() {
+	e.closeCompletion()
 	e.clampCursor()
 	e.desiredCol = e.cursorDisplayCol()
 	e.ensureCursorVisible()

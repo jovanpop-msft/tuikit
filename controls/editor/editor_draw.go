@@ -498,7 +498,10 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 		if vi < len(vls) && screenRow >= 0 && screenRow < e.rect.H {
 			line := e.doc.Line(vls[vi].row)
 			curX := contentX + core.RunesWidth(line[vls[vi].start:min(e.cursorCol, len(line))])
-			if curX >= contentX && curX < contentX+contentW {
+			// A space hanging off a full row (wrapSegments) fills the caret's reserved
+			// column: after it, at the line's end, the caret stays on that column.
+			curX = min(curX, contentX+contentW-1)
+			if curX >= contentX {
 				s.ShowCursor(curX, e.rect.Y+screenRow)
 			}
 		}
