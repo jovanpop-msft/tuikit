@@ -731,13 +731,13 @@ func (g *DataGrid) scrollColBy(delta int) {
 // columnsFit reports whether every column fits the grid's width at once, as
 // hScrollbar measures it. A last column stretched to fill counts at its own
 // width: beside a vertical scrollbar the stretch alone reaches one cell too
-// far. False before there is a width to fit into.
+// far.
 func (g *DataGrid) columnsFit() bool {
 	visible := g.rect.W - g.gutterWidth()
 	if g.showsVScrollbar() {
 		visible--
 	}
-	if visible <= 0 || len(g.colWidths) != len(g.columns) {
+	if len(g.colWidths) != len(g.columns) {
 		return false
 	}
 	total := 0
