@@ -17,4 +17,4 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 )
 
-//replace github.com/radix29/gokit => ../gokit
+replace github.com/radix29/gokit => ../gokit
