@@ -6,46 +6,14 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// The arms of a light box-drawing rune: which of its four sides a line leaves
-// through. drawJoined reads them off the cells beside the bar to decide where a
-// line meets it, and builds the bar's own rune from them.
-const (
-	armUp uint8 = 1 << iota
-	armDown
-	armLeft
-	armRight
-)
-
-var boxArmsOf = map[rune]uint8{
-	'─': armLeft | armRight,
-	'│': armUp | armDown,
-	'┌': armDown | armRight,
-	'┐': armDown | armLeft,
-	'└': armUp | armRight,
-	'┘': armUp | armLeft,
-	'├': armUp | armDown | armRight,
-	'┤': armUp | armDown | armLeft,
-	'┬': armDown | armLeft | armRight,
-	'┴': armUp | armLeft | armRight,
-	'┼': armUp | armDown | armLeft | armRight,
-}
-
-var boxRuneOf = func() map[uint8]rune {
-	m := make(map[uint8]rune, len(boxArmsOf))
-	for r, a := range boxArmsOf {
-		m[a] = r
-	}
-	return m
-}()
-
 // armsAt returns the arms of the rune drawn at (x, y), zero for anything else.
-func armsAt(s tcell.Screen, x, y int) uint8 {
+func armsAt(s tcell.Screen, x, y int) core.BoxArms {
 	str, _, _ := s.Get(x, y)
 	r := []rune(str)
 	if len(r) != 1 {
 		return 0
 	}
-	return boxArmsOf[r[0]]
+	return core.BoxArmsOf(r[0])
 }
 
 // drawJoined redraws the bar of a SetJoinedFrames splitter over the edges the
@@ -67,11 +35,11 @@ func (sp *Splitter) drawJoined(s tcell.Screen) {
 	pos := sp.SplitPos()
 	// along/across are the arms along the bar and toward its two sides, and
 	// cell maps a step along the bar and an offset across it to a screen cell.
-	alongBack, alongFwd, sideBack, sideFwd := armUp, armDown, armLeft, armRight
+	alongBack, alongFwd, sideBack, sideFwd := core.ArmUp, core.ArmDown, core.ArmLeft, core.ArmRight
 	start, n := sp.rect.Y, sp.rect.H
 	cell := func(i, d int) (int, int) { return pos + d, i }
 	if sp.dir == SplitterHorizontal {
-		alongBack, alongFwd, sideBack, sideFwd = armLeft, armRight, armUp, armDown
+		alongBack, alongFwd, sideBack, sideFwd = core.ArmLeft, core.ArmRight, core.ArmUp, core.ArmDown
 		start, n = sp.rect.X, sp.rect.W
 		cell = func(i, d int) (int, int) { return i, pos + d }
 	}
@@ -81,7 +49,7 @@ func (sp *Splitter) drawJoined(s tcell.Screen) {
 		if armsAt(s, x, y)&(alongBack|alongFwd) == 0 {
 			continue
 		}
-		var arms uint8
+		var arms core.BoxArms
 		if i > start {
 			arms |= alongBack
 		}
@@ -103,7 +71,7 @@ func (sp *Splitter) drawJoined(s tcell.Screen) {
 				}
 			}
 		}
-		if r, ok := boxRuneOf[arms]; ok {
+		if r := core.BoxRune(arms); r != 0 {
 			core.PutRune(s, x, y, r, style)
 		}
 	}
@@ -115,9 +83,9 @@ func (sp *Splitter) drawJoined(s tcell.Screen) {
 // right edge. A cell no longer holding the edge's │ is left alone: something
 // drawn over the frame covers it. The cell keeps its style.
 func teeFrameEdge(s tcell.Screen, x, y, h, inward int) {
-	toward, tee := armLeft, '├'
+	toward, tee := core.ArmLeft, '├'
 	if inward < 0 {
-		toward, tee = armRight, '┤'
+		toward, tee = core.ArmRight, '┤'
 	}
 	for row := y + 1; row < y+h-1; row++ {
 		str, style, _ := s.Get(x, row)

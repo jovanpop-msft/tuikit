@@ -1089,7 +1089,9 @@ tuikit/
 ├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, Classic, MC, MCRetro and Norton), styles.go (tree selection/current, menu, grid and editor-line styles included), raised.go (contrast-preserving action tint)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
-│               gutter), screen.go, drawing.go, strutil.go (width, ClippedTextWidth,
+│               gutter), screen.go, drawing.go, box.go (BoxArms/BoxRune/
+│               BoxArmsOf: light box-drawing lines joined in one cell),
+│               strutil.go (width, ClippedTextWidth,
 │               truncate, wrap, pad; FormatThousands; FormatBytes: a
 │               binary-unit size, unit chosen after rounding; FormatClock:
 │               a truncating HH:MM:SS;
@@ -1178,7 +1180,7 @@ tuikit/
 │               active panel's Activatable state and tab style.
 │               splitter_join.go: Splitter.SetJoinedFrames, where two
 │               framed panes share the bar as one border and Draw (called
-│               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼.
+│               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼ (core.BoxRune).
 ├── containers/ GridDetailView — grid_detail_view.go (borrowed toolbar, grid,
 │               field, readout and splitter; layout, focus, clipping and original
 │               gesture-owner routing), info_pane.go (InfoPane: LinePane control,

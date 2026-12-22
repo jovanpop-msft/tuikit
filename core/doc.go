@@ -7,6 +7,8 @@
 //   - clip_screen.go — ClipScreen, a Screen that drops writes outside a rect
 //   - buffer.go      — Buffer, an off-screen Screen (chart canvases, test screens)
 //   - drawing.go     — DrawText/DrawBox/FillRect/DrawScrollbar/... primitives
+//   - box.go         — BoxArms/BoxRune/BoxArmsOf, joining light box-drawing
+//     lines that meet in one cell (splitter joins, graph connectors)
 //   - strutil.go     — DisplayWidth/Truncate/WrapText/PadRight/EvRune
 //   - viewport.go    — Viewport, the offset/clamp/wheel/scrollbars of a view
 //     onto a canvas larger than it in both axes
