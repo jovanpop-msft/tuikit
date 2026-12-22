@@ -87,6 +87,8 @@ clipping, severity and optional elapsed/spinner output. It owns no timer or
 operation. Supply `StateOptions.State` directly or use `Frame` for live snapshots.
 `controls.HeaderBar.RightContent` measures and places a passive child
 without overlapping its title, caption or action.
+`propsheet.FormDialog` can reserve wrapped status rows or temporarily host
+a running task's percentage progress.
 
 Resolve Copy with `core.ClipboardCopyText(target)` and menu availability with
 `core.ClipboardCanCopy(target)`. DataGrid supplies `core.ClipboardCopySource`

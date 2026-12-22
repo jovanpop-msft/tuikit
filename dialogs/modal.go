@@ -46,6 +46,7 @@ type ModalDialog struct {
 	sbDragging     bool
 	buttonGroup    *widgets.ButtonGroup
 	buttonDispatch int
+	taskProgress   *TaskProgress
 
 	// kind picks the box's colours: a dialog's, an alert's (set by
 	// NewAlertDialog) or a text dialog's (set by NewTextDialog).

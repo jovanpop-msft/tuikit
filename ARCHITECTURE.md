@@ -553,8 +553,15 @@ focus. Hide, resize and keys retire held input without resetting row state;
 Show starts a new interaction, including when a callback reopens the dialog.
 With `Buttons == nil`, SetButtonGroup supplies actual stable-ID actions and
 their default, cancel and leave policies. The legacy label/index API remains.
-FooterRows reserves caller-owned status content. DrawContent and DrawOverlay
-keep that content below open popups without moving application status policy.
+FooterRows reserves caller-owned content. StatusRows reserves a wrapped,
+bottom-aligned status from StatusFrame above it; the legacy StatusLine remains
+available. Custom modal bodies can use the same status layout and rendering.
+DrawContent and DrawOverlay keep normal footer content below open popups.
+ShowTaskProgress temporarily replaces the form with a percentage task view
+and owns its Hide/Cancel/Close actions and input until dismissal. The caller
+starts and tracks the task; hiding never cancels it. The modal owns the
+attachment, so moving the view restores the old modal's regular footer.
+SetButtonGroup during progress sets the footer to restore when progress ends.
 `DefaultButton` picks the legacy default: what Enter on a field presses and
 where the footer starts. `FocusRow`, like `FocusField`, takes focus back from
 the footer for a validation failure.

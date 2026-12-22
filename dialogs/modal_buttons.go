@@ -8,7 +8,14 @@ import (
 
 // SetButtonGroup binds the actual retained action group to the modal footer.
 // The modal remains the authority for fresh presses and showing lifetime.
+// While task progress is attached, the replacement takes effect on detach.
 func (d *ModalDialog) SetButtonGroup(group *widgets.ButtonGroup) {
+	if p := d.taskProgress; p != nil {
+		if group != p.buttons {
+			p.previous = group
+		}
+		return
+	}
 	if d.buttonGroup != nil {
 		d.buttonGroup.CancelMouseDrag()
 	}
