@@ -62,7 +62,7 @@ func (e *Editor) Draw(s tcell.Screen) {
 
 		spec := lineRow{
 			x: contentX, y: y, w: contentW, fromCol: e.scrollCol,
-			line: line, endRune: len(line),
+			line: line, tabs: e.doc.tabs, endRune: len(line),
 			def: bgStyle, sel: selStyle,
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(lineIdx), matchStyle: matchStyle,
@@ -98,6 +98,8 @@ type lineRow struct {
 	fromCol int
 
 	line []rune
+	// tabs is the document's tab width.
+	tabs tabCols
 	// endRune bounds the drawn text: runes at or past it are treated as
 	// past-end-of-line, so a wrap segment stops at its own end instead of bleeding
 	// into the next.
@@ -231,13 +233,13 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 	// Skip whatever lies entirely left of the window. Past the end, i is the virtual
 	// position at fromCol, never pulled back to n: that drew a selected line break
 	// scrolled off to the left at the window's edge.
-	i, col := core.ClusterAtColumn(line, r.fromCol)
+	i, col := r.tabs.clusterAtColumn(line, r.fromCol)
 
 	sx := 0
 	// A wide cluster straddling the left edge shows only its right-hand cell, not a
 	// glyph: blank it.
 	if i < n && col < r.fromCol {
-		end, cw := core.GraphemeAt(line, i)
+		end, cw := r.tabs.graphemeAt(line, i)
 		st := r.styleForRune(i)
 		for c := r.fromCol; c < col+cw && sx < r.w; c++ {
 			core.PutRune(s, r.x+sx, r.y, ' ', st)
@@ -258,7 +260,7 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 		}
 		j, cw := i+1, 1
 		if !core.LoneASCII(line, i) {
-			j, cw = core.GraphemeAt(line, i)
+			j, cw = r.tabs.graphemeAt(line, i)
 		}
 		if cw == 0 {
 			// Combining marks with no base drawn in this window (the line's first runes) have
@@ -274,7 +276,11 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 			}
 			break
 		}
-		if j == i+1 {
+		if line[i] == '\t' {
+			for c := range cw {
+				core.PutRune(s, r.x+sx+c, r.y, ' ', st)
+			}
+		} else if j == i+1 {
 			core.PutRune(s, r.x+sx, r.y, line[i], st)
 		} else {
 			// The whole cluster in one cell write, so the terminal joins it.
@@ -432,7 +438,7 @@ func (e *Editor) cursorLineScreenPos(col int) (x, y int) {
 	contentX := e.rect.X + e.gutterWidth()
 	line := e.cursorLine()
 	if !e.wrapMode {
-		return contentX + core.ColumnOfRune(line, col) - e.scrollCol, e.rect.Y + e.cursorRow - e.scrollRow
+		return contentX + e.doc.tabs.columnOfRune(line, col) - e.scrollCol, e.rect.Y + e.cursorRow - e.scrollRow
 	}
 	vls := e.buildVisualLines(e.wrapWidth())
 	vi := visualIndexForCursor(vls, e.cursorRow, e.cursorCol)
@@ -440,7 +446,7 @@ func (e *Editor) cursorLineScreenPos(col int) (x, y int) {
 	if vi < len(vls) {
 		start = vls[vi].start
 	}
-	x = contentX + core.ColumnOfRune(line, max(col, start)) - core.ColumnOfRune(line, start)
+	x = contentX + e.doc.tabs.columnOfRune(line, max(col, start)) - e.doc.tabs.columnOfRune(line, start)
 	return x, e.rect.Y + vi - e.scrollRow
 }
 
@@ -498,8 +504,8 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 
 		spec := lineRow{
 			x: contentX, y: y, w: contentW,
-			fromCol: core.ColumnOfRune(line, vl.start),
-			line:    line, endRune: vl.end,
+			fromCol: e.doc.tabs.columnOfRune(line, vl.start),
+			line:    line, tabs: e.doc.tabs, endRune: vl.end,
 			def: bgStyle, sel: selStyle,
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(vl.row), matchStyle: matchStyle,
@@ -530,7 +536,7 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 		screenRow := vi - e.scrollRow
 		if vi < len(vls) && screenRow >= 0 && screenRow < e.rect.H {
 			line := e.doc.Line(vls[vi].row)
-			curX := contentX + core.RunesWidth(line[vls[vi].start:min(e.cursorCol, len(line))])
+			curX := contentX + e.doc.tabs.runesWidth(line[vls[vi].start:min(e.cursorCol, len(line))])
 			// A space hanging off a full row (wrapSegments) fills the caret's reserved
 			// column: after it, at the line's end, the caret stays on that column.
 			curX = min(curX, contentX+contentW-1)

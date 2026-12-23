@@ -181,9 +181,8 @@ func (e *Editor) MoveLinesDown() {
 }
 
 // DefaultIndentWidth is how many spaces IndentLines and the Tab key insert in an
-// Editor whose width has not been set. Tabs are never inserted, only converted
-// away by DedentLines/dedentAmount, since Editor's rendering has no tab-stop
-// expansion. A host that keeps its own default indent width (e.g. in its
+// Editor whose width has not been set. The Tab key never inserts a tab. A tab already
+// in the text is drawn this many columns wide. A host that keeps its own default indent width (e.g. in its
 // configuration) must keep it equal to this one.
 const DefaultIndentWidth = 4
 
@@ -209,10 +208,10 @@ func SetDefaultIndentWidth(n int) {
 const MaxIndentWidth = 16
 
 // SetIndentWidth sets how many spaces Tab, IndentLines, DedentLines and tab
-// expansion use in this editor. Values outside 1..MaxIndentWidth are ignored.
+// expansion use in this editor, and how many columns a kept tab is drawn as. Values outside 1..MaxIndentWidth are ignored.
 //
-// Call it at construction, before any SetText: SetText expands tabs at the current
-// width, and a caller that snapshots Text() afterwards to detect edits would
+// Call it at construction, before any SetText: SetText expands code tabs
+// (SetTabExpansion) at the current width, and a caller that snapshots Text() afterwards to detect edits would
 // read a later width change as a user edit. Changing the width at
 // runtime deliberately does not re-expand existing text.
 func (e *Editor) SetIndentWidth(n int) {
@@ -220,17 +219,11 @@ func (e *Editor) SetIndentWidth(n int) {
 		return
 	}
 	e.indentWidth = n
+	e.doc.setTabWidth(n)
 }
 
 // IndentWidth returns the editor's indent width in spaces.
 func (e *Editor) IndentWidth() int { return e.indentWidth }
-
-// expandTabs replaces every literal tab in text with e.indentWidth spaces so
-// loaded or pasted content renders like typed indentation (a raw tab would draw
-// as one narrow column).
-func (e *Editor) expandTabs(text string) string {
-	return strings.ReplaceAll(text, "\t", strings.Repeat(" ", e.indentWidth))
-}
 
 // SetIndentRule sets a language's smart-indent rule: Enter calls rule with the
 // text left of the cursor, trailing blanks trimmed and never empty, and indents
@@ -256,8 +249,7 @@ func (e *Editor) smartIndentBonus() int {
 // leadingIndentForNewLine reports how many leading whitespace runes the cursor's
 // line starts with, clamped to the cursor column so splitting inside the
 // indentation copies only what is left of the cursor (SSMS's smart indenting).
-// Tabs can't occur in the buffer (expandTabs) but one counts as a rune anyway,
-// mirroring dedentAmount.
+// A tab counts as one rune, mirroring dedentAmount.
 func (e *Editor) leadingIndentForNewLine() int {
 	if e.cursorRow < 0 || e.cursorRow >= e.doc.Len() {
 		return 0
@@ -328,7 +320,7 @@ func (e *Editor) DedentLines() {
 }
 
 // dedentAmount reports how many leading runes DedentLines should strip: one
-// leading tab (content from before tabs were converted, or pasted in), else up to
+// leading tab (kept in the text; see SetTabExpansion), else up to
 // e.indentWidth leading spaces.
 func (e *Editor) dedentAmount(line []rune) int {
 	if len(line) > 0 && line[0] == '\t' {
@@ -515,7 +507,9 @@ func (e *Editor) ReplaceText(text string) bool {
 	if e.readOnly {
 		return false
 	}
-	if !e.replaceLines(0, e.doc.Len(), e.splitText(text)) {
+	lines := e.splitText(text)
+	e.expandNewLines(0, lines)
+	if !e.replaceLines(0, e.doc.Len(), lines) {
 		return false
 	}
 	e.selecting, e.selBlock = false, false
@@ -567,6 +561,7 @@ func (e *Editor) ReplaceSelectedLines(text string) bool {
 	}
 	sr, er := e.affectedLineRange()
 	lines := e.splitText(text)
+	e.expandNewLines(sr, lines)
 	if !e.replaceLines(sr, er-sr+1, lines) {
 		return false
 	}

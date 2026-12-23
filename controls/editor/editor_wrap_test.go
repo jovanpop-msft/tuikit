@@ -72,6 +72,7 @@ func TestBuildVisualLinesMatchesTheUnbufferedForm(t *testing.T) {
 	for name, doc := range wrapTestDocs() {
 		for _, w := range []int{1, 2, 3, 7, 10, 40, 200} {
 			e := NewEditor(nil)
+			e.SetIndentWidth(1) // the reference counts a tab as one column
 			e.SetText(doc)
 			got := e.buildVisualLines(w)
 			want := referenceVisualLines(e.doc.Lines(), w)

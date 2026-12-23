@@ -1298,7 +1298,10 @@ tuikit/
 │               Document through LineStateAt; Enter's extra indent is
 │               SetIndentRule's; editor_pairs.go (SetPairFinder: the token
 │               at the caret and its partner, found by the host);
-│               editor_underline.go (SetUnderliner: spans the host questions)
+│               editor_underline.go (SetUnderliner: spans the host questions);
+│               editor_tabs.go (SetTabExpansion: tabs in code become spaces,
+│               tabs in the spans the host calls data stay; the width helpers
+│               all document text is measured with)
 ├── charts/     Terminal charts from generic series data
 │             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
 │               hit replacement, scrollbars/input and ordered readout callback),

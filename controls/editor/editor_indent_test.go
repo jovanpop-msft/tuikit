@@ -142,6 +142,7 @@ func TestSetIndentWidthDrivesTabIndentAndDedent(t *testing.T) {
 func TestSetIndentWidthDrivesTabExpansion(t *testing.T) {
 	e := NewEditor(nil)
 	e.SetIndentWidth(2)
+	e.SetTabExpansion(quotedSpans)
 	e.SetText("\tSELECT 1")
 	if got, want := e.Text(), "  SELECT 1"; got != want {
 		t.Fatalf("SetText: Text() = %q, want %q", got, want)

@@ -6,7 +6,8 @@
 //     (editor_actions.go), selection (editor_selection.go), column selection
 //     and its rectangular clipboard (editor_block.go), undo (editor_undo.go),
 //     the one search engine for Find/Replace (editor_search.go) and the
-//     completion popup (editor_completion.go)
+//     completion popup (editor_completion.go), tabs kept as data or expanded
+//     as code (editor_tabs.go)
 //   - Document — the buffer, the one text-mutation chokepoint; its version
 //     counter keys the syntax/wrap/width caches (document.go)
 //   - LineBuffer — builds a Document off the UI goroutine (line_buffer.go)
@@ -16,7 +17,7 @@
 //     highlighters (xml_highlighter.go, json_highlighter.go)
 //
 // A host language plugs in through SetHighlighter, LineStateAt, SetIndentRule,
-// SetWordStart and SetCompletionTrigger; nothing here knows any language.
+// SetWordStart, SetCompletionTrigger and SetTabExpansion; nothing here knows any language.
 //
 // The package depends on core and theme only, never on controls: controls'
 // ValueViewer embeds an Editor, not the other way round.

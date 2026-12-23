@@ -249,6 +249,10 @@ type Editor struct {
 	// SetIndentWidth for why it must be set before any SetText.
 	indentWidth int
 
+	// dataSpans tells which tabs are data, not code to expand; nil keeps them all
+	// (see SetTabExpansion).
+	dataSpans DataSpans
+
 	// indentRule, if set, adds indent levels on Enter; see SetIndentRule.
 	indentRule func(left string) int
 
@@ -490,15 +494,17 @@ func writeRunes(sb *strings.Builder, runes []rune) {
 // SelectedText panic, and a stale undo step restores text never typed into this
 // document.
 func (e *Editor) SetText(text string) {
-	e.doc.setLines(e.splitText(text))
+	lines := e.splitText(text)
+	e.expandNewLines(0, lines)
+	e.doc.setLines(lines)
 	e.resetForNewText()
 }
 
 // splitText turns text into document lines the way every whole-text entry point
-// stores them: tabs expanded, line endings folded (normalizeEOL), one []rune
-// per line.
+// stores them: line endings folded (normalizeEOL), one []rune per line. Its
+// callers then expand the code tabs (expandNewLines).
 func (e *Editor) splitText(text string) [][]rune {
-	parts := strings.Split(normalizeEOL(e.expandTabs(text)), "\n")
+	parts := strings.Split(normalizeEOL(text), "\n")
 	lines := make([][]rune, len(parts))
 	for i, p := range parts {
 		lines[i] = []rune(p)
@@ -514,7 +520,12 @@ func (e *Editor) SetLineBuffer(b *LineBuffer) {
 	if b.Len() == 0 {
 		e.doc.setLines([][]rune{{}})
 	} else {
-		e.doc.setMeasuredLines(b.lines, b.lineW, b.maxW)
+		e.expandNewLines(0, b.lines)
+		if e.dataSpans == nil && b.tabs == e.doc.tabs {
+			e.doc.setMeasuredLines(b.lines, b.lineW, b.maxW)
+		} else {
+			e.doc.setLines(b.lines) // measured with other tabs
+		}
 	}
 	e.resetForNewText()
 }
@@ -539,6 +550,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 	k := 0
 	if text != "" {
 		lines := e.splitText(text)
+		e.expandNewLines(0, lines)
 		k = len(lines)
 
 		// Wrapped, scrollRow counts visual rows: pin the logical line and column
@@ -637,7 +649,7 @@ func (e *Editor) cursorLine() []rune {
 // cursorDisplayCol is the terminal column of the caret within its line: what
 // scrolling, the caret's x and desiredCol work in.
 func (e *Editor) cursorDisplayCol() int {
-	return core.ColumnOfRune(e.cursorLine(), e.cursorCol)
+	return e.doc.tabs.columnOfRune(e.cursorLine(), e.cursorCol)
 }
 
 func (e *Editor) cursorClusterWidth(col int) int {
@@ -645,8 +657,8 @@ func (e *Editor) cursorClusterWidth(col int) int {
 	if e.cursorCol >= len(line) {
 		return 1
 	}
-	start := core.RuneIndexAtColumn(line, col)
-	_, width := core.GraphemeAt(line, start)
+	start := e.doc.tabs.runeIndexAtColumn(line, col)
+	_, width := e.doc.tabs.graphemeAt(line, start)
 	return max(1, width)
 }
 

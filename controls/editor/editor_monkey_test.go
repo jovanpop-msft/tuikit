@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -325,7 +324,7 @@ func (m *editorMonkey) check() error {
 
 // checkBlockRectangular reports a block selection whose rows don't cover the
 // same display columns: each row's span must reach the block's edges (clamped to
-// the row's width) and pass them by at most a wide glyph straddling one. A
+// the row's width) and pass them by at most a wide glyph or a tab straddling one. A
 // zero-width block must be empty on every row.
 func checkBlockRectangular(e *Editor) error {
 	loX, hiX := e.blockXBounds()
@@ -336,15 +335,17 @@ func checkBlockRectangular(e *Editor) error {
 			return fmt.Errorf("block row %d not in the selection", row)
 		}
 		line := e.doc.Line(row)
-		w := core.RunesWidth(line)
-		sx, ex := core.ColumnOfRune(line, lo), core.ColumnOfRune(line, hi)
+		w := e.doc.tabs.runesWidth(line)
+		sx, ex := e.doc.tabs.columnOfRune(line, lo), e.doc.tabs.columnOfRune(line, hi)
+		// How far past an edge a straddling cluster reaches: a wide glyph, or a tab.
+		over := max(1, int(e.doc.tabs)-1)
 		if hiX == loX { // a zero-width caret: empty on every row, at its column or a straddling glyph's start
-			if lo != hi || sx > min(loX, w) || sx < min(loX, w)-1 {
+			if lo != hi || sx > min(loX, w) || sx < min(loX, w)-over {
 				return fmt.Errorf("zero-width block row %d %q covers columns [%d,%d), caret is at %d", row, string(line), sx, ex, loX)
 			}
 			continue
 		}
-		if sx > min(loX, w) || ex < min(hiX, w) || sx < min(loX, w)-1 || ex > max(hiX+1, sx) {
+		if sx > min(loX, w) || ex < min(hiX, w) || sx < min(loX, w)-over || ex > max(hiX+over, sx) {
 			return fmt.Errorf("block row %d %q covers columns [%d,%d), block is [%d,%d)", row, string(line), sx, ex, loX, hiX)
 		}
 	}
@@ -373,6 +374,9 @@ func runEditorMonkey(t *testing.T, seed uint64) {
 		r: rand.New(rand.NewPCG(seed, 0x6d6f6e6b6579)),
 		e: NewEditor(nil),
 		s: tuikittest.NewScreen(40, 14),
+	}
+	if seed%2 == 1 {
+		m.e.SetTabExpansion(quotedSpans)
 	}
 	m.e.SetText(monkeyText)
 	m.e.SetLineComment("--")

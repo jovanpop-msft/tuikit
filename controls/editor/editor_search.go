@@ -703,7 +703,7 @@ func (s *editorSearch) replacementFor(m searchMatch, line lineSubmatches) (repl 
 // one Ctrl+Z per occurrence.
 func (e *Editor) replaceMatch(m searchMatch, repl string) {
 	line := e.doc.Line(m.row)
-	pieces := strings.Split(normalizeEOL(e.expandTabs(repl)), "\n")
+	pieces := strings.Split(normalizeEOL(repl), "\n")
 	head, tail := line[:m.startCol], line[m.endCol:]
 
 	rows := make([][]rune, len(pieces))
@@ -720,6 +720,11 @@ func (e *Editor) replaceMatch(m searchMatch, repl string) {
 		e.doc.setLine(m.row, rows[0])
 	} else {
 		e.doc.replaceRange(m.row, 1, rows)
+	}
+	if last == 0 {
+		lastLen = e.expandInserted(m.row, m.startCol, m.row, m.startCol+lastLen) - m.startCol
+	} else {
+		lastLen = e.expandInserted(m.row, m.startCol, m.row+last, lastLen)
 	}
 	e.search.scopeAfterReplace(m, last, lastLen, e.doc.Version())
 

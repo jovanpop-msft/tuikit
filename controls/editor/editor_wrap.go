@@ -29,7 +29,7 @@ type wrapSegment struct {
 // Columns, not rune counts: a CJK segment holds half as many runes as ASCII.
 // Appends rather than returning a slice so buildVisualLines can build the whole
 // document into one reused buffer (Editor.vlScratch).
-func wrapSegments(dst []wrapSegment, line []rune, w int) []wrapSegment {
+func wrapSegments(dst []wrapSegment, line []rune, w int, tabs tabCols) []wrapSegment {
 	if w < 1 {
 		w = 1
 	}
@@ -46,7 +46,7 @@ func wrapSegments(dst []wrapSegment, line []rune, w int) []wrapSegment {
 		for end < n {
 			next, cw := end+1, 1
 			if !core.LoneASCII(line, end) {
-				next, cw = core.GraphemeAt(line, end)
+				next, cw = tabs.graphemeAt(line, end)
 			}
 			if width+cw > w {
 				if end > start && isWrapSpace(line, end, next) {
@@ -129,7 +129,7 @@ func (e *Editor) buildVisualLines(w int) []visualLine {
 	}
 	e.vlScratch = e.vlScratch[:0]
 	for li, line := range e.doc.Lines() {
-		e.segScratch = wrapSegments(e.segScratch[:0], line, w)
+		e.segScratch = wrapSegments(e.segScratch[:0], line, w, e.doc.tabs)
 		for _, seg := range e.segScratch {
 			e.vlScratch = append(e.vlScratch, visualLine{row: li, start: seg.start, end: seg.end})
 		}
@@ -147,7 +147,7 @@ func (e *Editor) rewrapSpan(w, row, oldN, newN int) {
 	i1 := firstVisualOfRow(e.vlScratch, row+oldN)
 	e.vlSplice = e.vlSplice[:0]
 	for li := row; li < row+newN; li++ {
-		e.segScratch = wrapSegments(e.segScratch[:0], e.doc.Line(li), w)
+		e.segScratch = wrapSegments(e.segScratch[:0], e.doc.Line(li), w, e.doc.tabs)
 		for _, seg := range e.segScratch {
 			e.vlSplice = append(e.vlSplice, visualLine{row: li, start: seg.start, end: seg.end})
 		}
@@ -215,7 +215,7 @@ func (e *Editor) moveVisualRows(delta int) {
 	vi := visualIndexForCursor(vls, e.cursorRow, e.cursorCol)
 	cur := vls[vi]
 	line := e.doc.Line(cur.row)
-	x := core.ColumnOfRune(line, e.cursorCol) - core.ColumnOfRune(line, cur.start)
+	x := e.doc.tabs.columnOfRune(line, e.cursorCol) - e.doc.tabs.columnOfRune(line, cur.start)
 	g := e.wrapGoal
 	if g.set && g.row == e.cursorRow && g.col == e.cursorCol && g.version == e.doc.Version() {
 		x = g.x
@@ -229,7 +229,7 @@ func (e *Editor) moveVisualRows(delta int) {
 	}
 	t := vls[ti]
 	tl := e.doc.Line(t.row)
-	col := clampToVisualRow(vls, ti, t.start+core.RuneIndexAtColumn(tl[t.start:t.end], x))
+	col := clampToVisualRow(vls, ti, t.start+e.doc.tabs.runeIndexAtColumn(tl[t.start:t.end], x))
 	e.cursorRow, e.cursorCol = t.row, col
 	e.wrapGoal = wrapGoal{row: t.row, col: col, x: x, version: e.doc.Version(), set: true}
 }
@@ -245,7 +245,7 @@ func (e *Editor) wrappedPosAt(vls []visualLine, mx, my, contentX int) (row, col 
 	// The click's x is a terminal column within the segment; converting it back to a
 	// rune index stops a wide character earlier in the segment misplacing the caret.
 	line := e.doc.Line(vl.row)
-	col = vl.start + core.RuneIndexAtColumn(line[vl.start:vl.end], max(0, mx-contentX))
+	col = vl.start + e.doc.tabs.runeIndexAtColumn(line[vl.start:vl.end], max(0, mx-contentX))
 	return vl.row, clampToVisualRow(vls, vi, col)
 }
 

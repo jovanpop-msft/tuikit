@@ -932,12 +932,13 @@ func TestEditorCompletionCommitSplitsNewlines(t *testing.T) {
 	}
 }
 
-// A tab in a completion Text expands to IndentWidth spaces, as a pasted or
-// typed one does.
+// A code tab in a completion Text expands to IndentWidth spaces, as a pasted
+// one does.
 func TestEditorCompletionCommitExpandsTabs(t *testing.T) {
 	e := newTestEditor("x ab")
 	e.SetIndentWidth(4)
 	e.SetCompletionProvider(fixedCompletionProvider(CompletionItem{Text: "a\tb", Label: "a b"}))
+	e.SetTabExpansion(quotedSpans)
 	e.cursorRow, e.cursorCol = 0, 4
 	e.HandleKey(tuikittest.Rune(' ', tcell.ModCtrl))
 	if got := e.Text(); got != "x a    b" {
