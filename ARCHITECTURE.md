@@ -982,6 +982,9 @@ own slot while that keeps the ID, else the first), asks the row's current
 Disabled and Reason, and is inert, without its shortcut, while none has it.
 An item without an ID stays positional, as before IDs (`OverflowMenu`).
 `RunID(id)` runs the first cell with the ID through RunCell.
+`ToolCell.LiveID` computes the ID at each use, for a cell whose target changes
+in place. A press or Enter runs the command last drawn there by the same IDs, so
+a change that lands before the next frame cannot swap the command under it.
 A menu row clips a note, and draws a shortcut or ▸ only with one column of
 gap after the label.
 `ShowMenu(menu, cell, fallback, items)` pops a cell's own menu at `MenuAnchor`.

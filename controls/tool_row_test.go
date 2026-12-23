@@ -1985,3 +1985,85 @@ func TestToolRowRunID(t *testing.T) {
 		t.Errorf("withheld cell: ran %q, status %q; want no run and its reason", ran, said)
 	}
 }
+
+// TestToolRowPressRunsThePaintedCommand: a cell replaced or moved after the last
+// frame is pressed as drawn. The command on screen runs where it now is, or
+// nothing runs; the cell that took its place never does.
+func TestToolRowPressRunsThePaintedCommand(t *testing.T) {
+	r := core.Rect{W: 40, H: 1}
+	var ran []string
+	cell := func(id, label string) ToolCell {
+		return ToolCell{ID: id, Label: label, Action: func() { ran = append(ran, label) }}
+	}
+	stop, start, plain := cell("stop", "Stop"), cell("start", "Start"), cell("", "Plain")
+	for _, c := range []struct {
+		name          string
+		painted, live []ToolCell
+		want          []string
+	}{
+		{"unchanged", []ToolCell{stop}, []ToolCell{stop}, []string{"Stop"}},
+		{"replaced", []ToolCell{stop}, []ToolCell{start}, nil},
+		{"moved", []ToolCell{stop, start}, []ToolCell{start, stop}, []string{"Stop"}},
+		{"named over unnamed", []ToolCell{plain}, []ToolCell{start}, nil},
+		{"unnamed", []ToolCell{plain}, []ToolCell{cell("", "Other")}, []string{"Other"}},
+		{"never drawn", nil, []ToolCell{start}, []string{"Start"}},
+	} {
+		for _, key := range []bool{false, true} {
+			ran = nil
+			tr := &ToolRow{Cells: slices.Clone(c.painted)}
+			if c.painted != nil {
+				tr.Layout(r, "")
+				tr.Draw(tuikittest.NewScreen(40, 1), r, nil, false)
+			}
+			tr.Cells = slices.Clone(c.live)
+			tr.Layout(r, "")
+			if key {
+				tr.Focus(true)
+				tr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+			} else if !tr.Press(r, 2, 0, nil, r) {
+				t.Errorf("%s: the press was not claimed", c.name)
+			}
+			if !slices.Equal(ran, c.want) {
+				t.Errorf("%s (key %v): ran %v, want %v", c.name, key, ran, c.want)
+			}
+		}
+	}
+}
+
+// TestToolRowLiveIDFollowsTheTarget: a cell acting on a selection stays in
+// place while its target changes; the painted cell and an open More item for
+// the old target are inert without the host touching the cell.
+func TestToolRowLiveIDFollowsTheTarget(t *testing.T) {
+	target, ran := "a", ""
+	tr := newTestToolRow("First action", "Track")
+	tr.Cells[1].LiveID = func() string { return "track:" + target }
+	tr.Cells[1].Action = func() { ran = target }
+
+	wide := core.Rect{W: 40, H: 1}
+	tr.Layout(wide, "")
+	tr.Draw(tuikittest.NewScreen(40, 1), wide, nil, false)
+	x := tr.Cells[1].Rect.X
+	target = "b"
+	if tr.Press(wide, x, 0, nil, wide); ran != "" {
+		t.Errorf("a press on the cell painted for a acted on %q", ran)
+	}
+	target = "a"
+	if tr.Press(wide, x, 0, nil, wide); ran != "a" {
+		t.Errorf("a press on the current target ran %q, want a", ran)
+	}
+
+	ran = ""
+	narrow := core.Rect{W: 12, H: 1}
+	tr.Layout(narrow, "")
+	var menu recordingMenu
+	tr.OverflowMenu(&menu, narrow)
+	item := menu.items[len(menu.items)-1]
+	target = "b"
+	if item.Action(); item.enabled() || ran != "" {
+		t.Errorf("the open item for a is enabled %v and acted on %q", item.enabled(), ran)
+	}
+	target = "a"
+	if item.Action(); !item.enabled() || ran != "a" {
+		t.Errorf("the item for the current target: enabled %v, ran %q", item.enabled(), ran)
+	}
+}

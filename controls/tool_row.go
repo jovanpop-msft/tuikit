@@ -74,8 +74,23 @@ type ToolCell struct {
 	// open More item can take the Disabled state of an in-place replacement.
 	ID string
 
+	// LiveID, when set, supplies the ID in ID's place, asked at each use. For a
+	// cell that stays in place while what it acts on changes (a toggle, an action
+	// on the selected row): name the command and its target, and a menu item or
+	// painted cell for the old target is inert even before the host rebuilds
+	// its cells.
+	LiveID func() string
+
 	// shown is the label Layout chose to draw (Label or one of Shorts).
 	shown string
+}
+
+// id is the cell's command name now: LiveID's answer, else ID.
+func (c ToolCell) id() string {
+	if c.LiveID != nil {
+		return c.LiveID()
+	}
+	return c.ID
 }
 
 // text is the label Draw paints: the one Layout chose, else Label.
@@ -160,6 +175,14 @@ type ToolRow struct {
 	rect         core.Rect
 	focused      bool
 	focus        int
+	painted      []paintedCell // what the last Draw put on screen
+}
+
+// paintedCell is one cell as last drawn: where, and the command it named.
+type paintedCell struct {
+	index int
+	rect  core.Rect
+	id    string
 }
 
 // Focus sets keyboard ownership without changing the retained cell.
@@ -255,8 +278,30 @@ func (tr *ToolRow) HandleKey(ev *tcell.EventKey) bool {
 func (tr *ToolRow) activateFocused() {
 	if tr.focus == -1 {
 		tr.OverflowMenu(tr.Menu, tr.rect)
-	} else {
-		tr.RunCell(tr.focus)
+		return
+	}
+	for _, p := range tr.painted {
+		if p.index == tr.focus {
+			tr.runPainted(p.id, tr.focus)
+			return
+		}
+	}
+	tr.RunCell(tr.focus)
+}
+
+// runPainted acts on a cell the user saw naming command id, where live cell i
+// (-1 for none) is now: it runs the live cell of that ID, wherever it moved,
+// and nothing when none has it. A cell painted without an ID runs cell i,
+// unless that one has an ID and so is another command.
+func (tr *ToolRow) runPainted(id string, i int) {
+	if id != "" {
+		i = tr.cellWithID(id, i)
+	} else if i >= 0 && tr.Cells[i].id() != "" {
+		return
+	}
+	if i >= 0 {
+		tr.focus = i
+		tr.RunCell(i)
 	}
 }
 
@@ -544,7 +589,7 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 		}
 	}
 	items := snapshot.OverflowItems(nil, nil, snapshot.RunCell)
-	if slices.ContainsFunc(snapshot.Hidden, func(i int) bool { return snapshot.Cells[i].ID != "" }) {
+	if slices.ContainsFunc(snapshot.Hidden, func(i int) bool { return snapshot.Cells[i].id() != "" }) {
 		disabled := func(i int) bool {
 			if tr.Disabled != nil {
 				return tr.Disabled(i)
@@ -559,7 +604,7 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 		}
 		live := tr.OverflowItems(disabled, reason, tr.RunCell)
 		for k, i := range snapshot.Hidden {
-			if snapshot.Cells[i].ID != "" {
+			if snapshot.Cells[i].id() != "" {
 				items[k] = live[k]
 			}
 		}
@@ -580,6 +625,11 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 // A host with its own control on the
 // row (a filter field) tests that first.
 //
+// State can change between a frame and the press on it, so a cell with an ID
+// (ToolCell.ID, LiveID) is pressed as last drawn: the press runs the command
+// painted under the pointer, or nothing once no live cell has it. Cells without
+// IDs, and a row not drawn yet, are pressed as they are now.
+//
 // More is tested before the cells. Layout never overlaps them, but a press
 // on More must open the menu even if a host moved a rect by hand, and owning
 // the order here is what keeps the hosts from disagreeing about it.
@@ -587,12 +637,25 @@ func (tr *ToolRow) Press(r core.Rect, mx, my int, menu MenuShower, fallback core
 	if r.H != 1 || !r.Contains(mx, my) {
 		return false
 	}
-	if !tr.More.Rect.IsZero() && tr.More.Rect.Contains(mx, my) {
+	painted := ""
+	for _, p := range tr.painted {
+		if p.rect.Contains(mx, my) {
+			painted = p.id
+			break
+		}
+	}
+	i := tr.CellAt(mx, my)
+	switch {
+	case painted != "":
+		tr.runPainted(painted, i)
+	case !tr.More.Rect.IsZero() && tr.More.Rect.Contains(mx, my):
 		tr.focus = -1
 		tr.OverflowMenu(menu, fallback)
-	} else if i := tr.CellAt(mx, my); i >= 0 {
+	case i >= 0 && len(tr.painted) == 0:
 		tr.focus = i
 		tr.RunCell(i)
+	case i >= 0:
+		tr.runPainted("", i)
 	}
 	return true
 }
@@ -915,7 +978,15 @@ func (tr *ToolRow) cellByID(id string) int {
 	if id == "" {
 		return -1
 	}
-	return slices.IndexFunc(tr.Cells, func(c ToolCell) bool { return c.ID == id })
+	return slices.IndexFunc(tr.Cells, func(c ToolCell) bool { return c.id() == id })
+}
+
+// cellWithID is i while cell i has id, else cellByID.
+func (tr *ToolRow) cellWithID(id string, i int) int {
+	if i >= 0 && i < len(tr.Cells) && tr.Cells[i].id() == id {
+		return i
+	}
+	return tr.cellByID(id)
 }
 
 // ShowMenu pops items on menu for cell i, at MenuAnchor(i, fallback). A nil
@@ -969,15 +1040,10 @@ func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) strin
 		if tr.Cells[i].Gate != nil {
 			item.NoteText = func() string { return reason(i) }
 		}
-		if id := tr.Cells[i].ID; id != "" {
+		if id := tr.Cells[i].id(); id != "" {
 			// at is the live cell of the ID (OverflowMenu), or -1 while none
 			// has it; the item is then inert and draws no shortcut.
-			at := func() int {
-				if i < len(tr.Cells) && tr.Cells[i].ID == id {
-					return i
-				}
-				return tr.cellByID(id)
-			}
+			at := func() int { return tr.cellWithID(id, i) }
 			item.Enabled = func() bool { j := at(); return j >= 0 && !disabled(j) }
 			item.NoteText = func() string {
 				if j := at(); j >= 0 {
@@ -1091,10 +1157,15 @@ func (tr *ToolRow) drawStyled(s tcell.Screen, r core.Rect, barStyle, cellStyle, 
 	}
 	disabled = tr.disabledFn(disabled)
 	core.FillRect(s, r, ' ', barStyle)
+	tr.painted = nil
+	if !tr.More.Rect.IsZero() {
+		tr.painted = append(tr.painted, paintedCell{index: -1, rect: tr.More.Rect})
+	}
 	for i, c := range tr.Cells {
 		if c.Rect.IsZero() {
 			continue
 		}
+		tr.painted = append(tr.painted, paintedCell{index: i, rect: c.Rect, id: c.id()})
 		style := cellStyle
 		switch {
 		case disabled(i):
