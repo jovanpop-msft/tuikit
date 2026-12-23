@@ -82,7 +82,8 @@ type CellForegroundSource interface {
 }
 
 // colWidthSampleRows caps how many rows computeColWidths inspects, so sizing
-// columns never scans a million-row source.
+// columns never scans a million-row source. Rows past it are measured as they
+// scroll into view (measureVisibleRows).
 const colWidthSampleRows = 200
 
 // defaultMaxCellWidth caps the width a column is *given* unless SetMaxCellWidth
@@ -113,6 +114,13 @@ type DataGrid struct {
 	// and fill — computeColWidths's sampling, kept so reapplyColWidths can
 	// redo the rest without rescanning rows.
 	naturalWidths []int
+	// scrolledWidths is, per column, the widest cell measureVisibleRows met
+	// past the sample, so a relayout does not narrow what scrolling widened.
+	// Nil when nothing was measured.
+	scrolledWidths []int
+	// sampledRows is how many leading rows computeColWidths measured;
+	// measuredLo..measuredHi (exclusive) the view measureVisibleRows last did.
+	sampledRows, measuredLo, measuredHi int
 
 	// widthsDirty defers a RefreshColumnWidths request to the next Draw.
 	widthsDirty bool
@@ -468,6 +476,7 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	// The dragged widths belong to the old columns; this result set's column 2
 	// is unrelated to the last one's.
 	g.colWidthOverride = nil
+	g.forgetScrolledWidths()
 	g.computeColWidths()
 }
 
@@ -596,6 +605,9 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	}
 	g.restoreOverrideWidths(moved)
 	g.SetScroll(scrollRow, survivingCol(cm, scrollCol))
+	// Before the column scroll is judged: at the sample's narrower widths every
+	// column may fit, and each live refresh would throw the scroll away.
+	g.measureVisibleRows()
 	g.dropNeedlessColScroll()
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
 	g.restoreParentFocus(parentFocused)

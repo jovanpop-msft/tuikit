@@ -850,6 +850,19 @@ func (g *DataGrid) ensureVisible(dataH int) {
 	}
 }
 
+// cursorColShown reports whether the cell cursor's column is wholly in view, by
+// ensureVisibleCol's measure.
+func (g *DataGrid) cursorColShown() bool {
+	if !g.cellCursor || g.selCol < g.scrollCol || g.selCol >= len(g.colWidths) {
+		return false
+	}
+	w := 0
+	for _, cw := range g.colWidths[g.scrollCol : g.selCol+1] {
+		w += cw
+	}
+	return w <= g.rect.W-g.gutterWidth()
+}
+
 // ensureVisibleCol scrolls horizontally so selCol is on screen. Columns vary in
 // width, so it walks scrollCol rightward until selCol fits.
 func (g *DataGrid) ensureVisibleCol() {

@@ -13,9 +13,19 @@ import (
 func (g *DataGrid) Draw(s tcell.Screen) {
 	g.syncParentLayout()
 	// A RefreshColumnWidths since the last frame takes effect now (see there).
-	if g.widthsDirty {
+	cursorShown := g.cursorColShown()
+	refreshed := g.widthsDirty
+	if refreshed {
 		g.computeColWidths()
+	}
+	widened := g.measureVisibleRows()
+	if refreshed {
 		g.dropNeedlessColScroll()
+	}
+	// The key that scrolled here placed the cursor by the old widths: Ctrl+End
+	// would leave it on a column the widening then pushed off the right edge.
+	if widened && cursorShown {
+		g.ensureVisibleCol()
 	}
 	core.FillRect(s, g.rect, ' ', theme.StylePanel())
 	if !g.drawn() {
