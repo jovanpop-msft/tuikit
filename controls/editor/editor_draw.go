@@ -67,7 +67,8 @@ func (e *Editor) Draw(s tcell.Screen) {
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(lineIdx), matchStyle: matchStyle,
 			pairs: pairsOnLine(pairs, lineIdx), pairStyle: pairStyle,
-			curLine: e.lineHighlight && lineIdx == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
+			underlines: e.underlinesOnLine(lineIdx),
+			curLine:    e.lineHighlight && lineIdx == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
 		}
 		if e.highlight != nil {
 			spec.styles = e.runStyles(e.highlight(e.doc, lineIdx), len(line), bgStyle)
@@ -122,6 +123,10 @@ type lineRow struct {
 	pairs     []PairSpan
 	pairStyle tcell.Style
 
+	// underlines are this line's spans to underline (SetUnderliner), on top of
+	// whichever style wins.
+	underlines []LineSpan
+
 	// curLine marks the cursor's line under SetCurrentLineHighlight: every cell not
 	// selected or matched, past-the-end padding included, takes curLineBg as its
 	// background, keeping the highlighter's foreground.
@@ -158,13 +163,23 @@ func (r *lineRow) inMatch(i int) bool {
 	return r.matchCur < len(r.matches) && i >= r.matches[r.matchCur].startCol
 }
 
-// styleForRune resolves the style of the rune at index i: an active selection
+// styleForRune is colorsForRune with the line's underlines added, under the same
+// rule for i. Padding past endRune is never underlined.
+func (r *lineRow) styleForRune(i int) tcell.Style {
+	st := r.colorsForRune(i)
+	if i < r.endRune && inLineSpan(r.underlines, i) {
+		st = st.Underline(true)
+	}
+	return st
+}
+
+// colorsForRune resolves the style of the rune at index i: an active selection
 // wins over a search match, which wins over a paired token, which wins over the
 // highlighter, which wins over the default; on the current line (curLine) the
 // last two take curLineBg as their background. i must not decrease across calls on one lineRow; see inMatch.
 // Matches stop at endRune: past it i is padding, whose virtual indices are the
 // next wrap segment's runes, so a match there painted the blanks before it too.
-func (r *lineRow) styleForRune(i int) tcell.Style {
+func (r *lineRow) colorsForRune(i int) tcell.Style {
 	if r.hasSel && i >= r.selStart && i < r.selEnd {
 		return r.sel
 	}
@@ -489,7 +504,8 @@ func (e *Editor) drawWrapped(s tcell.Screen, contentX, contentW, gw int, gutterS
 			selStart: selStart, selEnd: selEnd, hasSel: hasSel,
 			matches: e.matchSpansForLine(vl.row), matchStyle: matchStyle,
 			pairs: pairsOnLine(pairs, vl.row), pairStyle: pairStyle,
-			curLine: e.lineHighlight && vl.row == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
+			underlines: e.underlinesOnLine(vl.row),
+			curLine:    e.lineHighlight && vl.row == e.cursorRow, curLineBg: theme.StyleEditorCurrentLine().GetBackground(),
 		}
 		if e.highlight != nil {
 			// Runs are scanned per column rather than expanded into a per-rune map:

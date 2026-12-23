@@ -1297,7 +1297,8 @@ tuikit/
 │               host language's highlighter keeps its line states on the
 │               Document through LineStateAt; Enter's extra indent is
 │               SetIndentRule's; editor_pairs.go (SetPairFinder: the token
-│               at the caret and its partner, found by the host)
+│               at the caret and its partner, found by the host);
+│               editor_underline.go (SetUnderliner: spans the host questions)
 ├── charts/     Terminal charts from generic series data
 │             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
 │               hit replacement, scrollbars/input and ordered readout callback),

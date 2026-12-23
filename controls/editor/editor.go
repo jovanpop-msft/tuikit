@@ -120,6 +120,9 @@ type Editor struct {
 	pairFinder PairFinder
 	pairs      pairCache
 
+	// underliner names the spans of a line to underline; see editor_underline.go.
+	underliner Underliner
+
 	// styleScratch is drawHighlighted's per-column style map, reused across calls:
 	// Draw runs on every event and calls drawHighlighted per visible row. Valid only
 	// within one call; nothing may retain it.
