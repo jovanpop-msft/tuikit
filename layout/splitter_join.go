@@ -57,8 +57,14 @@ func (sp *Splitter) drawJoined(s tcell.Screen) {
 			arms |= alongFwd
 		}
 		if i == start || i == start+n-1 {
-			// The ends sit on both frames' outer borders.
-			arms |= sideBack | sideFwd
+			// The ends sit on both frames' outer borders, or on the active
+			// side's alone (SetActiveSide).
+			if sp.side != SideSecond {
+				arms |= sideBack
+			}
+			if sp.side != SideFirst {
+				arms |= sideFwd
+			}
 		} else {
 			if pos > origin {
 				if bx, by := cell(i, -1); armsAt(s, bx, by)&sideFwd != 0 {

@@ -47,6 +47,41 @@ func TestJoinedSplitterPanesShareTheBarAndJoinTheirLines(t *testing.T) {
 	}
 }
 
+// A focused-style ┬ would paint the other frame's border arm too, so with an
+// active side the bar's ends are that pane's corners alone.
+func TestJoinedSplitterEndsBelongToTheActiveSide(t *testing.T) {
+	for _, c := range []struct {
+		dir                SplitterDir
+		side               SplitterSide
+		startRune, endRune rune
+	}{
+		{SplitterVertical, SideFirst, '┐', '┘'},
+		{SplitterVertical, SideSecond, '┌', '└'},
+		{SplitterHorizontal, SideFirst, '└', '┘'},
+		{SplitterHorizontal, SideSecond, '┌', '┐'},
+	} {
+		sp := NewSplitter(c.dir, 0.5)
+		sp.SetJoinedFrames(true)
+		sp.Focus(true)
+		sp.SetActiveSide(c.side)
+		sp.SetBounds(0, 0, 20, 10)
+		pos := sp.SplitPos()
+		s := tuikittest.NewScreen(20, 10)
+		core.DrawBox(s, sp.FirstRect(), theme.StyleBorder())
+		core.DrawBox(s, sp.SecondRect(), theme.StyleBorder())
+		sp.Draw(s)
+		sx, sy, ex, ey := pos, 0, pos, 9
+		if c.dir == SplitterHorizontal {
+			sx, sy, ex, ey = 0, pos, 19, pos
+		}
+		if s.RuneAt(sx, sy) != c.startRune || s.RuneAt(ex, ey) != c.endRune ||
+			s.StyleAt(sx, sy) != theme.StyleActiveBorder() {
+			t.Errorf("dir %d side %d: ends %q %q, want %q %q in the focused style",
+				c.dir, c.side, s.RuneAt(sx, sy), s.RuneAt(ex, ey), c.startRune, c.endRune)
+		}
+	}
+}
+
 func TestJoinedHorizontalSplitterJoinsAtTheSides(t *testing.T) {
 	sp := NewSplitter(SplitterHorizontal, 0.5)
 	sp.SetJoinedFrames(true)
