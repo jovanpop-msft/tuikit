@@ -31,6 +31,24 @@ type Dirty interface {
 	Dirty() bool
 }
 
+// ListTitled is an optional interface a Panel may implement when its short
+// tab title says too little to pick it from the tab bar's drop-down list
+// (e.g. "Q4"): the list shows ListTitle instead, the tab keeps Title.
+type ListTitled interface {
+	ListTitle() string
+}
+
+// panelListTitle is p's drop-down list label: ListTitle when p implements
+// ListTitled and returns one, Title otherwise.
+func panelListTitle(p Panel) string {
+	if lt, ok := p.(ListTitled); ok {
+		if t := lt.ListTitle(); t != "" {
+			return t
+		}
+	}
+	return p.Title()
+}
+
 // Closable is an optional interface a Panel may implement to forbid the tab
 // bar's [x] button (e.g. a panel the host keeps open for good). Absence means
 // closable.

@@ -532,3 +532,176 @@ func TestRemovingLastPanelClosesCombo(t *testing.T) {
 		t.Error("F5 was consumed after the last panel was removed")
 	}
 }
+
+type listTitledPanel struct {
+	fakePanel
+	list string
+}
+
+func (p *listTitledPanel) ListTitle() string { return p.list }
+
+// A panel whose tab title is a bare number gives the drop-down a label that
+// tells it apart; the tab keeps its short title, and an empty ListTitle falls
+// back to Title.
+func TestComboListsListTitleAndTabKeepsTitle(t *testing.T) {
+	pm, s := openCombo(t, 1, 80, 12)
+	pm.AddPanel(&listTitledPanel{fakePanel: fakePanel{title: "Q4", closable: true}, list: "Q4 (122) prod-sql"})
+	pm.AddPanel(&listTitledPanel{fakePanel: fakePanel{title: "Q5", closable: true}})
+	pm.Draw(s)
+	list := strings.Join([]string{s.Row(1), s.Row(2), s.Row(3)}, "\n")
+	if !strings.Contains(list, "Q4 (122) prod-sql") || !strings.Contains(list, "Q5") {
+		t.Fatalf("drop-down rows = %q, want the list title and the Title fallback", list)
+	}
+	if tabs := s.Row(0); !strings.Contains(tabs, "Q4") || strings.Contains(tabs, "prod-sql") {
+		t.Fatalf("tab row = %q, want the short tab title only", tabs)
+	}
+}
+
+type previewPanel struct {
+	fakePanel
+	preview string
+}
+
+func (p *previewPanel) ListPreview() string { return p.preview }
+
+// Hovering a drop-down row shows that panel's preview beside the list, cut
+// to ten lines of fifty columns; moving off the list or onto a panel without
+// one hides it.
+func TestComboHoverShowsThePanelsPreview(t *testing.T) {
+	pm, s := openCombo(t, 1, 100, 14)
+	long := strings.Repeat("x", 60)
+	pm.AddPanel(&previewPanel{fakePanel: fakePanel{title: "Q2", closable: true},
+		preview: "SELECT *\nFROM dbo.Orders\n" + long + "\n4\n5\n6\n7\n8\n9\n10th line\n11th line\n"})
+	listX, _, _ := pm.comboGeom()
+	move := func(x, y int) {
+		pm.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		s.Clear()
+		pm.Draw(s)
+	}
+	move(listX+2, pm.contentY()+1)
+	var rows []string
+	for y := range 14 {
+		rows = append(rows, s.Row(y))
+	}
+	screen := strings.Join(rows, "\n")
+	if !strings.Contains(screen, "SELECT *") || !strings.Contains(screen, "FROM dbo.Orders") ||
+		!strings.Contains(screen, "10th line") || strings.Contains(screen, "11th line") || strings.Contains(screen, strings.Repeat("x", 50)) {
+		t.Fatalf("hovered preview = %q, want the first ten lines, each under 50 columns", screen)
+	}
+	if !strings.Contains(s.Row(pm.contentY()+1), "SELECT *") {
+		t.Fatalf("preview does not start on the hovered row: %q", s.Row(pm.contentY()+1))
+	}
+	move(listX+2, pm.contentY()) // the first panel: no ListPreviewer
+	if strings.Contains(strings.Join([]string{s.Row(1), s.Row(2), s.Row(3)}, ""), "SELECT") {
+		t.Fatal("a panel without a preview still shows the last one")
+	}
+	move(listX+2, pm.contentY()+1)
+	move(2, pm.contentY()+8) // off the list
+	if strings.Contains(s.Row(pm.contentY()+1), "SELECT") {
+		t.Fatal("the preview outlived the mouse leaving the list")
+	}
+}
+
+// A preview never spills out of the content area: in a short manager it keeps
+// only the lines that fit, and draws nothing over what lies below it.
+func TestComboPreviewStaysInsideTheManager(t *testing.T) {
+	pm, _ := openCombo(t, 1, 100, 6)
+	pm.AddPanel(&previewPanel{fakePanel: fakePanel{title: "Q2", closable: true}, preview: "1\n2\n3\n4\n5"})
+	s := tuikittest.NewScreen(100, 12)
+	listX, _, _ := pm.comboGeom()
+	pm.HandleMouse(tcell.NewEventMouse(listX+2, pm.contentY()+1, tcell.ButtonNone, tcell.ModNone))
+	pm.Draw(s)
+	area := pm.contentRect()
+	for y := area.Bottom(); y < 12; y++ {
+		if strings.TrimSpace(s.Row(y)) != "" {
+			t.Fatalf("preview drew below the content area at row %d: %q", y, s.Row(y))
+		}
+	}
+	if !strings.Contains(s.Row(area.Y+1), "1") {
+		t.Fatalf("a short manager shows no preview at all: %q", s.Row(area.Y+1))
+	}
+}
+
+// Beside a list with less than fifty free columns to its left, the preview
+// narrows to the room there is instead of disappearing.
+func TestComboPreviewNarrowsToTheRoomLeft(t *testing.T) {
+	pm, s := openCombo(t, 1, 50, 14)
+	pm.AddPanel(&previewPanel{fakePanel: fakePanel{title: "Q2", closable: true},
+		preview: "SELECT customer_id, order_date FROM dbo.Orders"})
+	listX, _, _ := pm.comboGeom()
+	pm.HandleMouse(tcell.NewEventMouse(listX+2, pm.contentY()+1, tcell.ButtonNone, tcell.ModNone))
+	pm.Draw(s)
+	row := s.Row(pm.contentY() + 1)
+	if !strings.Contains(row, "SELECT custom") || !strings.Contains(row, "…") || strings.Contains(row, "dbo.Orders") {
+		t.Fatalf("narrow preview row = %q, want the start of the query cut to fit", row)
+	}
+	if left := []rune(row)[:listX]; strings.TrimSpace(string(left)) == "" || []rune(row)[listX-1] != '│' {
+		t.Fatalf("narrow preview does not end against the list: %q", row)
+	}
+}
+
+// A label wider than the list widens it, so two long file names that differ
+// only near their end stay apart; a narrow manager still clips the list.
+func TestComboWidensForALongListTitle(t *testing.T) {
+	const long = "quarterly revenue by region and product line, final.sql (61) prod"
+	pm, s := openCombo(t, 1, 120, 12)
+	pm.AddPanel(&listTitledPanel{fakePanel: fakePanel{title: "Q2", closable: true}, list: long})
+	pm.Draw(s)
+	if _, _, ok := s.Find(long); !ok {
+		t.Fatalf("a long list title is cut in a wide manager: %q", s.Row(pm.contentY()+1))
+	}
+	x, w, _ := pm.comboGeom()
+	if r := pm.contentRect(); x < r.X || x+w > r.Right() {
+		t.Fatalf("widened list %d+%d leaves the content area %v", x, w, r)
+	}
+	pm.SetBounds(0, 0, 40, 12)
+	pm.setComboOpen(true)
+	if x, w, _ := pm.comboGeom(); x < 0 || x+w > 40 {
+		t.Fatalf("narrow manager's list %d+%d leaves its 40 columns", x, w)
+	}
+}
+
+// A row too narrow for its list title shows the whole title, wrapped, at
+// the top of its hover preview, above a rule and the panel's preview; a row
+// that fits shows no title there. Without room beside the list the preview
+// drops below the row and still stays inside the manager.
+func TestComboPreviewRepeatsAClippedListTitle(t *testing.T) {
+	const long = "quarterly revenue by region and product line, final.sql (61)"
+	pm, s := openCombo(t, 1, 40, 14)
+	p := &listPreviewPanel{fakePanel: fakePanel{title: "Q2", closable: true}, list: long, preview: "SELECT 1"}
+	pm.AddPanel(p)
+	pm.Draw(s)
+	if _, _, ok := s.Find(long); ok {
+		t.Fatal("the 40-column list is expected to clip the title")
+	}
+	x, w, _ := pm.comboGeom()
+	pm.HandleMouse(tcell.NewEventMouse(x+w-3, pm.contentY()+1, tcell.ButtonNone, tcell.ModNone))
+	pm.Draw(s)
+	var text strings.Builder
+	for y := 0; y < 14; y++ {
+		text.WriteString(strings.TrimSpace(strings.Trim(s.Row(y), "│ ")) + " ")
+	}
+	if !strings.Contains(text.String(), "final.sql (61)") || !strings.Contains(text.String(), "SELECT 1") {
+		t.Fatalf("the clipped row's preview lacks its whole title or preview:\n%s", text.String())
+	}
+	if _, ty, ok := s.Find("[v]"); !ok || ty != 0 {
+		t.Fatal("the preview covered the tab row")
+	}
+	p.list = "Q2 (61)"
+	s.Clear()
+	pm.Draw(s)
+	if _, _, ok := s.Find("quarterly"); ok {
+		t.Fatal("a fitting row's preview still repeats a title")
+	}
+	if _, _, ok := s.Find("SELECT 1"); !ok {
+		t.Fatal("a fitting row lost its preview")
+	}
+}
+
+type listPreviewPanel struct {
+	fakePanel
+	list, preview string
+}
+
+func (p *listPreviewPanel) ListTitle() string   { return p.list }
+func (p *listPreviewPanel) ListPreview() string { return p.preview }
