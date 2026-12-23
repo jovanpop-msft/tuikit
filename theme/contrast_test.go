@@ -103,8 +103,8 @@ var contrastExempt = map[string]bool{
 	"StyleButtonDisabled":  true,
 	// A modal dialog's disabled button, as StyleButtonDisabled.
 	"StyleDialogButtonDisabled": true,
-	"StyleChartGrid":       true,
-	"StyleTooltipBorder":   true,
+	"StyleChartGrid":            true,
+	"StyleTooltipBorder":        true,
 	// Popup frames, rules and disabled items, the splitter and the header
 	// rule are lines and inactive UI, like their older namesakes above.
 	"StylePopupMenuBorder":      true,

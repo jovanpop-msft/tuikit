@@ -446,43 +446,36 @@ type MenuShower interface {
 // disabledFn resolves a predicate argument: the argument, else the row's
 // Disabled, else the cell's own Disabled field.
 func (tr *ToolRow) disabledFn(arg func(int) bool) func(int) bool {
-	var disabled func(int) bool
-	switch {
-	case arg != nil:
-		disabled = arg
-	case tr.Disabled != nil:
-		disabled = tr.Disabled
-	default:
-		disabled = func(i int) bool { return tr.Cells[i].Disabled }
-	}
-	return func(i int) bool {
-		if gate := tr.Cells[i].Gate; gate != nil {
-			if allowed, _ := gate(); !allowed {
-				return true
-			}
-		}
-		return disabled(i)
-	}
+	return gatedFn(tr, arg, tr.Disabled,
+		func(c *ToolCell) bool { return c.Disabled },
+		func(string) bool { return true })
 }
 
 // reasonFn resolves a reason argument as disabledFn does a predicate.
 func (tr *ToolRow) reasonFn(arg func(int) string) func(int) string {
-	var reason func(int) string
-	switch {
-	case arg != nil:
-		reason = arg
-	case tr.Reason != nil:
-		reason = tr.Reason
-	default:
-		reason = func(i int) string { return tr.Cells[i].Reason }
+	return gatedFn(tr, arg, tr.Reason,
+		func(c *ToolCell) string { return c.Reason },
+		func(why string) string { return why })
+}
+
+// gatedFn is the resolution disabledFn and reasonFn share: arg, else row,
+// else the cell's own field; a cell whose Gate refuses answers refused with
+// the gate's reason before any of them.
+func gatedFn[T any](tr *ToolRow, arg, row func(int) T, cell func(*ToolCell) T, refused func(why string) T) func(int) T {
+	resolve := arg
+	if resolve == nil {
+		resolve = row
 	}
-	return func(i int) string {
+	if resolve == nil {
+		resolve = func(i int) T { return cell(&tr.Cells[i]) }
+	}
+	return func(i int) T {
 		if gate := tr.Cells[i].Gate; gate != nil {
 			if allowed, why := gate(); !allowed {
-				return why
+				return refused(why)
 			}
 		}
-		return reason(i)
+		return resolve(i)
 	}
 }
 
