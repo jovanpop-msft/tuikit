@@ -252,7 +252,9 @@ func (f *Form) Grids() []*controls.DataGrid {
 
 // SetBounds positions the form's content area. The same rect again changes
 // nothing; a new one keeps the scroll inside the content and never moves focus.
-// A focused form also scrolls its current row into the resized viewport.
+// A focused form also scrolls its current row into the resized viewport; so does
+// an unfocused one whose current row was in view, or a page shrinking as its
+// Apply button is pressed would hide the row being edited.
 // Draw clamps again, as rows can grow or shrink between frames. An unscrolled
 // form skips the clamp: it measures every row, a Note's a whole word-wrap, and
 // scroll 0 is always in range.
@@ -262,11 +264,13 @@ func (f *Form) SetBounds(x, y, w, h int) {
 		return
 	}
 	f.staticTip.row = nil
+	current := f.FocusedRow() != nil && f.focusableAt(f.focus)
+	keep := current && (f.formFocused || f.focus >= f.scroll && f.rowFits(f.focus, f.contentWidth()))
 	f.rect = r
 	if f.scroll > 0 {
 		f.scroll = core.Clamp(f.scroll, 0, f.maxScroll(f.contentWidth()))
 	}
-	if f.formFocused && f.FocusedRow() != nil && f.focusableAt(f.focus) {
+	if keep {
 		f.ensureVisible(f.focus)
 	}
 }

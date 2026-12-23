@@ -27,6 +27,8 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 
 	bodyY := inner.Y + 2
 	bodyBottom := p.ButtonRowY() - 2 // one row reserved for the hint/message line
+	msgLines := p.messageLines(inner.W, bodyBottom-bodyY)
+	bodyBottom -= max(0, len(msgLines)-1)
 	bodyH := max(0, bodyBottom-bodyY)
 
 	p.pageList.SetBounds(inner.X, bodyY, pageListWidth, bodyH)
@@ -43,7 +45,9 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 		if p.messageIsErr {
 			st = theme.StyleDialogError()
 		}
-		core.DrawTextClipped(s, inner.X, msgY, inner.W, st, p.message)
+		for i, line := range msgLines {
+			core.DrawTextClipped(s, inner.X, msgY+i, inner.W, st, line)
+		}
 	} else {
 		hintSt := theme.StyleDialogDim()
 		core.DrawTextClipped(s, inner.X, msgY, inner.W, hintSt, p.hints)
@@ -80,6 +84,20 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 			f.drawStaticTooltip(s)
 		}
 	}
+}
+
+// maxMessageLines caps the message's rows, and minBodyRows is what a message of
+// more than one leaves the body: a page's heading and a few rows of its form.
+const maxMessageLines, minBodyRows = 4, 8
+
+// messageLines is the message wrapped to w columns, nil without one. Every row
+// past the first comes off the body, of bodyRows rows without them. A message
+// too long for its rows ends in an ellipsis.
+func (p *PropertySheet) messageLines(w, bodyRows int) []string {
+	if p.message == "" {
+		return nil
+	}
+	return core.WrapParagraphsLimit(p.message, w, core.Clamp(bodyRows-minBodyRows+1, 1, maxMessageLines))
 }
 
 // drawApplying paints the spinner and label at the left end of the button row,
@@ -119,8 +137,12 @@ func (p *PropertySheet) drawContent(s tcell.Screen, x, y, w, h int) {
 		if slot.err != nil {
 			msg = Strings.Error + ": " + slot.err.Error()
 		}
-		core.DrawTextClipped(s, x, contentY, w, errSt, msg)
-		core.DrawText(s, x, contentY+2, dimSt, Strings.Retry)
+		// The blank row and Retry stay below it.
+		lines := core.WrapParagraphsLimit(msg, w, max(1, contentH-2))
+		for i, line := range lines {
+			core.DrawTextClipped(s, x, contentY+i, w, errSt, line)
+		}
+		core.DrawText(s, x, contentY+max(1, len(lines))+1, dimSt, Strings.Retry)
 	case PageReady:
 		if slot.form != nil {
 			// The content runs to the frame's right side (Draw's contentW).
