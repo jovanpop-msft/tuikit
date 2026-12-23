@@ -43,8 +43,9 @@ type Splitter struct {
 	label    string // optional label drawn on the splitter bar
 	active   bool   // see Focus
 	collapse SplitterCollapse
-	joined   bool // see SetJoinedFrames
-	inner    bool // see SetInner
+	joined   bool         // see SetJoinedFrames
+	side     SplitterSide // see SetActiveSide
+	inner    bool         // see SetInner
 
 	// press is held from the first Button1 of a gesture until its release,
 	// wherever the press landed: HandleMouse calls Fresh on every event, not only
@@ -113,6 +114,26 @@ func (sp *Splitter) Focus(v bool) { sp.active = v }
 
 func (sp *Splitter) Focused() bool { return sp.active }
 
+// SplitterSide names which pane a joined bar's ends belong to.
+type SplitterSide int
+
+const (
+	SideBoth   SplitterSide = iota // the ends join both frames: ┬ ┴ (├ ┤)
+	SideFirst                      // the first (top or left) pane's corners: ┐ ┘ (└ ┘)
+	SideSecond                     // the second (bottom or right) pane's corners: ┌ └ (┌ ┐)
+)
+
+// SetActiveSide makes the ends of a SetJoinedFrames bar the corners of one
+// pane's frame instead of tees joining both. A cell has one style, so a
+// focused-style ┬ also paints the other frame's border arm; a host that
+// focuses one pane at a time passes that pane here and only its frame is
+// drawn in the focused style. The other frame's border then stops at the
+// bar's cell. SideBoth, the default, keeps the tees.
+func (sp *Splitter) SetActiveSide(side SplitterSide) { sp.side = side }
+
+// ActiveSide reports the side SetActiveSide last set.
+func (sp *Splitter) ActiveSide() SplitterSide { return sp.side }
+
 // SetCollapsed hides one pane, giving the other the whole rect, or restores
 // both with CollapseNone. While collapsed there is no bar: Draw draws nothing,
 // HandleKey and HandleMouse consume nothing, the hidden pane's rect is empty
@@ -133,11 +154,12 @@ func (sp *Splitter) SetCollapsed(c SplitterCollapse) {
 // of a line of its own between their two borders: FirstRect and SecondRect
 // each take the bar's cell as well, so each pane's frame draws its edge on it,
 // and Draw, called after both panes, joins the frames there — ┬ and ┴ (├ and ┤
-// for a horizontal bar) at the ends, and a tee or cross wherever a line drawn
-// inside either pane meets the bar. The bar saves the two columns (or rows)
-// the separate borders cost. A label is not drawn in this mode. Dragging and
-// Ctrl+Arrow work as before; a host routing the mouse must still offer every
-// event to HandleMouse before either pane, since the bar's cell is in both.
+// for a horizontal bar) at the ends, or one pane's corners (SetActiveSide),
+// and a tee or cross wherever a line drawn inside either pane meets the bar.
+// The bar saves the two columns (or rows) the separate borders cost. A label
+// is not drawn in this mode. Dragging and Ctrl+Arrow work as before; a host
+// routing the mouse must still offer every event to HandleMouse before either
+// pane, since the bar's cell is in both.
 func (sp *Splitter) SetJoinedFrames(v bool) { sp.joined = v }
 
 // JoinedFrames reports whether SetJoinedFrames is on.
