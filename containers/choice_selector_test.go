@@ -247,3 +247,70 @@ func TestChoicePopupAndMoreRenderLiveRefusal(t *testing.T) {
 		})
 	}
 }
+
+// Losing the picker's row invalidates its choices, which left the popup open
+// with every item disabled.
+func TestChoicePickerClosesOnlyItsOwnMenuWhenHidden(t *testing.T) {
+	setup := func(t *testing.T) (*ChoicePicker[string], *controls.ContextMenu) {
+		t.Helper()
+		var picker ChoicePicker[string]
+		var menu controls.ContextMenu
+		picker.Menu = &menu
+		picker.Choice.SetConfig(ChoiceConfig[string]{
+			Values: func() []string { return []string{"A", "B"} },
+			Label:  func(value string) string { return value },
+			Choose: func(string) {},
+		})
+		picker.SetBounds(2, 1, 24, 1)
+		if err := picker.Show(); err != nil {
+			t.Fatal(err)
+		}
+		if !menu.OverlayActive() {
+			t.Fatal("fixture did not open the picker's menu")
+		}
+		return &picker, &menu
+	}
+	other := []controls.MenuItem{{Label: "Other"}}
+
+	for _, hidden := range []core.Rect{{W: 24}, {W: 24, H: 2}, {H: 1}} {
+		picker, menu := setup(t)
+		picker.SetBounds(2, 1, hidden.W, hidden.H)
+		if menu.OverlayActive() {
+			t.Errorf("%dx%d left the picker's dead menu open", hidden.W, hidden.H)
+		}
+	}
+
+	t.Run("still shown", func(t *testing.T) {
+		picker, menu := setup(t)
+		picker.SetBounds(4, 2, 12, 1)
+		if !menu.OverlayActive() || !menu.Items()[1].Enabled() {
+			t.Error("a picker that kept its row lost its menu")
+		}
+	})
+	t.Run("already invalidated", func(t *testing.T) {
+		picker, menu := setup(t)
+		picker.Choice.Invalidate()
+		picker.SetBounds(2, 1, 24, 0)
+		if menu.OverlayActive() {
+			t.Error("an earlier Invalidate kept the dead menu open")
+		}
+	})
+	t.Run("replaced", func(t *testing.T) {
+		picker, menu := setup(t)
+		menu.Show(5, 5, other)
+		picker.SetBounds(2, 1, 24, 0)
+		if !menu.OverlayActive() || menu.Items()[0].Label != "Other" {
+			t.Error("hiding the picker closed another owner's menu")
+		}
+	})
+	t.Run("dismissed then reused", func(t *testing.T) {
+		picker, menu := setup(t)
+		menu.Hide()
+		menu.Show(5, 5, other)
+		menu.DrawOverlay(tuikittest.NewScreen(32, 10))
+		picker.SetBounds(2, 1, 24, 0)
+		if !menu.OverlayActive() {
+			t.Error("hiding the picker closed a later showing")
+		}
+	})
+}

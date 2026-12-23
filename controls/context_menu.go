@@ -34,6 +34,9 @@ type ContextMenu struct {
 	refresh    func() []MenuItem
 	generation int
 
+	// showing counts Show calls only: generation also moves with the layout.
+	showing int
+
 	// Showing from an input callback replaces its source, even after Hide.
 	inputDepth int
 }
@@ -57,6 +60,17 @@ func (cm *ContextMenu) Show(x, y int, items []MenuItem) {
 	cm.refresh = nil
 	cm.menu.context = false
 	cm.generation++
+	cm.showing++
+}
+
+// Showing identifies the menu now open, or is 0 while closed. Each Show has its
+// own value; redraws, submenus and SetRefresh rebuilds keep it. An owner sharing
+// the menu compares it before calling Hide, so it never closes another's.
+func (cm *ContextMenu) Showing() int {
+	if !cm.visible {
+		return 0
+	}
+	return cm.showing
 }
 
 // MarkContext draws the menu just shown, and every submenu it opens, in the

@@ -19,10 +19,13 @@ type ChoicePicker[T comparable] struct {
 
 func (p *ChoicePicker[T]) Bounds() core.Rect { return p.rect }
 
+// SetBounds retires the choices when the picker loses its row, and closes its
+// popup if that is still open: every item in it would be disabled.
 func (p *ChoicePicker[T]) SetBounds(x, y, w, h int) {
 	r := core.Rect{X: x, Y: y, W: w, H: h}
 	if p.rect.W > 0 && p.rect.H == 1 && (w <= 0 || h != 1) {
 		p.Choice.Invalidate()
+		p.Choice.closePopup()
 	}
 	p.rect = r
 	p.layout()

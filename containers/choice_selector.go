@@ -32,6 +32,13 @@ type choiceTicket struct {
 	menu    *byte
 }
 
+// popupCloser is the part of *controls.ContextMenu that lets an owner close only
+// its own showing. Another MenuShower need not have it, and is then left open.
+type popupCloser interface {
+	Showing() int
+	Hide()
+}
+
 // ChoiceSelector composes real ToolRow cells and ContextMenu items. Accepted
 // state stays in Current. SetConfig retires actions without choosing a value.
 // Keep the instance persistent and do not copy it after binding.
@@ -39,6 +46,10 @@ type ChoiceSelector[T comparable] struct {
 	config  ChoiceConfig[T]
 	binding *byte
 	menu    *byte
+
+	// The popup last opened, and its Showing value: the menu is shared.
+	popup   popupCloser
+	showing int
 
 	inline      *controls.ToolRow
 	inlineStart int
@@ -288,5 +299,17 @@ func (c *ChoiceSelector[T]) Show(menu controls.MenuShower, x, y int) error {
 		})
 	}
 	menu.Show(x, y, items)
+	c.popup, c.showing = nil, 0
+	if popup, ok := menu.(popupCloser); ok {
+		c.popup, c.showing = popup, popup.Showing()
+	}
 	return nil
+}
+
+// closePopup hides the popup Show opened, unless it was dismissed or replaced.
+func (c *ChoiceSelector[T]) closePopup() {
+	if c.popup != nil && c.showing != 0 && c.popup.Showing() == c.showing {
+		c.popup.Hide()
+	}
+	c.popup, c.showing = nil, 0
 }
