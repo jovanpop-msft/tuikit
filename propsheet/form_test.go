@@ -172,6 +172,47 @@ func TestFormAutoLabelWidthSharesMeasuredColumns(t *testing.T) {
 	}
 }
 
+func TestFormAutoLabelWidthReservesAValueColumn(t *testing.T) {
+	const label = "A twenty-cell label." // 20 cells
+	for _, tc := range []struct{ width, column int }{
+		{40, 21}, // room for both: the label is whole
+		{31, 21}, // exactly the label, the gap and minAutoValueWidth
+		{30, 20}, // the label gives way, not the value
+		{20, 10},
+		{14, 7}, // too narrow for the minimum: half each
+		{10, 5},
+	} {
+		first, second := Static(label, "VALUE VALUE VALUE"), Static("Next", "Z")
+		f := NewForm(first, second)
+		f.SetAutoLabelWidth(true)
+		f.SetBounds(0, 0, tc.width, 12)
+		screen := tuikittest.NewScreen(50, 12)
+		f.Draw(screen)
+		if screen.RuneAt(tc.column, 0) != 'V' || screen.RuneAt(tc.column-1, 0) != ' ' {
+			t.Errorf("width %d: value does not start at column %d after a gap:\n%s", tc.width, tc.column, screen.Snapshot())
+		}
+		// The next row sits directly under the wrapped value: Height, Draw and
+		// the mouse bands use one column.
+		y := first.Height(tc.width)
+		if screen.RuneAt(tc.column, y) != 'Z' {
+			t.Errorf("width %d: measured height %d disagrees with drawing:\n%s", tc.width, y, screen.Snapshot())
+		}
+		f.HandleMouse(tuikittest.Press(tc.column, y))
+		if f.FocusedRow() != second {
+			t.Errorf("width %d: a click on the second row missed it", tc.width)
+		}
+	}
+	for _, w := range []int{0, 1, 2} {
+		f := NewForm(Static(label, "value"))
+		f.SetAutoLabelWidth(true)
+		f.SetBounds(0, 0, w, 3)
+		f.Draw(tuikittest.NewScreen(5, 3))
+		if c, _ := f.rows[0].(*StaticRow).columns(w); c < 0 {
+			t.Errorf("width %d: negative label column %d", w, c)
+		}
+	}
+}
+
 func TestFormFocusNextSkipsNonFocusableAndDisabled(t *testing.T) {
 	disabled := Text("Disabled", "x", 10)
 	disabled.SetEnabled(false)

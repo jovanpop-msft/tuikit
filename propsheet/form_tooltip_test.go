@@ -29,7 +29,7 @@ func TestFormStaticTooltipOnlyForHiddenValueContent(t *testing.T) {
 			f.SetBounds(2, 2, tc.width, tc.high)
 			s := tuikittest.NewScreen(80, 20)
 			f.Draw(s)
-			label, gap := r.columns()
+			label, gap := r.columns(r.w)
 			x, y := r.x+label+gap, r.y
 			before := s.Snapshot()
 			if f.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0)) {

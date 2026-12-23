@@ -196,6 +196,7 @@ type StaticRow struct {
 	x, y, w              int
 	drawHeight           int // see flatHeight
 	labelWidth, valueGap int
+	autoLabel            bool // labelWidth was measured (Form.SetAutoLabelWidth)
 	pane                 bool
 }
 
@@ -213,7 +214,7 @@ func (r *StaticRow) SetValue(v string) { r.value = v }
 func (r *StaticRow) Value() string { return r.value }
 
 func (r *StaticRow) Height(w int) int {
-	label, gap := r.columns()
+	label, gap := r.columns(w)
 	return len(flatLinesAt(r.value, w, label+gap))
 }
 func (r *StaticRow) Layout(x, y, w int) { r.x, r.y, r.w = x, y, w }
@@ -239,15 +240,25 @@ func (r *StaticRow) CanSelectAll() bool                { return false }
 func (r *StaticRow) Browsable() bool { return true }
 
 func (r *StaticRow) Draw(s tcell.Screen, focused bool) {
-	label, gap := r.columns()
+	label, gap := r.columns(r.w)
 	drawFlatColumns(s, r.x, r.y, r.w, r.label, r.value, r.drawHeight, focused, label, gap, r.pane)
 }
 
-func (r *StaticRow) columns() (int, int) {
+// minAutoValueWidth is the value column an auto-width label leaves free in a
+// narrow form (half the row where even that does not fit): a clipped label is
+// still recognisable, a value one cell wide is not readable at all.
+const minAutoValueWidth = 10
+
+// columns is the label column and the gap after it at row width w.
+func (r *StaticRow) columns(w int) (label, gap int) {
 	if r.valueGap == 0 {
 		return LabelWidth, 2
 	}
-	return r.labelWidth, r.valueGap
+	if !r.autoLabel {
+		return r.labelWidth, r.valueGap
+	}
+	reserved := min(minAutoValueWidth, w/2)
+	return min(r.labelWidth, max(0, w-r.valueGap-reserved)), r.valueGap
 }
 
 // MinDrawHeight and SetDrawHeight implement Shrinkable — see flatHeight.

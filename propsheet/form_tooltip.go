@@ -38,7 +38,7 @@ func (f *Form) clippedStaticAt(x, y int) *StaticRow {
 		if !ok {
 			return nil
 		}
-		label, gap := r.columns()
+		label, gap := r.columns(r.w)
 		column := label + gap
 		if x < r.x+column || x >= r.x+r.w {
 			return nil

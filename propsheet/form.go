@@ -190,8 +190,9 @@ func (f *Form) applyReadOnlyDraw(rows []Row) {
 func (f *Form) ReadOnly() bool { return f.readOnly }
 
 // SetAutoLabelWidth aligns StaticRow values after the widest static label and
-// one space. Other row kinds are unchanged. The default is false: static rows
-// keep LabelWidth and the usual two-column gap.
+// one space, clipping labels where a narrow form would leave the values under
+// minAutoValueWidth columns. Other row kinds are unchanged. The default is
+// false: static rows keep LabelWidth and the usual two-column gap.
 func (f *Form) SetAutoLabelWidth(v bool) {
 	if f.autoLabelWidth == v {
 		return
@@ -216,7 +217,7 @@ func (f *Form) resolveLabelWidths() {
 	}
 	for _, row := range f.rows {
 		if r, ok := row.(*StaticRow); ok {
-			r.labelWidth, r.valueGap = width, gap
+			r.labelWidth, r.valueGap, r.autoLabel = width, gap, f.autoLabelWidth
 		}
 	}
 }
