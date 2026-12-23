@@ -224,3 +224,41 @@ func TestConfirmOptionReleaseOutsideDoesNotStrandTheLatch(t *testing.T) {
 		t.Error("the next press on the checkbox was swallowed — the drag latch survived a release outside the dialog")
 	}
 }
+
+// The default-No form exists so an Enter pressed through a delete question
+// deletes nothing. Yes and Script stay one step away on either side, and the
+// focus must not carry over into the next plain showing.
+func TestConfirmScriptDefaultNoOpensOnNo(t *testing.T) {
+	for _, option := range []string{"", "Cascade"} {
+		for _, c := range []struct {
+			name string
+			keys []tcell.Key
+			want ConfirmAnswer
+		}{
+			{"Enter", []tcell.Key{tcell.KeyEnter}, ConfirmNo},
+			{"Escape", []tcell.Key{tcell.KeyEscape}, ConfirmNo},
+			{"Left, Enter", []tcell.Key{tcell.KeyLeft, tcell.KeyEnter}, ConfirmYes},
+			{"Right, Enter", []tcell.Key{tcell.KeyRight, tcell.KeyEnter}, ConfirmScript},
+		} {
+			t.Run(c.name+" "+option, func(t *testing.T) {
+				d := newTestConfirmDialog(t)
+				var got []ConfirmAnswer
+				d.ShowConfirmScriptDefaultNo("Delete Table", "Delete dbo.Orders?", option, false,
+					func(a ConfirmAnswer, _ bool) { got = append(got, a) })
+				for _, k := range c.keys {
+					d.HandleKey(tuikittest.Key(k))
+				}
+				if len(got) != 1 || got[0] != c.want {
+					t.Fatalf("answers = %v, want [%v]", got, c.want)
+				}
+
+				d.ShowConfirmScript("Other", "Other?", "", false,
+					func(a ConfirmAnswer, _ bool) { got = append(got, a) })
+				d.HandleKey(tuikittest.Key(tcell.KeyEnter))
+				if len(got) != 2 || got[1] != ConfirmYes {
+					t.Errorf("the next plain showing answered %v, want Yes", got)
+				}
+			})
+		}
+	}
+}
