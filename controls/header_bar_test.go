@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
@@ -122,5 +123,27 @@ func TestHeaderBarTitleIsAStaticInfoBarInClassic(t *testing.T) {
 				t.Errorf("Classic active=%v: action ground %v, want the info bar", active, got.GetBackground())
 			}
 		}
+	}
+}
+
+func TestHeaderBarActionAfterLeftKeepsRightAfterIt(t *testing.T) {
+	called := 0
+	header := HeaderBar{Left: "srv | sa |", ActionLabel: "db ▾", Right: "2 open", ActionAfterLeft: true, OnAction: func() { called++ }}
+	s := tuikittest.NewScreen(40, 1)
+	header.SetBounds(0, 0, 40, 1)
+	header.Draw(s)
+	if got := strings.TrimRight(s.Row(0), " "); !strings.HasPrefix(got, " srv | sa | db ▾") || !strings.HasSuffix(got, "2 open") {
+		t.Fatalf("row = %q, want the action after Left and Right at the edge", got)
+	}
+	action := header.ActionRect()
+	if s.Text(action.X, action.Y, action.W) != "db ▾" || !header.HandleMouseWithFresh(tuikittest.Press(action.X, 0), true) || called != 1 {
+		t.Fatal("the inline action is not the painted target")
+	}
+
+	header.Left = strings.Repeat("x", 60) // too long: the action keeps the right edge
+	s.Clear()
+	header.Draw(s)
+	if action = header.ActionRect(); action.X != 40-1-core.DisplayWidth("db ▾") || s.Text(action.X, 0, action.W) != "db ▾" {
+		t.Fatalf("long Left displaced the action:\n%s", s.Snapshot())
 	}
 }
