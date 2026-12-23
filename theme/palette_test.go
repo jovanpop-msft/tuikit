@@ -173,6 +173,27 @@ func TestOptionalHighlightRolesFollowLiveLegacyColors(t *testing.T) {
 	}
 }
 
+// Norton Commander's unfocused panel keeps its cursor row in the panel's bright
+// cyan. TextHighlight stays white: hosts draw other emphasis with it.
+func TestGridInactiveSelectionTextIsItsOwnRole(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	SetPalette(Norton)
+	if got := StyleGridInactiveSelected().GetForeground(); got != vgaColors.BrightCyan {
+		t.Errorf("Norton inactive selection text = %v, want bright cyan", got)
+	}
+	if Norton.TextHighlight != vgaColors.White {
+		t.Errorf("Norton TextHighlight = %v, want white", Norton.TextHighlight)
+	}
+	p := Default
+	p.GridInactiveSelectionText = tcell.ColorDefault
+	p.TextHighlight = tcell.NewRGBColor(1, 2, 3)
+	SetPalette(p)
+	if got := StyleGridInactiveSelected().GetForeground(); got != p.TextHighlight {
+		t.Errorf("unset inactive selection text = %v, want TextHighlight", got)
+	}
+}
+
 func TestOptionalGridTextFollowsLiveLegacyColors(t *testing.T) {
 	saved := *Active()
 	defer SetPalette(saved)
@@ -305,6 +326,7 @@ func TestClassicRolesLeaveOtherPalettesUnchanged(t *testing.T) {
 			"selection":         {StyleSelected(), On(p.TreeSelected, p.SelectedText)},
 			"grid selection":    {StyleGridSelected(), On(p.GridSelected, p.SelectedText)},
 			"button hint":       {StyleButtonHint(), StyleGridStatus()},
+			"grid blur text":    {StyleGridInactiveSelected(), StyleGridInactiveSelected().Foreground(p.TextHighlight)},
 		} {
 			if c[0] != c[1] {
 				t.Errorf("%s %s = %v, want the older %v", name, role, c[0], c[1])

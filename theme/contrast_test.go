@@ -55,6 +55,7 @@ var paletteStyleFloor = map[[2]string]float64{
 	{"Classic", "StyleGridSelected"}:         2.9,
 	{"Classic", "StyleDropDownListSelected"}: 2.9,
 	{"Classic", "StyleDialogListSelected"}:   2.9,
+	{"Classic", "StyleInputSelected"}:        2.9,
 	// VS2010's own glyph grey on its command bar (3.38:1).
 	{"Classic", "StyleMenuDim"}: 3.3,
 	// Activity Monitor's black plot: the style's foreground only paints blanks,
@@ -69,6 +70,7 @@ var paletteStyleFloor = map[[2]string]float64{
 	{"Norton", "StyleControlFocusLabel"}:   2.3,
 	{"Norton", "StyleTitleWeight"}:         2.3,
 	{"Norton", "StyleDialogAccent"}:        2.17,
+	{"Norton", "StyleDialogHighlight"}:     2.17,
 	{"Norton", "StylePopupMenu"}:           2.86,
 	{"Norton", "StylePopupMenuShortcut"}:   2.86,
 	{"Norton", "StyleContextMenu"}:         2.86,
@@ -87,6 +89,12 @@ var paletteStyleFloor = map[[2]string]float64{
 	{"Norton", "StyleTextDialogHeading"}: 2.86,
 	// NC's VGA red error text on its light grey dialogs (3.34:1).
 	{"Norton", "StyleDialogError"}: 3.3,
+	// Not a design choice, a known defect: these warnings read too faintly
+	// (3.73:1, 1.72:1, 3.26:1). The floors only stop them getting worse; delete
+	// each when its palette's DialogWarning is darkened.
+	{"Light", "StyleDialogWarning"}:   3.7,
+	{"MC", "StyleDialogWarning"}:      1.7,
+	{"MCRetro", "StyleDialogWarning"}: 3.2,
 }
 
 // contrastExempt names the styles whose foreground is not text to be read, so
@@ -113,6 +121,7 @@ var contrastExempt = map[string]bool{
 	"StyleContextMenuBorder":    true,
 	"StyleContextMenuSeparator": true,
 	"StyleContextMenuDisabled":  true,
+	"StyleSplitter":             true,
 	"StyleInnerSplitter":        true,
 	"StyleCellTooltipBorder":    true,
 	"StyleGridHeaderBorder":     true,
@@ -257,6 +266,14 @@ var styleFuncs = map[string]func() tcell.Style{
 		}
 		return st
 	},
+	"StyleTitleActive":      StyleTitleActive,
+	"StylePanelTitle":       func() tcell.Style { return StylePanelTitle(false) },
+	"StylePanelTitleActive": func() tcell.Style { return StylePanelTitle(true) },
+	"StyleSplitter":         StyleSplitter,
+	"StyleDialogWarning":    StyleDialogWarning,
+	"StyleDialogHighlight":  StyleDialogHighlight,
+	"StyleToolCellSelected": StyleToolCellSelected,
+	"StyleInputSelected":    StyleInputSelected,
 	"styleInfoBar":          styleInfoBar,
 	"StyleGridHeaderRule":   StyleGridHeaderRule,
 	"StyleGridScrollTrack":  StyleGridScrollTrack,

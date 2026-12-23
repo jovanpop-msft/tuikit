@@ -64,6 +64,25 @@ func TestButtonGroupRepaintsRetainedGroupsAfterPaletteSwitch(t *testing.T) {
 	}
 }
 
+// A modal group's disabled button takes DialogButtonDisabledText, as
+// ModalDialog's own button row does, not ButtonDisabledText.
+func TestModalButtonGroupUsesDialogButtonDisabledText(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := theme.Default
+	p.ButtonDisabledText = tcell.NewRGBColor(1, 2, 3)
+	p.DialogButtonDisabledText = tcell.NewRGBColor(4, 5, 6)
+	theme.SetPalette(p)
+	g := NewButtonGroup([]ButtonAction{{ID: "a", Label: "A", Enabled: func() bool { return false }}})
+	g.SetOptions(ButtonGroupOptions{StylePreset: ButtonStyleModal})
+	g.SetBounds(1, 1, 5, 1)
+	s := tuikittest.NewScreen(8, 3)
+	g.Draw(s)
+	if got, want := s.StyleAt(3, 1), theme.On(p.ButtonBg, p.DialogButtonDisabledText); got != want {
+		t.Fatalf("disabled modal button = %v, want %v", got, want)
+	}
+}
+
 func TestButtonGroupCJKFitWrapClipAndHits(t *testing.T) {
 	var calls [2]int
 	g := NewButtonGroup([]ButtonAction{

@@ -233,6 +233,8 @@ type Palette struct {
 	GridEmphasisText tcell.Color
 	// GridInactiveSelectionBg is optional; unset inherits GridRowAlt.
 	GridInactiveSelectionBg tcell.Color
+	// GridInactiveSelectionText is the text on it. Fallback: TextHighlight.
+	GridInactiveSelectionText tcell.Color
 	// GridVerticalSeparatorRune is optional; zero or invalid glyphs use ASCII '|'.
 	GridVerticalSeparatorRune rune
 	// GridHeaderJunctionRune joins column bars to the line below headings.
@@ -414,12 +416,12 @@ type Palette struct {
 	ButtonHover  tcell.Color
 	// ButtonActiveText is a focused button's label on ButtonActive.
 	ButtonActiveText tcell.Color
-	// ButtonDisabledText is a disabled button's label. Fallback: TextDim, or
-	// TextDisabled for a modal dialog's buttons (ButtonStyleModal).
+	// ButtonDisabledText is a disabled button's label outside a modal dialog's
+	// button row. Fallback: TextDim.
 	ButtonDisabledText tcell.Color
 	// DialogButtonDisabledText is a disabled button's label in a modal
-	// dialog's own button row (ModalDialog.DrawButtonsGated). Fallback:
-	// TextDisabled.
+	// dialog's own button row (ModalDialog.DrawButtonsGated, or a ButtonGroup
+	// with ButtonStyleModal). Fallback: TextDisabled.
 	DialogButtonDisabledText tcell.Color
 	// ButtonHintBg/Text are the one-line hint of a toolbar or title button.
 	// Fallbacks: GridStatusBg/GridStatusText.
@@ -592,6 +594,7 @@ var Default = Palette{
 	GridNullText:              tcell.NewRGBColor(150, 150, 150), // TextDim
 	GridNullBg:                tcell.ColorDefault,               // the row's ground
 	GridEmphasisText:          tcell.NewRGBColor(220, 220, 220),
+	GridInactiveSelectionText: tcell.NewRGBColor(255, 255, 255), // TextHighlight
 	GridHeaderText:            tcell.NewRGBColor(220, 220, 220),
 	GridStatusBg:              tcell.NewRGBColor(255, 255, 224),
 	GridStatusText:            tcell.NewRGBColor(0, 0, 0),
@@ -939,6 +942,7 @@ var Norton = func() Palette {
 	p.GridEmphasisText = v.Yellow
 	// NC draws no cursor bar on an unfocused panel, as the tree: the panel ground.
 	p.GridInactiveSelectionBg = p.GridRowAlt
+	p.GridInactiveSelectionText = v.BrightCyan
 	p.EditorCurrentLineBg = c.Blue
 	p.GridStatusBg = v.BrightCyan
 	p.GridStatusText = c.Blue
@@ -1131,6 +1135,7 @@ func mcSkin(c mcColors) Palette {
 		GridNullText:              c.Cyan, // TextDim
 		GridNullBg:                tcell.ColorDefault,
 		GridEmphasisText:          c.LightGray,
+		GridInactiveSelectionText: c.White, // TextHighlight
 		GridHeaderText:            c.Yellow,
 		GridStatusBg:              c.Yellow,
 		GridStatusText:            c.Black,
@@ -1347,6 +1352,7 @@ var Light = Palette{
 	GridNullText:              tcell.NewRGBColor(110, 110, 110), // TextDim
 	GridNullBg:                tcell.ColorDefault,
 	GridEmphasisText:          tcell.NewRGBColor(30, 30, 30),
+	GridInactiveSelectionText: tcell.NewRGBColor(0, 0, 0), // TextHighlight
 	GridHeaderText:            tcell.NewRGBColor(30, 30, 30),
 	GridStatusBg:              tcell.NewRGBColor(255, 255, 224),
 	GridStatusText:            tcell.NewRGBColor(0, 0, 0),
@@ -1587,6 +1593,7 @@ var Classic = Palette{
 	GridStatusBg:              tcell.NewRGBColor(240, 230, 140), // query status bar, Khaki #F0E68C
 	GridStatusText:            tcell.NewRGBColor(0, 0, 0),
 	GridInactiveSelectionBg:   tcell.NewRGBColor(232, 237, 242), // unfocused grid cell #E8EDF2, measured
+	GridInactiveSelectionText: tcell.NewRGBColor(0, 0, 0),       // TextHighlight
 	GridVerticalSeparatorRune: '│',
 	GridHeaderJunctionRune:    '┼',
 	ShowGridLeadingSeparator:  true,

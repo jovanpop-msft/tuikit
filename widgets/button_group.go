@@ -308,12 +308,7 @@ func (g *ButtonGroup) style(enabled, focused bool) tcell.Style {
 	}
 	if !enabled {
 		if g.options.StylePreset == ButtonStyleModal {
-			p := theme.Active()
-			fg := p.ButtonDisabledText
-			if fg == tcell.ColorDefault {
-				fg = p.TextDisabled
-			}
-			return theme.On(p.ButtonBg, fg)
+			return theme.StyleDialogButtonDisabled()
 		}
 		return theme.StyleButtonDisabled()
 	}

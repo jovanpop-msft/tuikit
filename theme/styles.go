@@ -513,12 +513,15 @@ func StyleGridSelected() tcell.Style {
 	return On(active.GridSelected, selectedRowText())
 }
 
+// StyleGridInactiveSelected is the selected cell or row of a grid without
+// focus: GridInactiveSelectionText, else TextHighlight, on
+// GridInactiveSelectionBg, else GridRowAlt.
 func StyleGridInactiveSelected() tcell.Style {
 	bg := active.GridInactiveSelectionBg
 	if bg == tcell.ColorDefault {
 		bg = active.GridRowAlt
 	}
-	return On(bg, active.TextHighlight)
+	return On(bg, or(active.GridInactiveSelectionText, active.TextHighlight))
 }
 
 func StyleEditorCurrentLine() tcell.Style {

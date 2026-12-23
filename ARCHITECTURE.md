@@ -1562,7 +1562,9 @@ it cancels pairing without releasing physical gesture ownership.
 
 `Palette.EditorCurrentLineBg` and `GridInactiveSelectionBg` separately control
 the editor's current-line background and selected grid cells/rows after focus
-leaves the grid. Unset roles inherit the live `GridRowAlt`. MC Retro retains
+leaves the grid. Unset roles inherit the live `GridRowAlt`.
+`GridInactiveSelectionText` is that selection's text (`TextHighlight` when
+unset); only Norton differs, in bright cyan. MC Retro retains
 its darker shade for both highlights while ordinary grid rows share `PanelBg`.
 Text selection and focused grid selection keep their existing styles.
 `EditorPairBg`/`EditorPairText` mark the tokens a host's `SetPairFinder` pairs
@@ -1575,7 +1577,8 @@ touching the rest: `DialogTitleBg` (title chip), `AlertDialog*` (an
 text, headings, frame and title chip), `DialogSectionText`, `InputInactive*`
 (unfocused fields), `TreeCaption*` (tree title chip), `Completion*` (the
 editor's completion popup), `DialogButtonDisabledText` (a disabled button in
-`ModalDialog`'s own button row; `TextDisabled` when unset) and
+`ModalDialog`'s own button row or a `ButtonStyleModal` group; `TextDisabled`
+when unset) and
 `PropertyPane*` (a `propsheet.Form` set with
 `SetPane(true)`: its ground, Static/Note/Section rows and scroll track; other
 rows and the focused row keep the dialog styles). Every built-in pins each to
