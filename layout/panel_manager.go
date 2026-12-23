@@ -72,6 +72,10 @@ type PanelManager struct {
 	// HandleScrollbarDrag's "already dragging" test.
 	comboSbDragging bool
 
+	// comboHover is the panel whose drop-down row the mouse last moved over,
+	// nil for none; Draw shows its ListPreview beside the list.
+	comboHover Panel
+
 	// gesture captures the panel active at the press, including chrome presses.
 	// Switching cancels it without replacing the original owner. Resends are
 	// swallowed and its physical release reaches that owner off-screen.
@@ -137,6 +141,9 @@ func (pm *PanelManager) RemovePanel(i int) {
 	wasActive := i == pm.active
 	if wasActive {
 		pm.gesture.Cancel()
+	}
+	if pm.comboHover == pm.panels[i] {
+		pm.comboHover = nil
 	}
 	pm.panels = append(pm.panels[:i], pm.panels[i+1:]...)
 	// Removing a panel left of the active one shifts later indices down; adjust
@@ -318,13 +325,31 @@ func (pm *PanelManager) tabMaxX() int {
 // comboGeom returns the drop-down's origin column, width, and usable rows. Draw
 // and HandleMouse share it so a click lands on the entry drawn under it. Height
 // is what fits below the tab bar, never the panel count: one row per panel runs
-// off-screen past ~20 panels, leaving the rest unreachable.
+// off-screen past ~20 panels, leaving the rest unreachable. The list widens
+// past comboMinW for a label that needs it (a long file name told apart only
+// near its end), up to the content width.
 func (pm *PanelManager) comboGeom() (x, w, h int) {
 	r := pm.contentRect()
-	x = max(r.X, r.Right()-30)
-	w = min(28, r.W)
-	return x, w, max(0, min(len(pm.panels), r.H))
+	h = max(0, min(len(pm.panels), r.H))
+	w = comboMinW
+	bar := 0
+	if pm.comboScrollbarVisible(h) {
+		bar = 1
+	}
+	// Labels are measured only while the list shows: closed, only whether
+	// it has room matters, and comboMinW answers that.
+	if pm.comboOpen {
+		for _, p := range pm.panels {
+			w = max(w, core.DisplayWidth(panelListTitle(p))+3+bar)
+		}
+	}
+	w = min(w, r.W)
+	x = max(r.X, r.Right()-w-2)
+	return x, w, h
 }
+
+// comboMinW is the drop-down's width while every label fits it.
+const comboMinW = 28
 
 func (pm *PanelManager) comboScrollbarVisible(h int) bool {
 	return len(pm.panels) > h && (!pm.framed || h > 1)
@@ -353,6 +378,7 @@ func (pm *PanelManager) setComboOpen(v bool) {
 	_, w, h := pm.comboGeom()
 	pm.comboOpen = v && w > 0 && h > 0 && (!pm.framed || pm.arrowRect().W > 0)
 	pm.comboSbDragging = false
+	pm.comboHover = nil
 	if v {
 		pm.scrollComboToActive()
 	}
@@ -395,6 +421,9 @@ func (pm *PanelManager) moveComboSelection(delta int) {
 	}
 	pm.switchTo(i)
 	pm.scrollComboToActive()
+	// The keyboard has the list now; a scroll may have moved another panel
+	// under the mouse, so the next move says what it hovers.
+	pm.comboHover = nil
 }
 
 // scrollCombo moves the visible window by delta rows without changing the
@@ -402,6 +431,8 @@ func (pm *PanelManager) moveComboSelection(delta int) {
 func (pm *PanelManager) scrollCombo(delta int) {
 	_, _, h := pm.comboGeom()
 	pm.comboScroll = core.Clamp(pm.comboScroll+delta, 0, pm.comboScrollMax(h))
+	// The row under the mouse now holds another panel; the next move says which.
+	pm.comboHover = nil
 }
 
 // tabLayout lays the tabs out from panel first on, titles cut to limit (see
@@ -593,12 +624,13 @@ func (pm *PanelManager) DrawOverlay(s tcell.Screen) {
 			}
 			core.FillRect(s, core.Rect{X: listX, Y: y, W: listW, H: 1}, ' ', st)
 			core.DrawTextClipped(s, labelX, y, labelW, st,
-				core.Truncate(pm.panels[i].Title(), labelW))
+				core.Truncate(panelListTitle(pm.panels[i]), labelW))
 		}
 		if barW > 0 {
 			core.DrawScrollbar(s, listX+listW-1, pm.contentY(), listH,
 				len(pm.panels), listH, pm.comboScroll, listStyle, theme.StyleMenuSelected())
 		}
+		pm.drawComboPreview(s, listX, listW, listH, labelW)
 	}
 }
 
@@ -689,6 +721,10 @@ func (pm *PanelManager) HandleMouse(ev *tcell.EventMouse) bool {
 	// Releases can land outside our bounds (e.g. a splitter drag inside the active
 	// panel), so always forward them to end drags cleanly.
 	if pm.press.Release(ev) {
+		if pm.comboOpen {
+			// A bare move tracks the row whose preview shows (ListPreviewer).
+			pm.hoverCombo(ev.Position())
+		}
 		return pm.mouseRelease(ev)
 	}
 	if ev.Buttons() == tcell.Button1 && !wasHeld {

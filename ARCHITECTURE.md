@@ -1181,6 +1181,12 @@ tuikit/
 │               Framed children lose two columns and one additional row.
 │               Focus/Focused control the frame and, when framed, the
 │               active panel's Activatable state and tab style.
+│               panel_manager_preview.go: the tab drop-down's hover preview
+│               (ListPreviewer, at most 10 lines × 50 columns beside the
+│               list); a ListTitled panel's row shows ListTitle, not Title,
+│               and a label wider than the list widens it (comboGeom);
+│               a row that still clips it repeats it whole atop the preview,
+│               which moves over the list when there is no room beside it.
 │               splitter_join.go: Splitter.SetJoinedFrames, where two
 │               framed panes share the bar as one border and Draw (called
 │               after both) joins their lines on it — ┬ ┴ ├ ┤ ┼ (core.BoxRune).
