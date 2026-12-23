@@ -143,6 +143,13 @@ func (d *ConfirmDialog) ShowConfirmScript(title, message, optionLabel string, in
 	})
 }
 
+// ShowConfirmScriptDefaultNo is ShowConfirmScript opening with No focused, as
+// ShowConfirmDefaultNo is for ShowConfirm: a delete is the usual case.
+func (d *ConfirmDialog) ShowConfirmScriptDefaultNo(title, message, optionLabel string, initial bool, onAnswer func(a ConfirmAnswer, checked bool)) {
+	d.ShowConfirmScript(title, message, optionLabel, initial, onAnswer)
+	d.btnFocus = 1
+}
+
 func (d *ConfirmDialog) show(title, message string, buttons []string, answers []ConfirmAnswer,
 	escape ConfirmAnswer, onAnswer func(ConfirmAnswer)) {
 	d.SetTitle(title)

@@ -15,6 +15,12 @@ import (
 // and SetBounds. A change of overrides alone (a column drag) goes through
 // reapplyColWidths instead, which keeps the measured widths.
 func (g *DataGrid) computeColWidths() {
+	// A RefreshColumnWidths says cells changed, so what scrolling measured is
+	// out of date too. Kept under a held button: measureVisibleRows does not run
+	// then, and the columns would narrow under the pointer.
+	if g.widthsDirty && !g.pointerHeld() {
+		g.forgetScrolledWidths()
+	}
 	g.widthsDirty = false
 	g.autoAligns = nil
 	if g.errorMode {
@@ -39,23 +45,13 @@ func (g *DataGrid) computeColWidths() {
 	if classify != nil {
 		seen = make([]CellClass, len(g.columns))
 	}
-	n := min(g.rows.Len(), colWidthSampleRows)
-	for r := range n {
-		// A group row's label (cell 0) spills across the row; its other
-		// cells are ordinary.
-		first := 0
-		if g.RowKindAt(r) == RowGroup {
-			first = 1
-		}
+	g.sampledRows = min(g.rows.Len(), colWidthSampleRows)
+	for r := range g.sampledRows {
+		first := g.firstMeasuredCell(r)
 		row := g.rows.Row(r)
 		for i, cell := range row {
 			if i >= first && i < len(natural) {
-				// Measured as drawn: TruncateLine shows a line break as a
-				// space, which DisplayWidth counts as nothing.
-				display := g.displayCell(r, i, cell, cellLimit)
-				if w := core.DisplayWidthAtMost(core.TruncateLine(display, cellLimit), cellLimit) + 2; w > natural[i] {
-					natural[i] = w
-				}
+				natural[i] = max(natural[i], g.measureCell(r, i, cell, cellLimit))
 				if seen != nil && seen[i] != CellText {
 					if c := classify(cell); c != CellBlank {
 						seen[i] = max(seen[i], c)
@@ -72,8 +68,87 @@ func (g *DataGrid) computeColWidths() {
 			g.autoAligns[i] = AlignRight
 		}
 	}
+	for i := range min(len(natural), len(g.scrolledWidths)) {
+		natural[i] = max(natural[i], g.scrolledWidths[i])
+	}
 	g.naturalWidths = natural
 	g.applyColWidths()
+}
+
+// firstMeasuredCell is the first cell of row r that counts for the widths: a
+// group row's label (cell 0) spills across the row; its other cells are ordinary.
+func (g *DataGrid) firstMeasuredCell(r int) int {
+	if g.RowKindAt(r) == RowGroup {
+		return 1
+	}
+	return 0
+}
+
+// measureCell is the width cell asks of its column, padding included, read no
+// further than limit. Measured as drawn: TruncateLine shows a line break as a
+// space, which DisplayWidth counts as nothing.
+func (g *DataGrid) measureCell(row, col int, cell string, limit int) int {
+	display := g.displayCell(row, col, cell, limit)
+	return core.DisplayWidthAtMost(core.TruncateLine(display, limit), limit) + 2
+}
+
+// measureVisibleRows widens columns to fit the rows in view that
+// computeColWidths's sample did not reach, and reports whether a width changed:
+// sized from the first rows alone, the id column of a 100,000-row grid read
+// "999…" after Ctrl+End. It only widens, so scrolling back does not shift the
+// columns again; a dragged width still wins (applyColWidths). It waits while a
+// button is held, when the columns would move under the pointer. Only rows new
+// to the view are read. Auto-alignment stays the sample's.
+func (g *DataGrid) measureVisibleRows() bool {
+	if g.errorMode || !g.drawn() || g.pointerHeld() || len(g.naturalWidths) != len(g.columns) {
+		return false
+	}
+	lo := max(g.scrollRow, g.sampledRows)
+	hi := min(g.scrollRow+g.dataRows(), g.rows.Len())
+	if lo >= hi {
+		return false
+	}
+	cellLimit := max(g.maxCellWidthOrDefault(), 6) - 2
+	grew := false
+	for r := lo; r < hi; r++ {
+		if r >= g.measuredLo && r < g.measuredHi {
+			continue
+		}
+		first := g.firstMeasuredCell(r)
+		for i, cell := range g.rows.Row(r) {
+			if i < first || i >= len(g.naturalWidths) {
+				continue
+			}
+			if w := g.measureCell(r, i, cell, cellLimit); w > g.naturalWidths[i] {
+				if len(g.scrolledWidths) != len(g.columns) {
+					g.scrolledWidths = make([]int, len(g.columns))
+				}
+				g.naturalWidths[i], g.scrolledWidths[i] = w, w
+				grew = true
+			}
+		}
+	}
+	g.measuredLo, g.measuredHi = lo, hi
+	if !grew {
+		return false
+	}
+	old := slices.Clone(g.colWidths)
+	g.applyColWidths()
+	return !slices.Equal(old, g.colWidths)
+}
+
+// forgetScrolledWidths drops what measureVisibleRows learned, for rows or cells
+// that are no longer the ones it read.
+func (g *DataGrid) forgetScrolledWidths() {
+	g.scrolledWidths = nil
+	g.measuredLo, g.measuredHi = 0, 0
+}
+
+// pointerHeld reports whether a mouse gesture on the grid is in progress.
+func (g *DataGrid) pointerHeld() bool {
+	_, held := g.gesture.Owner()
+	_, parentHeld := g.parentPress.Owner()
+	return held || parentHeld
 }
 
 func (g *DataGrid) displayCell(row, col int, text string, limit int) string {

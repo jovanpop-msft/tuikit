@@ -110,6 +110,9 @@ func (g *DataGrid) DropLeadingRows(k int) {
 		g.blockSelecting = g.selRow != g.selAnchorRow || g.selCol != g.selAnchorCol
 	}
 	g.SetScroll(g.scrollRow-k, g.scrollCol)
+	// The measured rows moved up with the rest.
+	g.sampledRows = max(0, g.sampledRows-k)
+	g.measuredLo, g.measuredHi = max(0, g.measuredLo-k), max(0, g.measuredHi-k)
 	if g.marking {
 		g.markLo, g.markHi = max(0, g.markLo-k), min(g.markHi-k, last)
 		if g.markHi < g.markLo {

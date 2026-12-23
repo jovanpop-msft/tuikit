@@ -1398,7 +1398,9 @@ tuikit/
 **Row data behind an interface.** `controls.DataGrid` takes a `RowSource`
 (`Len()`, `Row(i)`); `SetData` wraps `SetSource` with a `SliceRowSource`.
 Column widths sample only the first `colWidthSampleRows`, so large or streamed
-sources scale. A source may also implement `RowKindSource` to mark rows as
+sources scale; `Draw` then measures later rows as they scroll into view, which
+only widens columns, never one the user sized, and never while a button is
+held. A source may also implement `RowKindSource` to mark rows as
 group headers (`RowGroup` — cell 0 a label from the left edge, unscrolled and
 not sampled for widths, spilling across empty cells up to the first non-empty
 one, which draws in its column like an ordinary cell; expanding one is the
