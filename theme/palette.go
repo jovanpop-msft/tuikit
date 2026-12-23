@@ -337,7 +337,8 @@ type Palette struct {
 	// The Dialog* foregrounds are their unprefixed namesakes (Text, TextDim,
 	// TextHighlight, Border, BorderActive, Error, Warning) on a DialogBg ground.
 	// The mc themes pair blue panels with light-grey dialogs, so every
-	// panel foreground needs a dialog twin; Dark and Light set them equal.
+	// panel foreground needs a dialog twin; Dark and Light set them equal except
+	// where that reads below 4.5:1 on DialogBg.
 	DialogText          tcell.Color
 	DialogTextDim       tcell.Color
 	DialogTextHighlight tcell.Color
@@ -759,8 +760,8 @@ var Default = Palette{
 }
 
 // mcColors is the 16-colour set a Midnight Commander skin names, plus the
-// off-panel shades mc itself lacks and the dim and error text for its light
-// grey dialogs. RGB, not the ANSI palette indices: DimArea
+// off-panel shades mc itself lacks and the dim, error and warning text for its
+// light grey dialogs. RGB, not the ANSI palette indices: DimArea
 // blends colours and needs their RGB values, and a terminal palette would make
 // the theme vary by terminal.
 type mcColors struct {
@@ -772,7 +773,9 @@ type mcColors struct {
 	// Gray and Red in Tango, darker shades in VGA, where Gray (3.2:1) and Red
 	// (3.3:1) on LightGray fall below WCAG AA. mc draws neither (its dialogs
 	// have no hints; its errors are white on a red dialog).
-	DialogDim, DialogRed tcell.Color
+	// DialogBrown is warning text there, a darker shade in both: Brown on
+	// LightGray is 1.7:1 in Tango and 3.3:1 in VGA.
+	DialogDim, DialogRed, DialogBrown tcell.Color
 }
 
 // vgaColors start from VGA, with panel, cyan, grey and off-panel shades matched
@@ -797,6 +800,7 @@ var vgaColors = mcColors{
 	RowShade:      tcell.NewRGBColor(0, 48, 191),
 	DialogDim:     tcell.NewRGBColor(60, 60, 60),
 	DialogRed:     tcell.NewRGBColor(128, 0, 0),
+	DialogBrown:   tcell.NewRGBColor(128, 64, 0),
 }
 
 // tangoColors are the Tango terminal palette (the xfce4-terminal and GNOME
@@ -821,6 +825,7 @@ var tangoColors = mcColors{
 	RowShade:      tcell.NewRGBColor(46, 91, 150),
 	DialogDim:     tcell.NewRGBColor(85, 87, 83),
 	DialogRed:     tcell.NewRGBColor(204, 0, 0),
+	DialogBrown:   tcell.NewRGBColor(128, 80, 0),
 }
 
 // MC follows mc's default skin rendered in the Tango terminal palette: the
@@ -1170,7 +1175,7 @@ func mcSkin(c mcColors) Palette {
 		DialogLine:          c.Gray,
 		DialogAccent:        c.Blue,
 		DialogError:         c.DialogRed,
-		DialogWarning:       c.Brown,
+		DialogWarning:       c.DialogBrown,
 		DialogSectionText:   c.Black, // DialogText
 		AlertDialogBg:       c.LightGray,
 		AlertDialogText:     c.Black,
@@ -1389,7 +1394,7 @@ var Light = Palette{
 	DialogLine:          tcell.NewRGBColor(204, 206, 219),
 	DialogAccent:        tcell.NewRGBColor(0, 106, 177), // VS Code light textLink; 0,122,204 read 4.0:1 here
 	DialogError:         tcell.NewRGBColor(196, 30, 30),
-	DialogWarning:       tcell.NewRGBColor(170, 110, 0),
+	DialogWarning:       tcell.NewRGBColor(156, 87, 0), // Classic's; Warning's 170,110,0 read 3.7:1 here
 	DialogSectionText:   tcell.NewRGBColor(30, 30, 30), // DialogText
 	AlertDialogBg:       tcell.NewRGBColor(240, 240, 240),
 	AlertDialogText:     tcell.NewRGBColor(30, 30, 30),

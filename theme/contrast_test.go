@@ -89,12 +89,6 @@ var paletteStyleFloor = map[[2]string]float64{
 	{"Norton", "StyleTextDialogHeading"}: 2.86,
 	// NC's VGA red error text on its light grey dialogs (3.34:1).
 	{"Norton", "StyleDialogError"}: 3.3,
-	// Not a design choice, a known defect: these warnings read too faintly
-	// (3.73:1, 1.72:1, 3.26:1). The floors only stop them getting worse; delete
-	// each when its palette's DialogWarning is darkened.
-	{"Light", "StyleDialogWarning"}:   3.7,
-	{"MC", "StyleDialogWarning"}:      1.7,
-	{"MCRetro", "StyleDialogWarning"}: 3.2,
 }
 
 // contrastExempt names the styles whose foreground is not text to be read, so
