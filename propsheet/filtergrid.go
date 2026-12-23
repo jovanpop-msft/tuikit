@@ -66,7 +66,6 @@ func (f *FilterGrid[T]) Selected() (T, bool) { return f.at(f.Grid.SelectedRow())
 // if still visible. Otherwise the first visible item is shown, or absence.
 func (f *FilterGrid[T]) SetItems(items []T) {
 	previous, hadPrevious := f.Selected()
-	_, column := f.Grid.SelectedCell()
 	f.index.SetItems(items)
 	f.Grid.SetDataPreservingView(f.spec.Headers, f.rows())
 	row := -1
@@ -74,9 +73,10 @@ func (f *FilterGrid[T]) SetItems(items []T) {
 		row = slices.Index(f.index.Visible(), previous)
 	}
 	if row < 0 {
-		row, column = 0, 0
+		f.Grid.SetSelectedCell(0, 0)
+	} else {
+		f.Grid.SetSelectedRow(row) // the column and its scroll are already restored
 	}
-	f.Grid.SetSelectedCell(row, column)
 	current, hasCurrent := f.Selected()
 	changed := !f.initialized || hadPrevious != hasCurrent || previous != current
 	f.initialized = true
@@ -104,11 +104,12 @@ func (f *FilterGrid[T]) Select(item T) bool {
 // Refresh redraws changed cells without rebinding the dependent display.
 func (f *FilterGrid[T]) Refresh() {
 	item, present := f.Selected()
-	_, column := f.Grid.SelectedCell()
 	f.Grid.SetDataPreservingView(f.spec.Headers, f.rows())
 	if present {
 		if row := slices.Index(f.index.Visible(), item); row >= 0 {
-			f.Grid.SetSelectedCell(row, column)
+			// Not SetSelectedCell: without a cell cursor its column is 0, and
+			// the list jumped back there on each edit.
+			f.Grid.SetSelectedRow(row)
 		}
 	}
 }

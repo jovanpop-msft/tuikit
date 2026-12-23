@@ -155,3 +155,41 @@ func TestFilterGridInitialShowMayReplaceTheSameSource(t *testing.T) {
 		t.Fatal("initial callback reentry rebound unchanged dependent content")
 	}
 }
+
+// A refresh and a replacement that keep the selected item leave the list
+// scrolled where it was, sideways too: without a cell cursor both once went
+// back to the first column.
+func TestFilterGridKeepsColumnScroll(t *testing.T) {
+	items := make([]string, 40)
+	for i := range items {
+		items[i] = fmt.Sprintf("record-%02d", i)
+	}
+	for _, cellCursor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cellCursor=%v", cellCursor), func(t *testing.T) {
+			f := NewFilterGrid(FilterGridSpec[string]{
+				Headers: []string{"A", "B", "C", "D"}, Height: 8,
+				Match: func(s, term string) bool { return core.MatchesAny(term, s) },
+				Cells: func(s string) []string { return []string{s, s, s, s} },
+			})
+			f.SetItems(items)
+			f.Grid.SetBounds(0, 0, 20, 7)
+			f.Grid.SetCellCursor(cellCursor)
+			f.Grid.SetSelectedCell(20, 0)
+			if cellCursor {
+				f.Grid.SetSelectedCell(20, 2)
+			}
+			f.Grid.SetScroll(18, 2)
+			check := func(what string) {
+				t.Helper()
+				if f.Grid.ScrollRow() != 18 || f.Grid.ScrollCol() != 2 || f.Grid.SelectedRow() != 20 {
+					t.Errorf("after %s: scroll %d,%d row %d, want 18,2 row 20",
+						what, f.Grid.ScrollRow(), f.Grid.ScrollCol(), f.Grid.SelectedRow())
+				}
+			}
+			f.Refresh()
+			check("Refresh")
+			f.SetItems(items)
+			check("SetItems")
+		})
+	}
+}

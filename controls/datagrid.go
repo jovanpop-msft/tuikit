@@ -609,7 +609,13 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	// column may fit, and each live refresh would throw the scroll away.
 	g.measureVisibleRows()
 	g.dropNeedlessColScroll()
+	keptCol := g.scrollCol
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
+	if !g.cellCursor {
+		// There is no cursor column to reveal: selCol rests at 0, and revealing
+		// it threw a row-cursor grid back to its first column on every refresh.
+		g.scrollCol = keptCol
+	}
 	g.restoreParentFocus(parentFocused)
 	if !keepSelection {
 		return

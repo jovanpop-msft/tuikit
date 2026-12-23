@@ -1,6 +1,9 @@
 package controls
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // preserveViewGrid is 30 rows of 3 columns in a 7-data-row viewport
 // (SetBounds height 10, less the header and status rows), which is enough for
@@ -99,5 +102,65 @@ func TestSetDataPreservingViewClampsOntoASmallerGrid(t *testing.T) {
 	}
 	if got := g.ColumnWidth(2); got != 0 {
 		t.Errorf("ColumnWidth(2) = %d, want 0 — column 2 no longer exists", got)
+	}
+}
+
+// A refresh keeps the column scroll whether or not the grid has a cell cursor.
+// Without one, selCol rests at 0, and restoring the selection scrolled the grid
+// back to it.
+func TestPreservingViewKeepsColumnScroll(t *testing.T) {
+	columns := []string{"c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"}
+	newRows := func() [][]string {
+		rows := make([][]string, 30)
+		for i := range rows {
+			rows[i] = make([]string, len(columns))
+			for j := range rows[i] {
+				rows[i][j] = "0123456789012345"
+			}
+		}
+		return rows
+	}
+	setters := map[string]func(*DataGrid){
+		"SetDataPreservingView": func(g *DataGrid) { g.SetDataPreservingView(columns, newRows()) },
+		"SetSourcePreservingView": func(g *DataGrid) {
+			g.SetSourcePreservingView(columns, SliceRowSource(newRows()))
+		},
+		"SetSourceKeepingSelection": func(g *DataGrid) {
+			g.SetSourceKeepingSelection(columns, SliceRowSource(newRows()))
+		},
+	}
+	for name, set := range setters {
+		for _, cellCursor := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cellCursor=%v", name, cellCursor), func(t *testing.T) {
+				g := newTestDataGrid()
+				g.SetData(columns, newRows())
+				g.SetCellCursor(cellCursor)
+				if cellCursor {
+					g.SetSelectedCell(14, 4)
+				} else {
+					g.SetSelectedRow(14)
+				}
+				g.SetScroll(12, 4)
+
+				set(g)
+
+				if g.ScrollCol() != 4 || g.ScrollRow() != 12 {
+					t.Errorf("scroll = row %d, col %d after a refresh, want 12, 4", g.ScrollRow(), g.ScrollCol())
+				}
+				if row, _ := g.CursorCell(); row != 14 {
+					t.Errorf("cursor row = %d, want 14", row)
+				}
+			})
+		}
+	}
+
+	// A cell cursor scrolled out of view is still brought back.
+	g := newTestDataGrid()
+	g.SetData(columns, newRows())
+	g.SetCellCursor(true)
+	g.SetScroll(0, 4)
+	g.SetDataPreservingView(columns, newRows())
+	if g.ScrollCol() != 0 {
+		t.Errorf("ScrollCol() = %d with the cell cursor on column 0, want 0", g.ScrollCol())
 	}
 }
