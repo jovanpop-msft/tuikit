@@ -616,7 +616,7 @@ var Default = Palette{
 	EditorPairText:     tcell.NewRGBColor(255, 255, 255),
 	EditorOperator:     tcell.NewRGBColor(220, 220, 220), // Text: operators were uncoloured
 	EditorBuiltin:      tcell.NewRGBColor(220, 220, 220), // Text
-	EditorSystemObject: tcell.NewRGBColor(220, 220, 220), // Text
+	EditorSystemObject: tcell.NewRGBColor(106, 153, 85),  // EditorComment's green, as SSMS pairs them
 	EditorStoredProc:   tcell.NewRGBColor(220, 220, 220), // Text
 
 	DialogBg:            tcell.NewRGBColor(45, 45, 48),
@@ -1047,7 +1047,7 @@ var Norton = func() Palette {
 
 	p.EditorOperator = v.BrightCyan
 	p.EditorBuiltin = v.BrightCyan
-	p.EditorSystemObject = v.BrightCyan
+	p.EditorSystemObject = v.BrightGreen
 	p.EditorStoredProc = v.BrightCyan
 	p.EditorInactiveSelectionBg = c.Cyan
 	p.EditorKeywordPlain = true
@@ -1159,10 +1159,10 @@ func mcSkin(c mcColors) Palette {
 		EditorMatchText:    c.Black,
 		EditorPairBg:       c.LightGray,
 		EditorPairText:     c.Black,
-		EditorOperator:     c.LightGray, // Text: operators were uncoloured
-		EditorBuiltin:      c.LightGray, // Text
-		EditorSystemObject: c.LightGray, // Text
-		EditorStoredProc:   c.LightGray, // Text
+		EditorOperator:     c.LightGray,   // Text: operators were uncoloured
+		EditorBuiltin:      c.LightGray,   // Text
+		EditorSystemObject: c.BrightGreen, // not Green: strings wear it, and it is dim on Blue
+		EditorStoredProc:   c.LightGray,   // Text
 
 		DialogBg:            c.LightGray,
 		DialogBorder:        c.Black,
@@ -1378,7 +1378,7 @@ var Light = Palette{
 	EditorPairText:     tcell.NewRGBColor(0, 0, 0),
 	EditorOperator:     tcell.NewRGBColor(30, 30, 30), // Text: operators were uncoloured
 	EditorBuiltin:      tcell.NewRGBColor(30, 30, 30), // Text
-	EditorSystemObject: tcell.NewRGBColor(30, 30, 30), // Text
+	EditorSystemObject: tcell.NewRGBColor(0, 128, 0),  // EditorComment's green, as SSMS pairs them
 	EditorStoredProc:   tcell.NewRGBColor(30, 30, 30), // Text
 
 	// DialogOverlay is mid-grey, not black: what a modal dims is mostly light
