@@ -115,6 +115,11 @@ type Editor struct {
 	// leaving read-only views and plain text boxes alone.
 	lineHighlight bool
 
+	// pairFinder names the tokens to mark for the caret's position, and pairs
+	// caches its last answer; see editor_pairs.go.
+	pairFinder PairFinder
+	pairs      pairCache
+
 	// styleScratch is drawHighlighted's per-column style map, reused across calls:
 	// Draw runs on every event and calls drawHighlighted per visible row. Valid only
 	// within one call; nothing may retain it.

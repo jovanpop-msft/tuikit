@@ -297,6 +297,11 @@ type Palette struct {
 	EditorMatch tcell.Color
 	// EditorMatchText is text on EditorMatch.
 	EditorMatchText tcell.Color
+	// EditorPairBg and EditorPairText are the token at the caret and its partner
+	// (editor.SetPairFinder). Optional: an unset ground swaps EditorBg and Text,
+	// an unset text on a set ground is Text.
+	EditorPairBg   tcell.Color
+	EditorPairText tcell.Color
 	// EditorOperator is punctuation and operators in the T-SQL highlighter;
 	// EditorBuiltin is the command name after DBCC; EditorSystemObject is a
 	// system catalog object (sys.objects, INFORMATION_SCHEMA.TABLES). Equal to
@@ -603,6 +608,8 @@ var Default = Palette{
 	EditorLineNum:      tcell.NewRGBColor(100, 100, 100),
 	EditorMatch:        tcell.NewRGBColor(88, 76, 22),
 	EditorMatchText:    tcell.NewRGBColor(255, 255, 255),
+	EditorPairBg:       tcell.NewRGBColor(82, 82, 88),
+	EditorPairText:     tcell.NewRGBColor(255, 255, 255),
 	EditorOperator:     tcell.NewRGBColor(220, 220, 220), // Text: operators were uncoloured
 	EditorBuiltin:      tcell.NewRGBColor(220, 220, 220), // Text
 	EditorSystemObject: tcell.NewRGBColor(220, 220, 220), // Text
@@ -1140,6 +1147,8 @@ func mcSkin(c mcColors) Palette {
 		EditorLineNum:      c.Cyan,
 		EditorMatch:        c.Green,
 		EditorMatchText:    c.Black,
+		EditorPairBg:       c.LightGray,
+		EditorPairText:     c.Black,
 		EditorOperator:     c.LightGray, // Text: operators were uncoloured
 		EditorBuiltin:      c.LightGray, // Text
 		EditorSystemObject: c.LightGray, // Text
@@ -1354,6 +1363,8 @@ var Light = Palette{
 	EditorLineNum:      tcell.NewRGBColor(43, 145, 175),
 	EditorMatch:        tcell.NewRGBColor(255, 226, 130),
 	EditorMatchText:    tcell.NewRGBColor(0, 0, 0),
+	EditorPairBg:       tcell.NewRGBColor(196, 208, 176),
+	EditorPairText:     tcell.NewRGBColor(0, 0, 0),
 	EditorOperator:     tcell.NewRGBColor(30, 30, 30), // Text: operators were uncoloured
 	EditorBuiltin:      tcell.NewRGBColor(30, 30, 30), // Text
 	EditorSystemObject: tcell.NewRGBColor(30, 30, 30), // Text
@@ -1593,6 +1604,8 @@ var Classic = Palette{
 	EditorCurrentLineBg: tcell.NewRGBColor(255, 255, 255), // VS2010 has no current-line band
 	EditorMatch:         tcell.NewRGBColor(255, 232, 166),
 	EditorMatchText:     tcell.NewRGBColor(0, 0, 0),
+	EditorPairBg:        tcell.NewRGBColor(219, 224, 204), // VS2010 brace matching #DBE0CC
+	EditorPairText:      tcell.NewRGBColor(0, 0, 0),
 	EditorOperator:      tcell.NewRGBColor(128, 128, 128), // SSMS operators and punctuation #808080
 	EditorBuiltin:       tcell.NewRGBColor(0, 128, 128),   // SSMS DBCC command names #008080
 	EditorSystemObject:  tcell.NewRGBColor(0, 128, 0),     // SSMS system objects (sys.*) #008000

@@ -269,6 +269,16 @@ func StyleAlert() tcell.Style {
 func StyleSearchMatch() tcell.Style {
 	return On(active.EditorMatch, active.EditorMatchText)
 }
+
+// StyleEditorPair is the token at an editor's caret and its partner
+// (editor.SetPairFinder): EditorPairBg/Text, else the editor's own colours
+// swapped, which reads on any palette.
+func StyleEditorPair() tcell.Style {
+	if active.EditorPairBg == tcell.ColorDefault {
+		return On(active.Text, active.EditorBg)
+	}
+	return On(active.EditorPairBg, or(active.EditorPairText, active.Text))
+}
 func StyleDialog() tcell.Style {
 	return On(active.DialogBg, active.DialogText)
 }

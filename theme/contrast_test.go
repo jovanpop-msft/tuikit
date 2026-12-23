@@ -161,6 +161,7 @@ var styleFuncs = map[string]func() tcell.Style{
 	"StyleMenuBarEmphasis":            StyleMenuBarEmphasis,
 	"StyleAlert":                      StyleAlert,
 	"StyleSearchMatch":                StyleSearchMatch,
+	"StyleEditorPair":                 StyleEditorPair,
 	"StyleDialog":                     StyleDialog,
 	"StyleDialogTitle":                func() tcell.Style { return StyleDialogTitle(StyleDialog()) },
 	"StyleAlertDialog":                StyleAlertDialog,

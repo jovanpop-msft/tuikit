@@ -1296,7 +1296,8 @@ tuikit/
 │               json_highlighter.go (JSON cell panel; stateless per line). A
 │               host language's highlighter keeps its line states on the
 │               Document through LineStateAt; Enter's extra indent is
-│               SetIndentRule's
+│               SetIndentRule's; editor_pairs.go (SetPairFinder: the token
+│               at the caret and its partner, found by the host)
 ├── charts/     Terminal charts from generic series data
 │             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
 │               hit replacement, scrollbars/input and ordered readout callback),
@@ -1555,6 +1556,9 @@ the editor's current-line background and selected grid cells/rows after focus
 leaves the grid. Unset roles inherit the live `GridRowAlt`. MC Retro retains
 its darker shade for both highlights while ordinary grid rows share `PanelBg`.
 Text selection and focused grid selection keep their existing styles.
+`EditorPairBg`/`EditorPairText` mark the tokens a host's `SetPairFinder` pairs
+with the caret; an unset ground swaps `EditorBg` and `Text`. Selection and
+search hits draw over them.
 
 Dialog sub-roles let a theme recolour one kind of dialog surface without
 touching the rest: `DialogTitleBg` (title chip), `AlertDialog*` (an
