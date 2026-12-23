@@ -2,6 +2,7 @@ package controls
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"weak"
 
@@ -416,4 +417,35 @@ func TestContextMenuMarkContextColoursTheCascadeUntilTheNextShow(t *testing.T) {
 	if theme.StyleContextMenuBorder() == theme.StylePopupMenuBorder() || theme.StyleContextMenu() == theme.StylePopupMenu() {
 		t.Fatal("Classic must tell the two menu kinds apart for this test to mean anything")
 	}
+}
+
+// SetPass brackets a draw and a key, ends before the action, and goes with its
+// own showing.
+func TestContextMenuPassBracketsDrawAndKey(t *testing.T) {
+	var log []string
+	var cm ContextMenu
+	cm.Show(0, 0, []MenuItem{{
+		Label:   "A",
+		Enabled: func() bool { log = append(log, "enabled"); return true },
+		Action:  func() { log = append(log, "action") },
+	}})
+	cm.SetPass(func() { log = append(log, "begin") }, func() { log = append(log, "end") })
+	expect := func(what string, want ...string) {
+		t.Helper()
+		if !slices.Equal(log, want) {
+			t.Errorf("%s ran %v, want %v", what, log, want)
+		}
+		log = nil
+	}
+	log = nil
+	cm.DrawOverlay(tuikittest.NewScreen(40, 10))
+	expect("draw", "begin", "enabled", "end")
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	expect("Down", "begin", "enabled", "end")
+	cm.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	expect("Enter", "begin", "enabled", "end", "action")
+
+	cm.Show(0, 0, []MenuItem{{Label: "B"}})
+	cm.DrawOverlay(tuikittest.NewScreen(40, 10))
+	expect("a later showing's draw")
 }

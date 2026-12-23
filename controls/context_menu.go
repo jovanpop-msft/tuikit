@@ -34,6 +34,9 @@ type ContextMenu struct {
 	refresh    func() []MenuItem
 	generation int
 
+	// begin and end bracket a pass over the items (SetPass).
+	begin, end func()
+
 	// showing counts Show calls only: generation also moves with the layout.
 	showing int
 
@@ -58,6 +61,7 @@ func (cm *ContextMenu) Show(x, y int, items []MenuItem) {
 	root.rect = core.Rect{X: x, Y: y, W: root.liveWidth(contextMenuMinW), H: len(items) + 2}
 	cm.visible = true
 	cm.refresh = nil
+	cm.begin, cm.end = nil, nil
 	cm.menu.context = false
 	cm.generation++
 	cm.showing++
@@ -91,6 +95,25 @@ func (cm *ContextMenu) CancelMouseDrag() {
 // follows each tick without the host re-showing it. Show clears it; call it
 // after Show. A Show or Hide from either callback wins over the refresh.
 func (cm *ContextMenu) SetRefresh(build func() []MenuItem) { cm.refresh = build }
+
+// SetPass brackets each draw and each key of the menu just shown: begin runs
+// before the menu evaluates its items' callbacks, end after, and before any
+// Action. Items sharing one costly source read it in begin instead of once per
+// item. Drop that reading in end, so nothing outside a pass sees it. Either may
+// be nil. Show clears both; call it after Show.
+func (cm *ContextMenu) SetPass(begin, end func()) { cm.begin, cm.end = begin, end }
+
+// pass runs f between the begin and end set when it started.
+func (cm *ContextMenu) pass(f func()) {
+	begin, end := cm.begin, cm.end
+	if end != nil {
+		defer end()
+	}
+	if begin != nil {
+		begin()
+	}
+	f()
+}
 
 // keep runs a KeepOpen item's action, then rebuilds the items from refresh
 // unless either callback closed the menu or showed another.
@@ -161,6 +184,10 @@ func (cm *ContextMenu) DrawOverlay(s tcell.Screen) {
 	if !cm.visible {
 		return
 	}
+	cm.pass(func() { cm.drawOverlay(s) })
+}
+
+func (cm *ContextMenu) drawOverlay(s tcell.Screen) {
 	sw, _ := s.Size()
 	root := cm.menu.root()
 	w := root.measure(contextMenuMinW)
@@ -186,7 +213,10 @@ func (cm *ContextMenu) HandleKey(ev *tcell.EventKey) bool {
 	}
 	cm.inputDepth++
 	defer func() { cm.inputDepth-- }()
-	switch res, run := cm.menu.handleKey(ev); res {
+	var res menuKey
+	var run func()
+	cm.pass(func() { res, run = cm.menu.handleKey(ev) })
+	switch res {
 	case menuKeyDismiss:
 		cm.Hide()
 	case menuKeyRun:

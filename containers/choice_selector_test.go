@@ -314,3 +314,79 @@ func TestChoicePickerClosesOnlyItsOwnMenuWhenHidden(t *testing.T) {
 		}
 	})
 }
+
+// Every item re-read all Values for its own gate, so opening 2,000 options read
+// them 2,001 times and each draw 2,000 more.
+func TestChoicePopupReadsValuesOncePerPass(t *testing.T) {
+	const n = 50
+	values := make([]int, n)
+	for i := range values {
+		values[i] = i
+	}
+	reads, chosen := 0, -1
+	var choice ChoiceSelector[int]
+	choice.SetConfig(ChoiceConfig[int]{
+		Values: func() []int { reads++; return values },
+		Label:  strconv.Itoa,
+		Choose: func(value int) { chosen = value },
+	})
+	var menu controls.ContextMenu
+	screen := tuikittest.NewScreen(40, n+4)
+	pass := func(name string, run func()) {
+		t.Helper()
+		reads = 0
+		run()
+		if reads != 1 {
+			t.Errorf("%s read Values %d times, want 1", name, reads)
+		}
+	}
+	pass("open", func() {
+		if err := choice.Show(&menu, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	})
+	pass("draw", func() { menu.DrawOverlay(screen) })
+
+	// Withdrawn between passes: the next draw, the item itself and its action
+	// must all see it, whatever an earlier pass read.
+	items := menu.Items()
+	values = values[:1]
+	if items[1].Enabled() {
+		t.Error("a withdrawn value stayed enabled after the draw")
+	}
+	items[1].Action()
+	if chosen != -1 {
+		t.Fatal("a withdrawn value ran")
+	}
+	pass("redraw", func() { menu.DrawOverlay(screen) })
+	pass("key", func() { menu.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0)) })
+	menu.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if chosen != 0 {
+		t.Errorf("Up then Enter chose %d, want 0, the only value still offered", chosen)
+	}
+}
+
+// A value withdrawn after the gate's read and before the action is refused:
+// choosing never trusts the pass.
+func TestChoicePopupActionRereadsValuesInsideAPass(t *testing.T) {
+	values, chosen := []int{0, 1}, -1
+	var choice ChoiceSelector[int]
+	choice.SetConfig(ChoiceConfig[int]{
+		Values: func() []int { return values },
+		Label:  strconv.Itoa,
+		Choose: func(value int) { chosen = value },
+	})
+	if err := choice.Show(showFunc(func(items []controls.MenuItem) {
+		values = []int{0}
+		items[1].Action()
+	}), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if chosen != -1 {
+		t.Fatal("an action ran a value withdrawn since the pass read it")
+	}
+}
+
+type showFunc func([]controls.MenuItem)
+
+func (f showFunc) Show(_, _ int, items []controls.MenuItem) { f(items) }

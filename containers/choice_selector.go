@@ -39,6 +39,19 @@ type popupCloser interface {
 	Hide()
 }
 
+// passSetter is the part of *controls.ContextMenu that brackets a draw or key.
+// Another MenuShower need not have it: its items then read Values one by one.
+type passSetter interface {
+	SetPass(begin, end func())
+}
+
+// choiceOffer is one validated reading of Values.
+type choiceOffer[T comparable] struct {
+	values []T
+	set    map[T]struct{}
+	err    error
+}
+
 // ChoiceSelector composes real ToolRow cells and ContextMenu items. Accepted
 // state stays in Current. SetConfig retires actions without choosing a value.
 // Keep the instance persistent and do not copy it after binding.
@@ -80,40 +93,40 @@ func (c *ChoiceSelector[T]) context() (any, error) {
 	return key, nil
 }
 
-func (c *ChoiceSelector[T]) values() ([]T, error) {
+func (c *ChoiceSelector[T]) offer() choiceOffer[T] {
 	var values []T
 	if c.config.Values != nil {
 		values = c.config.Values()
 	}
 	if len(values) > 0 && c.config.Label == nil {
-		return nil, errors.New("choice: nonempty values require labels")
+		return choiceOffer[T]{err: errors.New("choice: nonempty values require labels")}
 	}
 	seen := make(map[T]struct{}, len(values))
 	for _, value := range values {
 		if _, exists := seen[value]; exists {
-			return nil, errors.New("choice: duplicate value")
+			return choiceOffer[T]{err: errors.New("choice: duplicate value")}
 		}
 		seen[value] = struct{}{}
 	}
-	return values, nil
+	return choiceOffer[T]{values: values, set: seen}
 }
 
-func (c *ChoiceSelector[T]) read() ([]T, T, bool, choiceTicket, error) {
+func (c *ChoiceSelector[T]) read() (choiceOffer[T], T, bool, choiceTicket, error) {
 	var current T
 	context, err := c.context()
 	ticket := choiceTicket{binding: c.binding, context: context}
 	if err != nil {
-		return nil, current, false, ticket, err
+		return choiceOffer[T]{}, current, false, ticket, err
 	}
-	values, err := c.values()
-	if err != nil {
-		return nil, current, false, ticket, err
+	offer := c.offer()
+	if offer.err != nil {
+		return offer, current, false, ticket, offer.err
 	}
 	present := false
 	if c.config.Current != nil {
 		current, present = c.config.Current()
 	}
-	return values, current, present, ticket, nil
+	return offer, current, present, ticket, nil
 }
 
 func (c *ChoiceSelector[T]) valid(ticket choiceTicket) bool {
@@ -124,15 +137,24 @@ func (c *ChoiceSelector[T]) valid(ticket choiceTicket) bool {
 	return err == nil && context == ticket.context
 }
 
+// permitted checks value against a fresh reading of Values.
 func (c *ChoiceSelector[T]) permitted(ticket choiceTicket, value T) (bool, string) {
+	return c.permittedIn(nil, ticket, value)
+}
+
+// permittedIn checks value against offer, or a fresh reading when it is nil.
+// Only Values comes from offer; the source, Enabled and Reason are always live.
+func (c *ChoiceSelector[T]) permittedIn(offer *choiceOffer[T], ticket choiceTicket, value T) (bool, string) {
 	if !c.valid(ticket) {
 		return false, ""
 	}
-	values, err := c.values()
-	if err != nil {
-		return false, err.Error()
+	if offer == nil {
+		offer = new(c.offer())
 	}
-	if !slices.Contains(values, value) || c.config.Choose == nil {
+	if offer.err != nil {
+		return false, offer.err.Error()
+	}
+	if _, offered := offer.set[value]; !offered || c.config.Choose == nil {
 		return false, ""
 	}
 	if c.config.Enabled != nil && !c.config.Enabled(value) {
@@ -153,12 +175,12 @@ func (c *ChoiceSelector[T]) choose(ticket choiceTicket, value T) {
 // InlineCells snapshots presentation, but keeps activation and gates bound to
 // typed values and their source. It reads Current once and never chooses.
 func (c *ChoiceSelector[T]) InlineCells() ([]controls.ToolCell, error) {
-	values, current, present, ticket, err := c.read()
+	offer, current, present, ticket, err := c.read()
 	if err != nil {
 		return nil, err
 	}
-	cells := make([]controls.ToolCell, 0, len(values))
-	for _, value := range values {
+	cells := make([]controls.ToolCell, 0, len(offer.values))
+	for _, value := range offer.values {
 		cells = append(cells, controls.ToolCell{
 			Label:    c.config.Label(value),
 			Selected: present && value == current,
@@ -243,11 +265,11 @@ func (c *ChoiceSelector[T]) button(label string, ticket choiceTicket, row *contr
 			if !c.valid(ticket) {
 				return false, ""
 			}
-			values, err := c.values()
-			if err != nil {
-				return false, err.Error()
+			offer := c.offer()
+			if offer.err != nil {
+				return false, offer.err.Error()
 			}
-			return len(values) > 0 && c.config.Choose != nil, ""
+			return len(offer.values) > 0 && c.config.Choose != nil, ""
 		},
 		Action: func() {
 			if !c.valid(ticket) {
@@ -267,8 +289,12 @@ func (c *ChoiceSelector[T]) button(label string, ticket choiceTicket, row *contr
 
 // Show validates before replacing menu. Opening again retires older popup
 // actions, but does not invalidate inline cells from the same binding.
+//
+// Values is read once here and once per draw or key of the menu, not once per
+// item. No reading outlives its pass, and choosing always takes a fresh one, so
+// a withdrawn value neither stays enabled nor runs.
 func (c *ChoiceSelector[T]) Show(menu controls.MenuShower, x, y int) error {
-	values, current, present, ticket, err := c.read()
+	opened, current, present, ticket, err := c.read()
 	if err != nil {
 		return err
 	}
@@ -277,28 +303,37 @@ func (c *ChoiceSelector[T]) Show(menu controls.MenuShower, x, y int) error {
 	}
 	c.menu = new(byte)
 	ticket.menu = c.menu
-	items := make([]controls.MenuItem, 0, len(values))
-	for _, value := range values {
+	pass := &opened // the current pass's reading, nil between passes
+	items := make([]controls.MenuItem, 0, len(opened.values))
+	for _, value := range opened.values {
 		label := c.config.Label(value)
 		if present && value == current {
 			label = controls.ChoiceMark + label
 		}
-		allowed, reason := c.permitted(ticket, value)
+		allowed, reason := c.permittedIn(pass, ticket, value)
 		if allowed {
 			reason = ""
 		}
 		items = append(items, controls.MenuItem{
 			Label:   label,
-			Enabled: func() bool { allowed, _ := c.permitted(ticket, value); return allowed },
+			Enabled: func() bool { allowed, _ := c.permittedIn(pass, ticket, value); return allowed },
 			Note:    reason,
 			NoteText: func() string {
-				_, why := c.permitted(ticket, value)
+				_, why := c.permittedIn(pass, ticket, value)
 				return why
 			},
 			Action: func() { c.choose(ticket, value) },
 		})
 	}
 	menu.Show(x, y, items)
+	pass = nil
+	if menu, ok := menu.(passSetter); ok {
+		menu.SetPass(func() {
+			if c.valid(ticket) {
+				pass = new(c.offer())
+			}
+		}, func() { pass = nil })
+	}
 	c.popup, c.showing = nil, 0
 	if popup, ok := menu.(popupCloser); ok {
 		c.popup, c.showing = popup, popup.Showing()

@@ -110,6 +110,8 @@ SetConfig replaces the binding. Invalidate retires captured actions when the
 owner leaves a source, including a later return to that same source.
 A ChoicePicker that loses its row also closes its popup, only while
 ContextMenu.Showing says the shared menu is still the one it opened.
+An open popup reads offered values once per open, draw or key, bracketed by
+ContextMenu.SetPass; no reading outlives its pass.
 Activation rechecks offered values, source identity and eligibility. A new
 Show retires earlier popup actions without retiring current inline actions.
 ToolCell.Gate keeps More eligibility bound to the captured value. MenuItem.NoteText
