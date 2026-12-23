@@ -24,7 +24,10 @@ type HeaderBar struct {
 	Title, Active                                 bool
 	ActionLabel                                   string
 	ActionDisabled                                bool
-	OnAction                                      func()
+	// ActionAfterLeft places the action one cell after Left rather than at the
+	// right edge; Right then fills the rest of the row after it.
+	ActionAfterLeft bool
+	OnAction        func()
 	// RightContent replaces Right with an actual passive child. The header
 	// owns its bounds and reserves the same caption/action space.
 	RightContent HeaderContent
@@ -42,7 +45,11 @@ func (h *HeaderBar) Bounds() core.Rect { return h.rect }
 
 // ActionRect shares the title-bar geometry used by Draw.
 func (h *HeaderBar) ActionRect() core.Rect {
-	return core.TitleBarRightRect(h.rect, h.ActionLabel)
+	rect := core.TitleBarRightRect(h.rect, h.ActionLabel)
+	if h.ActionAfterLeft && !rect.IsZero() {
+		rect.X = min(rect.X, h.rect.X+2+core.DisplayWidth(h.Left))
+	}
+	return rect
 }
 
 func (h *HeaderBar) styles() (bar, left, right tcell.Style) {
@@ -76,8 +83,14 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 	style, leftStyle, rightStyle := h.styles()
 	core.FillRect(s, r, ' ', style)
 	action := h.ActionRect()
+	left := h.Left
 	if !action.IsZero() {
-		r.W = action.X - r.X
+		if h.ActionAfterLeft {
+			core.DrawTextClipped(s, r.X+1, r.Y, action.X-r.X-2, leftStyle, left)
+			r, left = core.Rect{X: action.Right(), Y: r.Y, W: r.Right() - action.Right(), H: r.H}, ""
+		} else {
+			r.W = action.X - r.X
+		}
 	}
 	right, rightCaption, content := h.Right, h.RightCaption, h.RightContent
 	if r.H == 1 && h.Status != "" {
@@ -93,12 +106,12 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 	if hasRight {
 		leftWidth = max(r.W-3-rightWidth, 0)
 		label := rightCaption + ": "
-		if rightCaption != "" && core.DisplayWidth(h.Left)+core.DisplayWidth(label) <= leftWidth {
+		if rightCaption != "" && core.DisplayWidth(left)+core.DisplayWidth(label) <= leftWidth {
 			caption = label
 			leftWidth -= core.DisplayWidth(caption)
 		}
 	}
-	core.DrawTextClipped(s, r.X+1, r.Y, leftWidth, leftStyle, h.Left)
+	core.DrawTextClipped(s, r.X+1, r.Y, leftWidth, leftStyle, left)
 	if hasRight {
 		if caption != "" {
 			width := max(r.W-1-rightWidth, 0)
@@ -110,6 +123,9 @@ func (h *HeaderBar) Draw(s tcell.Screen) {
 		} else {
 			core.DrawTextRight(s, r.X, r.Y, r.W-1, rightStyle, right)
 		}
+	}
+	if h.ActionAfterLeft {
+		r = h.rect // the second line is not shifted past the action
 	}
 	if r.H > 1 && h.SecondLine != "" {
 		width := max(r.W-2, 0)
