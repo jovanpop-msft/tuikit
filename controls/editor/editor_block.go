@@ -58,9 +58,9 @@ type blockCaretState struct {
 func (e *Editor) setBlockCaret(top, bot, x int) {
 	x = max(x, 0)
 	e.selecting, e.selBlock = true, true
-	e.selAnchorRow, e.selAnchorCol = top, core.RuneIndexAtColumn(e.doc.Line(top), x)
+	e.selAnchorRow, e.selAnchorCol = top, e.doc.tabs.runeIndexAtColumn(e.doc.Line(top), x)
 	bl := e.doc.Line(bot)
-	e.cursorRow, e.cursorCol = bot, min(core.RuneIndexAtColumn(bl, x), len(bl))
+	e.cursorRow, e.cursorCol = bot, min(e.doc.tabs.runeIndexAtColumn(bl, x), len(bl))
 	e.blockCaret = blockCaretState{ok: true, version: e.doc.Version(),
 		ar: top, ac: e.selAnchorCol, cr: bot, cc: e.cursorCol, x: x}
 }
@@ -84,7 +84,7 @@ func (e *Editor) blockCaretX() (int, bool) {
 // count: a row holding a wide or combining rune reaches x at a different index.
 func (e *Editor) blockPadLine(row, x int) ([]rune, int) {
 	line := e.doc.Line(row)
-	if w := core.RunesWidth(line); w < x {
+	if w := e.doc.tabs.runesWidth(line); w < x {
 		nl := make([]rune, len(line), len(line)+x-w)
 		copy(nl, line)
 		for range x - w {
@@ -93,7 +93,7 @@ func (e *Editor) blockPadLine(row, x int) ([]rune, int) {
 		e.doc.setLine(row, nl)
 		line = nl
 	}
-	return line, min(core.RuneIndexAtColumn(line, x), len(line))
+	return line, min(e.doc.tabs.runeIndexAtColumn(line, x), len(line))
 }
 
 // blockCollapse removes the block selection's contents (no-op for a zero-width
@@ -129,8 +129,9 @@ func (e *Editor) blockInsert(seg []rune) {
 		line, i := e.blockPadLine(row, x)
 		nl := slices.Concat(line[:i], seg, line[i:])
 		e.doc.setLine(row, nl)
+		e.expandInserted(row, i, row, i+len(seg)) // the width stays the same
 		if row == top {
-			dx = core.RunesWidth(nl[:i+len(seg)]) - core.RunesWidth(line[:i])
+			dx = e.doc.tabs.runesWidth(nl[:i+len(seg)]) - e.doc.tabs.runesWidth(line[:i])
 		}
 	}
 	e.setBlockCaret(top, bot, x+dx)
@@ -156,16 +157,16 @@ func (e *Editor) blockBackspace() {
 	newX, exact := -1, false
 	for row := top; row <= bot; row++ {
 		line := e.doc.Line(row)
-		if core.RunesWidth(line) < loX {
+		if e.doc.tabs.runesWidth(line) < loX {
 			continue
 		}
-		idx := core.RuneIndexAtColumn(line, loX)
+		idx := e.doc.tabs.runeIndexAtColumn(line, loX)
 		if idx == 0 {
 			continue
 		}
 		lo := core.PrevGrapheme(line, idx)
-		if onCol := core.ColumnOfRune(line, idx) == loX; newX < 0 || (onCol && !exact) {
-			newX, exact = core.RunesWidth(line[:lo]), onCol
+		if onCol := e.doc.tabs.columnOfRune(line, idx) == loX; newX < 0 || (onCol && !exact) {
+			newX, exact = e.doc.tabs.runesWidth(line[:lo]), onCol
 		}
 		e.doc.setLine(row, append(line[:lo], line[idx:]...))
 	}
@@ -187,7 +188,7 @@ func (e *Editor) blockDelete() {
 	}
 	for row := top; row <= bot; row++ {
 		line := e.doc.Line(row)
-		idx, _ := core.ClusterAtColumn(line, loX)
+		idx, _ := e.doc.tabs.clusterAtColumn(line, loX)
 		if idx >= len(line) {
 			continue
 		}
@@ -217,7 +218,7 @@ func (e *Editor) blockPasteSpan(text string) (lo, hi int) {
 // column, mapped onto each row's own runes, so rows holding wide characters
 // stay aligned on screen. The caller pushes the undo step.
 func (e *Editor) blockPaste(text string) {
-	parts := strings.Split(normalizeEOL(e.expandTabs(text)), "\n")
+	parts := strings.Split(normalizeEOL(text), "\n")
 	var x int
 	switch {
 	case e.blockEditing():
@@ -243,7 +244,7 @@ func (e *Editor) blockPaste(text string) {
 		nl = append(nl, seg...)
 		nl = append(nl, line[i:]...)
 		e.doc.setLine(r, nl)
-		e.cursorCol = i + len(seg)
+		e.cursorCol = e.expandInserted(r, i, r, i+len(seg))
 	}
 	e.cursorRow = row + len(parts) - 1
 }

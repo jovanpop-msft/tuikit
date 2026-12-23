@@ -60,7 +60,8 @@ examples/*       → whatever they demonstrate; nothing imports them
   goroutine. `dialogs` uses `loop` only via `ProgressDialog.Run`'s arguments.
 - No language lives here: a host's language plugs into `Editor` hooks
   (`LineStateAt`, `SetIndentRule`, `SetWordStart`, `SetCompletionTrigger`,
-  `SetLineComment`, `SetPairFinder`, `SetUnderliner`).
+  `SetLineComment`, `SetPairFinder`, `SetUnderliner`,
+  `SetTabExpansion`).
 
 ## Design principles
 

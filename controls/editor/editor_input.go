@@ -606,7 +606,7 @@ func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) (drag bool) {
 	e.selecting = true
 	e.selBlock = !e.wrapMode && ev.Modifiers()&tcell.ModAlt != 0
 	e.cursorRow, e.cursorCol = row, col
-	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
+	e.desiredCol = e.doc.tabs.columnOfRune(e.doc.Line(row), col)
 	return true
 }
 
@@ -933,7 +933,7 @@ func (e *Editor) SetCursorFromScreen(x, y int) {
 	e.cursorRow, e.cursorCol = row, col
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()
-	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
+	e.desiredCol = e.doc.tabs.columnOfRune(e.doc.Line(row), col)
 	e.ensureCursorVisible()
 }
 
@@ -946,7 +946,7 @@ func (e *Editor) runeColAtScreenX(row, dx int) int {
 		return 0
 	}
 	line := e.doc.Line(row)
-	return min(core.RuneIndexAtColumn(line, max(0, e.scrollCol+dx)), len(line))
+	return min(e.doc.tabs.runeIndexAtColumn(line, max(0, e.scrollCol+dx)), len(line))
 }
 
 // colForDesired maps desiredCol (a display column, see Editor.desiredCol) onto a
@@ -954,7 +954,7 @@ func (e *Editor) runeColAtScreenX(row, dx int) int {
 // vertical caret movement.
 func (e *Editor) colForDesired() int {
 	line := e.cursorLine()
-	return min(core.RuneIndexAtColumn(line, e.desiredCol), len(line))
+	return min(e.doc.tabs.runeIndexAtColumn(line, e.desiredCol), len(line))
 }
 
 // scrollColBy shifts scrollCol by delta (negative scrolls left), clamped so it

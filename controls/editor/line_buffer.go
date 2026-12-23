@@ -2,15 +2,13 @@ package editor
 
 import (
 	"strings"
-
-	"github.com/radix29/tuikit/core"
 )
 
 // LineBuffer is an Editor document built somewhere other than the UI goroutine,
 // for Editor.SetLineBuffer to install in O(1).
 //
-// SetText does three passes over its text on the UI goroutine (expand tabs, split,
-// convert each line to runes) and the first Draw after it does a fourth, measuring
+// SetText does three passes over its text on the UI goroutine (fold line
+// endings, split, convert each line to runes) and the first Draw after it does a fourth, measuring
 // every line for the horizontal scrollbar. On a million lines that is 1.1 s in
 // SetText and 370 ms in the Draw, with the input loop frozen for both. A
 // LineBuffer does all four as lines are appended, on whichever goroutine is
@@ -22,16 +20,18 @@ import (
 // that then edits its text writes through it; install one buffer more than once
 // only into a read-only editor.
 type LineBuffer struct {
-	tab   string
+	tabs  tabCols
 	lines [][]rune
 	lineW []int
 	maxW  int
 }
 
-// NewLineBuffer returns an empty buffer that expands a tab to tabWidth
-// spaces, as the receiving editor's SetText would at its indent width.
+// NewLineBuffer returns an empty buffer that measures a tab as tabWidth columns:
+// the receiving editor's IndentWidth. Tabs stay in the text; an editor with a
+// SetTabExpansion expands its code tabs as it installs the buffer, which is then
+// no longer O(1).
 func NewLineBuffer(tabWidth int) *LineBuffer {
-	return &LineBuffer{tab: strings.Repeat(" ", max(tabWidth, 0))}
+	return &LineBuffer{tabs: tabCols(max(tabWidth, 0))}
 }
 
 // AppendText appends s, which may itself span lines: it is split on "\n"
@@ -51,11 +51,8 @@ func (b *LineBuffer) AppendText(s string) {
 }
 
 func (b *LineBuffer) appendLine(s string) {
-	if strings.IndexByte(s, '\t') >= 0 {
-		s = strings.ReplaceAll(s, "\t", b.tab)
-	}
 	line := []rune(s)
-	w := core.RunesWidth(line)
+	w := b.tabs.runesWidth(line)
 	b.lines = append(b.lines, line)
 	b.lineW = append(b.lineW, w)
 	b.maxW = max(b.maxW, w)

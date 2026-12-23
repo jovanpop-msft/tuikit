@@ -1,10 +1,6 @@
 package editor
 
-import (
-	"slices"
-
-	"github.com/radix29/tuikit/core"
-)
+import "slices"
 
 // ---------------------------------------------------------------------------
 // Document: Editor's text buffer and the single chokepoint for mutating it
@@ -31,6 +27,10 @@ import (
 type Document struct {
 	lines   [][]rune
 	version uint64
+
+	// tabs is how many columns a tab in the text is drawn as: the editor's indent
+	// width. Changed through setTabWidth, as every cached width depends on it.
+	tabs tabCols
 
 	// maxWidth caches the widest line's display width, which drives the horizontal
 	// scrollbar and is asked for several times per Draw. maxWidthValid
@@ -84,7 +84,7 @@ type splice struct{ row, old, new int }
 // invariant Editor relies on (len(lines) >= 1, so lines[cursorRow] is always
 // indexable after clampCursor).
 func newDocument() *Document {
-	return new(Document{lines: [][]rune{{}}})
+	return new(Document{lines: [][]rune{{}}, tabs: tabCols(defaultIndentWidth)})
 }
 
 // Len returns the number of logical lines.
@@ -149,6 +149,19 @@ func (d *Document) setLine(i int, line []rune) {
 func (d *Document) setLines(lines [][]rune) {
 	d.lines = lines
 	d.touch(0)
+}
+
+// setTabWidth sets how many columns a tab is drawn as. The text is the same, but
+// what was measured or wrapped at the old width is not, so a change counts as a
+// mutation where the text holds a tab.
+func (d *Document) setTabWidth(n int) {
+	if d.tabs == tabCols(n) {
+		return
+	}
+	d.tabs = tabCols(n)
+	if slices.ContainsFunc(d.lines, func(l []rune) bool { return slices.Contains(l, '\t') }) {
+		d.touch(0)
+	}
 }
 
 // setMeasuredLines is setLines for a buffer whose line widths are already known
@@ -268,7 +281,7 @@ func (d *Document) maxDisplayWidth() int {
 	longest := 0
 	for i, line := range d.lines {
 		if d.lineW[i] < 0 {
-			d.lineW[i] = core.RunesWidth(line)
+			d.lineW[i] = d.tabs.runesWidth(line)
 		}
 		if d.lineW[i] > longest {
 			longest = d.lineW[i]

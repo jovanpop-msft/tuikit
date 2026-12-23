@@ -89,13 +89,13 @@ func (e *Editor) selectWordAt(row, col int) {
 	e.selecting = true
 	if !ok {
 		e.selAnchorRow, e.selAnchorCol = row, col
-		e.desiredCol = core.ColumnOfRune(e.doc.Line(row), col)
+		e.desiredCol = e.doc.tabs.columnOfRune(e.doc.Line(row), col)
 		return
 	}
 	e.selAnchorRow, e.selAnchorCol = row, start
 	e.dragWord = wordSpan{ok: true, row: row, start: start, end: end, version: e.doc.Version()}
 	e.cursorCol = end
-	e.desiredCol = core.ColumnOfRune(e.doc.Line(row), end)
+	e.desiredCol = e.doc.tabs.columnOfRune(e.doc.Line(row), end)
 	e.ensureCursorVisible()
 }
 
@@ -135,8 +135,8 @@ func (e *Editor) blockXBounds() (loX, hiX int) {
 	if x, ok := e.blockCaretX(); ok {
 		return x, x
 	}
-	a := core.ColumnOfRune(e.doc.Line(e.selAnchorRow), e.selAnchorCol)
-	c := core.ColumnOfRune(e.doc.Line(e.cursorRow), e.cursorCol)
+	a := e.doc.tabs.columnOfRune(e.doc.Line(e.selAnchorRow), e.selAnchorCol)
+	c := e.doc.tabs.columnOfRune(e.doc.Line(e.cursorRow), e.cursorCol)
 	return min(a, c), max(a, c)
 }
 
@@ -148,12 +148,12 @@ func (e *Editor) blockXBounds() (loX, hiX int) {
 func (e *Editor) blockRuneRange(row, loX, hiX int) (lo, hi int) {
 	line := e.doc.Line(row)
 	n := len(line)
-	lo, _ = core.ClusterAtColumn(line, loX)
+	lo, _ = e.doc.tabs.clusterAtColumn(line, loX)
 	lo = min(lo, n)
 	if hiX <= loX {
 		return lo, lo
 	}
-	hi, start := core.ClusterAtColumn(line, hiX)
+	hi, start := e.doc.tabs.clusterAtColumn(line, hiX)
 	if hi < n && start < hiX {
 		hi = core.NextGrapheme(line, hi)
 	}
@@ -360,7 +360,7 @@ func (e *Editor) Paste(text string) {
 	if e.blockSpansRows() && !strings.Contains(text, "\n") {
 		top, bot := e.blockRows()
 		e.pushUndoSpan(top, bot+1)
-		e.blockInsert([]rune(e.expandTabs(text)))
+		e.blockInsert([]rune(text))
 		e.settleCursor()
 		if x, ok := e.blockCaretX(); ok {
 			e.desiredCol = x // the block's column, as applyKey keeps it
@@ -387,7 +387,7 @@ func (e *Editor) Paste(text string) {
 	if !e.selBlock {
 		e.selecting = false
 	}
-	e.insertText(strings.Split(e.expandTabs(text), "\n"))
+	e.insertText(strings.Split(text, "\n"))
 	if e.selBlock {
 		e.selAnchorRow, e.selAnchorCol = e.cursorRow, e.cursorCol
 	}
@@ -422,7 +422,8 @@ func (e *Editor) insertText(parts []string) {
 	// which an undo step may hold.
 	with[0] = append(append(make([]rune, 0, len(left)+len(with[0])), left...), with[0]...)
 	with[last] = append(with[last][:len(with[last]):len(with[last])], right...)
-	e.doc.replaceRange(e.cursorRow, 1, with)
+	row, col := e.cursorRow, e.cursorCol
+	e.doc.replaceRange(row, 1, with)
 	e.cursorRow += last
-	e.cursorCol = endCol
+	e.cursorCol = e.expandInserted(row, col, e.cursorRow, endCol)
 }

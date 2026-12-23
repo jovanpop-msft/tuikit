@@ -414,7 +414,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	}
 	from -= min(remaining, from)
 	line = e.doc.Line(startRow)
-	parts := strings.Split(normalizeEOL(e.expandTabs(item.Text)), "\n")
+	parts := strings.Split(normalizeEOL(item.Text), "\n")
 	if item.AppendSpace {
 		if to < len(endLine) && endLine[to] == ' ' {
 			to++
@@ -427,7 +427,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	}
 	with[0] = append(append(make([]rune, 0, from+len(with[0])), line[:from]...), with[0]...)
 	last := len(with) - 1
-	target := len(with[last]) + item.CursorOffset
+	endCol := len(with[last])
 	with[last] = append(with[last], endLine[to:]...)
 	e.pushUndoSpan(startRow, endRow+1)
 	if startRow == endRow && last == 0 {
@@ -435,6 +435,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 	} else {
 		e.doc.replaceRange(startRow, endRow-startRow+1, with)
 	}
+	target := e.expandInserted(startRow, from, startRow+last, endCol) + item.CursorOffset
 	// The selection goes, as for a typed key. A click leaves its anchor armed, and
 	// moving the cursor past the inserted text made that text's tail the selection,
 	// which the next key typed replaced.
