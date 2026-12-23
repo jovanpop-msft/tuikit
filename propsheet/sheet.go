@@ -613,8 +613,9 @@ func (p *PropertySheet) ApplyConfirmations() []string {
 	return out
 }
 
-// SetMessage sets the one-line message shown in place of the hint row; "" clears
-// it back to the hints.
+// SetMessage sets the message shown in place of the hint row, wrapped onto a few
+// rows taken from the page when it is longer than one; "" clears it back to the
+// hints.
 func (p *PropertySheet) SetMessage(msg string, isErr bool) {
 	p.message = msg
 	p.messageIsErr = isErr
