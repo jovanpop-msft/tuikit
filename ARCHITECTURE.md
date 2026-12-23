@@ -609,9 +609,9 @@ A widget whose open state floats outside its rect — `DropDown`'s list,
   took it or is still open after it, so a declined event never leaks under
   an open menu, and a right-click that closed the menu falls through to
   open the next one where it landed.
-  A `DropDown`'s open list is clamped to the *screen*, not the dialog, so a
-  dialog routing one by hand offers it every event before
-  `ConsumeOutsideClick`.
+  A `DropDown`'s open list is clamped to the *screen*, not the dialog, and
+  draws past the dialog's `ClipScreen` to match, so a dialog routing one by
+  hand offers it every event before `ConsumeOutsideClick`.
 - passes that refusal up a level. A `layout.Panel` holding an overlay
   implements `layout.OverlayPanel`; `PanelManager.OverlayActive` then reports
   it (or its own tab drop-down), and `PanelManager.HandleMouse` hands the

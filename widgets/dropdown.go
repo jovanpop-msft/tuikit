@@ -266,10 +266,16 @@ func (d *DropDown) Draw(s tcell.Screen) {
 }
 
 // DrawOverlay renders the open item list, if open, after every other widget in
-// the dialog so nothing below paints over it.
+// the dialog so nothing below paints over it. It draws past any core.ClipScreen:
+// the list is sized and hit-tested against the screen, and a dialog clamped to a
+// small terminal clips to its interior, which left the list's last rows unseen
+// but clickable.
 func (d *DropDown) DrawOverlay(s tcell.Screen) {
 	if !d.open {
 		return
+	}
+	for c, ok := s.(*core.ClipScreen); ok; c, ok = s.(*core.ClipScreen) {
+		s = c.Screen
 	}
 	d.screenW, d.screenH = s.Size()
 	ix := d.inputX()
