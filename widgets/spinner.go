@@ -54,9 +54,7 @@ func (sp Spinner) Frame(elapsed time.Duration) string {
 	if len(sp.Frames) == 0 {
 		return ""
 	}
-	if elapsed < 0 {
-		elapsed = 0
-	}
+	elapsed = max(elapsed, 0)
 	return sp.Frames[int(elapsed/sp.Interval())%len(sp.Frames)]
 }
 

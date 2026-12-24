@@ -1,6 +1,7 @@
 package propsheet
 
 import (
+	"slices"
 	"time"
 
 	"github.com/radix29/tuikit/controls"
@@ -554,12 +555,7 @@ func (p *PropertySheet) InvalidatePages(pages []int) {
 
 // Dirty reports whether any loaded page has unsaved edits.
 func (p *PropertySheet) Dirty() bool {
-	for _, slot := range p.pages {
-		if slot.form != nil && slot.form.Dirty() {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.pages, func(slot pageSlot) bool { return slot.form != nil && slot.form.Dirty() })
 }
 
 // Commit runs every loaded page's commit hook (Form.SetCommit), in page order —

@@ -3,6 +3,7 @@ package editor
 import (
 	"unicode"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -68,43 +69,29 @@ func XMLHighlighter(p *theme.Palette) Highlighter {
 
 		startState := starts.at(doc, idx, xmlNone, xmlLineEndState)
 
+		// span styles line[from:end], or to the end of the line when end is -1
+		// (no closer on it), and returns where scanning resumes.
+		span := func(from, end int, style tcell.Style) int {
+			if end < 0 {
+				end = len(line)
+			}
+			runs = append(runs, ColorRun{from, end - from, style})
+			return end
+		}
+
 		switch startState {
 		case xmlComment:
-			if end := xmlFindClose(line, 0, xmlCommentClose); end < 0 {
-				return append(runs, ColorRun{0, len(line), cmtStyle})
-			} else {
-				runs = append(runs, ColorRun{0, end, cmtStyle})
-				i = end
-			}
+			i = span(0, xmlFindClose(line, 0, xmlCommentClose), cmtStyle)
 		case xmlCDATA:
-			if end := xmlFindClose(line, 0, xmlCDATAClose); end < 0 {
-				return append(runs, ColorRun{0, len(line), valStyle})
-			} else {
-				runs = append(runs, ColorRun{0, end, valStyle})
-				i = end
-			}
+			i = span(0, xmlFindClose(line, 0, xmlCDATAClose), valStyle)
 		}
 
 		for i < len(line) {
 			switch {
 			case line[i] == '<' && xmlHasPrefixAt(line, i, xmlCommentOpen):
-				end := xmlFindClose(line, i+4, xmlCommentClose)
-				if end < 0 {
-					runs = append(runs, ColorRun{i, len(line) - i, cmtStyle})
-					i = len(line)
-				} else {
-					runs = append(runs, ColorRun{i, end - i, cmtStyle})
-					i = end
-				}
+				i = span(i, xmlFindClose(line, i+4, xmlCommentClose), cmtStyle)
 			case line[i] == '<' && xmlHasPrefixAt(line, i, xmlCDATAOpen):
-				end := xmlFindClose(line, i+9, xmlCDATAClose)
-				if end < 0 {
-					runs = append(runs, ColorRun{i, len(line) - i, valStyle})
-					i = len(line)
-				} else {
-					runs = append(runs, ColorRun{i, end - i, valStyle})
-					i = end
-				}
+				i = span(i, xmlFindClose(line, i+9, xmlCDATAClose), valStyle)
 			case line[i] == '<' && i+1 < len(line) && (line[i+1] == '!' || line[i+1] == '?'):
 				// <?xml ...?> declaration or <!DOCTYPE ...>: styled as one comment-colored
 				// run up to the first '>'. Doesn't track cross-line state or a DOCTYPE

@@ -1,6 +1,8 @@
 package dialogs
 
 import (
+	"cmp"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -39,10 +41,7 @@ func (d *FileDialog) Draw(s tcell.Screen) {
 	baseStyle := theme.StyleDialog()
 	// busy wins over listErr: it is set only during a FileSystem call, and what it
 	// replaces (the previous listing or error) is about to be superseded.
-	note := d.busy
-	if note == "" {
-		note = d.listErr
-	}
+	note := cmp.Or(d.busy, d.listErr)
 	if note != "" {
 		core.FillRect(s, lr, ' ', baseStyle)
 		noteStyle := theme.StyleDialogDim()

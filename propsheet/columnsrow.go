@@ -3,6 +3,7 @@ package propsheet
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"slices"
 )
 
 // FormColumn declares actual rows in a column. A positive Width is fixed.
@@ -116,12 +117,7 @@ func (r *ColumnsRow) Height(w int) int {
 func (r *ColumnsRow) MinDrawHeight() int  { return max(1, r.minimum) }
 func (r *ColumnsRow) SetDrawHeight(h int) { r.height = h }
 func (r *ColumnsRow) Focusable() bool {
-	for _, form := range r.forms {
-		if form.hasFocusableRows() {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(r.forms, (*Form).hasFocusableRows)
 }
 func (r *ColumnsRow) Focus(v bool)      { r.focus.Focus(v) }
 func (r *ColumnsRow) Focused() bool     { return r.focus.Focused() }
@@ -241,12 +237,7 @@ func (r *ColumnsRow) CancelMouseDrag() {
 func (r *ColumnsRow) resetInteraction() { r.gesture.Release() }
 
 func (r *ColumnsRow) OverlayActive() bool {
-	for _, form := range r.forms {
-		if form.OverlayActive() {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(r.forms, (*Form).OverlayActive)
 }
 func (r *ColumnsRow) DrawOverlay(s tcell.Screen) {
 	for _, form := range r.forms {

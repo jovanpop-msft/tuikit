@@ -9,6 +9,40 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
+// choiceGate is what switches a CheckRow, SelectRow or RadioRow off.
+type choiceGate struct {
+	drawReadOnly bool // see SetDrawReadOnly
+	pageReadOnly bool // the page's own independent gate: see TextRow.SetReadOnly
+	disabled     bool // SetEnabled's state: see TextRow.SetEnabled
+}
+
+// flat reports whether the row draws as text instead of its control (either
+// read-only gate).
+func (g *choiceGate) flat() bool { return g.drawReadOnly || g.pageReadOnly }
+
+// Browsable lets a flat row take focus for Ctrl+C to copy its value, as
+// TextRow.Browsable does; HandleKey and HandleMouse refuse while flat.
+func (g *choiceGate) Browsable() bool { return g.flat() }
+
+func (g *choiceGate) Focusable() bool { return !g.disabled && !g.pageReadOnly || g.Browsable() }
+
+// Enabled reports SetEnabled's state.
+func (g *choiceGate) Enabled() bool { return !g.disabled }
+
+// ReadOnly reports the page's own gate, not the form's.
+func (g *choiceGate) ReadOnly() bool { return g.pageReadOnly }
+
+// SetReadOnly is the page's own gate on the row — see TextRow.SetReadOnly.
+func (g *choiceGate) SetReadOnly(v bool) { g.pageReadOnly = v }
+
+// notifyIfChanged fires onChange after a programmatic set (Edit, Revert) that
+// did change the row; the row's widget reports user edits itself.
+func notifyIfChanged[T comparable](onChange func(T), before, after T) {
+	if onChange != nil && after != before {
+		onChange(after)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // CheckRow: editable boolean, wraps widgets.CheckBox
 // ---------------------------------------------------------------------------
@@ -19,24 +53,11 @@ type CheckRow struct {
 	label string
 	orig  bool
 
-	// drawReadOnly renders a tick or cross instead of a checkbox (see
-	// SetDrawReadOnly). pageReadOnly is the page's own independent gate (see
-	// TextRow.SetReadOnly).
-	drawReadOnly bool
-	pageReadOnly bool
-	// disabled is SetEnabled's state: see TextRow.SetEnabled.
-	disabled bool
+	choiceGate
 	validate func(bool) error
 	onChange func(bool)
 	x, y, w  int
 }
-
-// flat reports whether the row draws as a tick or cross (either gate).
-func (r *CheckRow) flat() bool { return r.drawReadOnly || r.pageReadOnly }
-
-// Browsable lets a flat row take focus for Ctrl+C to copy its state, as
-// TextRow.Browsable does; HandleKey and HandleMouse refuse while flat.
-func (r *CheckRow) Browsable() bool { return r.flat() }
 
 // Check returns an editable checkbox row.
 func Check(label string, checked bool) *CheckRow {
@@ -59,23 +80,17 @@ func (r *CheckRow) Edit(v bool) {
 	}
 	before := r.box.Checked()
 	r.box.SetChecked(v)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.box.Checked())
 }
 
 // SetOnChange installs a callback fired when user interaction changes the
 // state (RadioRow.SetOnChange's counterpart, for a box that drives other
 // rows). Not fired by SetChecked, which is programmatic.
 // A key or click reaches it through CheckBox.OnChange; Edit and Revert through
-// notifyChanged.
+// notifyIfChanged.
 func (r *CheckRow) SetOnChange(fn func(bool)) {
 	r.onChange = fn
 	r.box.OnChange = fn
-}
-
-func (r *CheckRow) notifyChanged(before bool) {
-	if r.onChange != nil && r.box.Checked() != before {
-		r.onChange(r.box.Checked())
-	}
 }
 
 // Label returns the row's label; a checkbox draws it inline at full width, so
@@ -87,9 +102,8 @@ func (r *CheckRow) Layout(x, y, w int) {
 	r.x, r.y, r.w = x, y, w
 	r.box.SetBounds(x, y)
 }
-func (r *CheckRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
-func (r *CheckRow) Focus(v bool)    { r.box.Focus(v && !r.disabled && !r.flat()) }
-func (r *CheckRow) Focused() bool   { return r.box.Focused() }
+func (r *CheckRow) Focus(v bool)  { r.box.Focus(v && !r.disabled && !r.flat()) }
+func (r *CheckRow) Focused() bool { return r.box.Focused() }
 
 // SetEnabled toggles whether the row can be focused or changed; a disabled row
 // still draws its box, greyed, as TextRow.SetEnabled does. SetReadOnly draws the
@@ -99,15 +113,6 @@ func (r *CheckRow) SetEnabled(v bool) {
 	r.disabled = !v
 	r.box.SetEnabled(v)
 }
-
-// Enabled reports SetEnabled's state.
-func (r *CheckRow) Enabled() bool { return !r.disabled }
-
-// SetReadOnly is the page's own gate on the row — see TextRow.SetReadOnly.
-func (r *CheckRow) SetReadOnly(v bool) { r.pageReadOnly = v }
-
-// ReadOnly reports the page's own gate, not the form's.
-func (r *CheckRow) ReadOnly() bool { return r.pageReadOnly }
 
 // SetDrawReadOnly implements ReadOnlyDrawer: the row draws its state as a
 // leading tick or cross. Both states are marked, since an unmarked label in a
@@ -158,7 +163,7 @@ func (r *CheckRow) Dirty() bool { return r.box.Checked() != r.orig }
 func (r *CheckRow) Revert() {
 	before := r.box.Checked()
 	r.box.SetChecked(r.orig)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.box.Checked())
 }
 func (r *CheckRow) Validate() error {
 	if r.validate == nil {
@@ -185,25 +190,12 @@ type SelectRow struct {
 	onChange  func(string)
 	validate  func(string) error
 
-	// drawReadOnly renders the row flat instead of as a dropdown (see
-	// SetDrawReadOnly). pageReadOnly is the page's own independent gate (see
-	// TextRow.SetReadOnly).
-	drawReadOnly bool
-	pageReadOnly bool
-	// disabled is SetEnabled's state: see TextRow.SetEnabled.
-	disabled bool
+	choiceGate
 	// fitItems widens the control to its widest item — see SetFitItems.
 	fitItems   bool
 	drawHeight int // see flatHeight
 	x, y, w    int
 }
-
-// flat reports whether the row draws as a plain label/value pair (either gate).
-func (r *SelectRow) flat() bool { return r.drawReadOnly || r.pageReadOnly }
-
-// Browsable lets a flat row take focus for Ctrl+C to copy its value, as
-// TextRow.Browsable does; HandleKey and HandleMouse refuse while flat.
-func (r *SelectRow) Browsable() bool { return r.flat() }
 
 // Select returns an editable dropdown row.
 func Select(label string, items []string, selected int) *SelectRow {
@@ -246,7 +238,7 @@ func (r *SelectRow) Edit(i int) {
 	}
 	before := r.dd.Value()
 	r.dd.SetSelected(i)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.dd.Value())
 }
 
 // SetDirtyTracked with false makes the row a view control rather than an edit —
@@ -292,9 +284,8 @@ func (r *SelectRow) Layout(x, y, w int) {
 	room := w - core.DisplayWidth(r.dd.Label()) - 3
 	r.dd.SetWidth(max(3, min(want, room)))
 }
-func (r *SelectRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
-func (r *SelectRow) Focus(v bool)    { r.dd.Focus(v && !r.disabled && !r.flat()) }
-func (r *SelectRow) Focused() bool   { return r.dd.Focused() }
+func (r *SelectRow) Focus(v bool)  { r.dd.Focus(v && !r.disabled && !r.flat()) }
+func (r *SelectRow) Focused() bool { return r.dd.Focused() }
 
 // SetEnabled toggles whether the row can be focused or changed; a disabled row
 // still draws its dropdown, greyed, as TextRow.SetEnabled does, so a switched-off
@@ -305,9 +296,6 @@ func (r *SelectRow) SetEnabled(v bool) {
 	r.dd.SetEnabled(v)
 }
 
-// Enabled reports SetEnabled's state.
-func (r *SelectRow) Enabled() bool { return !r.disabled }
-
 // SetReadOnly is the page's own gate on the row — see TextRow.SetReadOnly.
 func (r *SelectRow) SetReadOnly(v bool) {
 	r.pageReadOnly = v
@@ -317,9 +305,6 @@ func (r *SelectRow) SetReadOnly(v bool) {
 		r.dd.Focus(false)
 	}
 }
-
-// ReadOnly reports the page's own gate, not the form's.
-func (r *SelectRow) ReadOnly() bool { return r.pageReadOnly }
 
 // SetDrawReadOnly implements ReadOnlyDrawer: the row draws the selected item
 // as flat text, with no box and no arrow.
@@ -357,7 +342,7 @@ func (r *SelectRow) HandleMouse(ev *tcell.EventMouse) bool {
 // selection (TextRow.SetOnChange's counterpart). Not fired by
 // SetSelected/SetItems, which are programmatic and would re-enter their caller.
 // A key or click reaches it through DropDown.OnChange; Edit and Revert through
-// notifyChanged.
+// notifyIfChanged.
 func (r *SelectRow) SetOnChange(fn func(string)) {
 	r.onChange = fn
 	r.dd.OnChange = nil
@@ -366,11 +351,6 @@ func (r *SelectRow) SetOnChange(fn func(string)) {
 	}
 }
 
-func (r *SelectRow) notifyChanged(before string) {
-	if r.onChange != nil && r.dd.Value() != before {
-		r.onChange(r.dd.Value())
-	}
-}
 func (r *SelectRow) CopyText() string { return r.dd.Value() }
 func (r *SelectRow) Dirty() bool      { return !r.untracked && r.dd.Selected() != r.orig }
 func (r *SelectRow) Validate() error {
@@ -393,7 +373,7 @@ func (r *SelectRow) Revert() {
 	}
 	before := r.dd.Value()
 	r.dd.SetSelected(r.orig)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.dd.Value())
 }
 
 // ---------------------------------------------------------------------------
@@ -407,23 +387,10 @@ type RadioRow struct {
 	orig     int
 	onChange func(int)
 
-	// drawReadOnly collapses the group to a single label/value line — see
-	// SetDrawReadOnly. pageReadOnly is the page's own independent gate (see
-	// TextRow.SetReadOnly).
-	drawReadOnly bool
-	pageReadOnly bool
-	// disabled is SetEnabled's state: see TextRow.SetEnabled.
-	disabled   bool
+	choiceGate
 	drawHeight int // see flatHeight
 	x, y, w    int
 }
-
-// flat reports whether the group collapses to one line (either gate).
-func (r *RadioRow) flat() bool { return r.drawReadOnly || r.pageReadOnly }
-
-// Browsable lets a flat row take focus for Ctrl+C to copy its value, as
-// TextRow.Browsable does; HandleKey and HandleMouse refuse while flat.
-func (r *RadioRow) Browsable() bool { return r.flat() }
 
 // Radio returns an editable radio-group row.
 func Radio(label string, options []string, selected int) *RadioRow {
@@ -452,7 +419,7 @@ func (r *RadioRow) Edit(i int) {
 	}
 	before := r.rb.Selected()
 	r.rb.SetSelected(i)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.rb.Selected())
 }
 
 // SetOptionEnabled greys out (or restores) one option, as
@@ -468,16 +435,10 @@ func (r *RadioRow) OptionEnabled(i int) bool { return r.rb.OptionEnabled(i) }
 // selection, given the new index (SelectRow.SetOnChange's counterpart, for a
 // group that drives other rows). Not fired by SetSelected, which is programmatic.
 // A key or click reaches it through RadioBox.OnChange; Edit and Revert through
-// notifyChanged.
+// notifyIfChanged.
 func (r *RadioRow) SetOnChange(fn func(int)) {
 	r.onChange = fn
 	r.rb.OnChange = fn
-}
-
-func (r *RadioRow) notifyChanged(before int) {
-	if r.onChange != nil && r.rb.Selected() != before {
-		r.onChange(r.rb.Selected())
-	}
 }
 
 // Options returns the row's choices, and Label its caption — how a caller
@@ -506,9 +467,8 @@ func (r *RadioRow) Layout(x, y, w int) {
 	r.x, r.y, r.w = x, y, w
 	r.rb.SetBounds(x, y)
 }
-func (r *RadioRow) Focusable() bool { return (!r.disabled && !r.pageReadOnly) || r.Browsable() }
-func (r *RadioRow) Focus(v bool)    { r.rb.Focus(v && !r.disabled && !r.flat()) }
-func (r *RadioRow) Focused() bool   { return r.rb.Focused() }
+func (r *RadioRow) Focus(v bool)  { r.rb.Focus(v && !r.disabled && !r.flat()) }
+func (r *RadioRow) Focused() bool { return r.rb.Focused() }
 
 // SetEnabled toggles whether the group can be focused or changed; a disabled
 // group still draws every option, greyed, as CheckRow.SetEnabled does — the
@@ -519,15 +479,6 @@ func (r *RadioRow) SetEnabled(v bool) {
 	r.disabled = !v
 	r.rb.SetEnabled(v)
 }
-
-// Enabled reports SetEnabled's state.
-func (r *RadioRow) Enabled() bool { return !r.disabled }
-
-// SetReadOnly is the page's own gate on the row — see TextRow.SetReadOnly.
-func (r *RadioRow) SetReadOnly(v bool) { r.pageReadOnly = v }
-
-// ReadOnly reports the page's own gate, not the form's.
-func (r *RadioRow) ReadOnly() bool { return r.pageReadOnly }
 
 // SetDrawReadOnly implements ReadOnlyDrawer: the group collapses to one
 // label/value line naming the selected option, as SelectRow does; the other
@@ -569,5 +520,5 @@ func (r *RadioRow) Validate() error { return nil }
 func (r *RadioRow) Revert() {
 	before := r.rb.Selected()
 	r.rb.SetSelected(r.orig)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.rb.Selected())
 }

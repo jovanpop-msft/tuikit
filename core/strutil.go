@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -847,10 +848,5 @@ func MatchesAny(term string, fields ...string) bool {
 	if term == "" {
 		return true
 	}
-	for _, f := range fields {
-		if strings.Contains(strings.ToLower(f), term) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(strings.ToLower(f), term) })
 }

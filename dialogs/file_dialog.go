@@ -1,6 +1,7 @@
 package dialogs
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -124,12 +125,7 @@ func (d *FileDialog) ShowOpen(title, startPath string, onChoose func(path string
 
 // ShowOpenOn is ShowOpen against fs instead of the local machine.
 func (d *FileDialog) ShowOpenOn(fs FileSystem, title, startPath string, onChoose func(path string)) {
-	d.mode = FileDialogOpen
-	d.fs = fs
-	d.SetTitle(title)
-	d.OnChoose = onChoose
-	d.onChooseMany = nil
-	d.start(startPath, ffList)
+	d.showSingle(FileDialogOpen, fs, title, startPath, ffList, onChoose)
 }
 
 // ShowSave configures the dialog to pick or confirm a destination path and
@@ -140,12 +136,18 @@ func (d *FileDialog) ShowSave(title, startPath string, onChoose func(path string
 
 // ShowSaveOn is ShowSave against fs instead of the local machine.
 func (d *FileDialog) ShowSaveOn(fs FileSystem, title, startPath string, onChoose func(path string)) {
-	d.mode = FileDialogSave
+	d.showSingle(FileDialogSave, fs, title, startPath, ffName, onChoose)
+}
+
+// showSingle shows the dialog to pick one path, dropping the callback a
+// multi-select showing left.
+func (d *FileDialog) showSingle(mode FileDialogMode, fs FileSystem, title, startPath string, focus int, onChoose func(path string)) {
+	d.mode = mode
 	d.fs = fs
 	d.SetTitle(title)
 	d.OnChoose = onChoose
 	d.onChooseMany = nil
-	d.start(startPath, ffName)
+	d.start(startPath, focus)
 }
 
 // FileSystem returns the filesystem the dialog is browsing — never nil once a
@@ -415,9 +417,7 @@ func trimDotDot(path string) (string, bool) {
 	}
 	for _, sep := range []string{`\`, "/"} {
 		if base, ok := strings.CutSuffix(path, sep+".."); ok {
-			if base == "" {
-				base = sep
-			}
+			base = cmp.Or(base, sep)
 			return base, true
 		}
 	}

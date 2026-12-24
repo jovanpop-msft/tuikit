@@ -123,7 +123,7 @@ func (r *TextRow) Edit(v string) {
 	}
 	before := r.field.Value()
 	r.field.SetValue(v)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.field.Value())
 }
 
 // SetEnabled toggles whether the row can be focused or edited; a disabled row is
@@ -233,18 +233,10 @@ func (r *TextRow) Draw(s tcell.Screen, focused bool) {
 // grid). It fires on the edit, not focus loss, so the effect keeps up with
 // typing. A key, click, Cut or Paste reaches it through the field's own
 // InputField.OnChange; Edit and Revert, which set the field, through
-// notifyChanged.
+// notifyIfChanged.
 func (r *TextRow) SetOnChange(fn func(string)) {
 	r.onChange = fn
 	r.field.OnChange = fn
-}
-
-// notifyChanged fires onChange if a programmatic set (Edit, Revert) changed the
-// field's text; the field reports user edits itself.
-func (r *TextRow) notifyChanged(before string) {
-	if r.onChange != nil && r.field.Value() != before {
-		r.onChange(r.field.Value())
-	}
 }
 
 func (r *TextRow) HandleKey(ev *tcell.EventKey) bool {
@@ -330,7 +322,7 @@ func (r *TextRow) Revert() {
 	}
 	before := r.field.Value()
 	r.field.SetValue(r.orig)
-	r.notifyChanged(before)
+	notifyIfChanged(r.onChange, before, r.field.Value())
 }
 func (r *TextRow) Validate() error {
 	if r.validate == nil {

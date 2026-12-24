@@ -75,9 +75,7 @@ func (d *FileDialog) ensureVisible() {
 	if d.sel >= d.scroll+fileListRows {
 		d.scroll = d.sel - fileListRows + 1
 	}
-	if d.scroll < 0 {
-		d.scroll = 0
-	}
+	d.scroll = max(d.scroll, 0)
 }
 
 // ---------------------------------------------------------------------------

@@ -30,9 +30,7 @@ type wrapSegment struct {
 // Appends rather than returning a slice so buildVisualLines can build the whole
 // document into one reused buffer (Editor.vlScratch).
 func wrapSegments(dst []wrapSegment, line []rune, w int, tabs tabCols) []wrapSegment {
-	if w < 1 {
-		w = 1
-	}
+	w = max(w, 1)
 	n := len(line)
 	if n == 0 {
 		return append(dst, wrapSegment{0, 0})

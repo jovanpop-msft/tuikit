@@ -272,7 +272,5 @@ func (l *ListBox) ensureVisible() {
 	if l.sel >= l.scroll+l.rect.H {
 		l.scroll = l.sel - l.rect.H + 1
 	}
-	if l.scroll < 0 {
-		l.scroll = 0
-	}
+	l.scroll = max(l.scroll, 0)
 }

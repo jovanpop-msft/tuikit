@@ -340,8 +340,7 @@ func (tv *TreeView) DrawOverlay(s tcell.Screen) {
 	}
 	sw, _ := s.Size()
 	w := core.DisplayWidth(b.tip) + 2
-	x := min(btn.Right()-w, sw-w)
-	x = max(x, 0)
+	x := max(min(btn.Right()-w, sw-w), 0)
 	y := btn.Y + 1
 	st := theme.StyleButtonHint()
 	core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: 1}, ' ', st)
