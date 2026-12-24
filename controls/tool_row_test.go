@@ -2067,3 +2067,30 @@ func TestToolRowLiveIDFollowsTheTarget(t *testing.T) {
 		t.Errorf("the item for the current target: enabled %v, ran %q", item.enabled(), ran)
 	}
 }
+
+// A host may replace Cells with fewer before the next Layout; opening More then
+// indexed the old Hidden into the new row and panicked.
+func TestToolRowMoreAfterCellsShrink(t *testing.T) {
+	r := core.Rect{W: 20, H: 1}
+	for _, n := range []int{0, 1, 3} {
+		for _, numbered := range []bool{false, true} {
+			tr := newTestToolRow("Alpha", "Bravo", "Charlie", "Delta", "Echo")
+			tr.Numbered = numbered
+			tr.Layout(r, "")
+			if len(tr.Hidden) < 2 || tr.More.Rect.IsZero() {
+				t.Fatalf("setup: hidden %v, want an overflow", tr.Hidden)
+			}
+			first := tr.Hidden[0]
+			tr.Cells = newTestToolRow("Alpha", "Bravo", "Charlie", "Delta", "Echo").Cells[:n]
+			menu := &recordingMenu{}
+			tr.Menu = menu
+			tr.Focus(true)
+			tr.HandleKey(tuikittest.Key(tcell.KeyEnter))
+			tr.RunPosition(3, menu, r)
+			tr.Press(r, tr.More.Rect.X, 0, menu, r)
+			if want := max(0, n-first); len(menu.items) != want {
+				t.Errorf("%d cells, numbered %v: More lists %d items, want %d", n, numbered, len(menu.items), want)
+			}
+		}
+	}
+}
