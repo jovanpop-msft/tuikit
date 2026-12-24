@@ -589,7 +589,8 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 		}
 	}
 	items := snapshot.OverflowItems(nil, nil, snapshot.RunCell)
-	if slices.ContainsFunc(snapshot.Hidden, func(i int) bool { return snapshot.Cells[i].id() != "" }) {
+	hidden := snapshot.hiddenCells()
+	if slices.ContainsFunc(hidden, func(i int) bool { return snapshot.Cells[i].id() != "" }) {
 		disabled := func(i int) bool {
 			if tr.Disabled != nil {
 				return tr.Disabled(i)
@@ -603,11 +604,14 @@ func (tr *ToolRow) OverflowMenu(menu MenuShower, fallback core.Rect) {
 			return tr.Cells[i].Reason
 		}
 		live := tr.OverflowItems(disabled, reason, tr.RunCell)
-		for k, i := range snapshot.Hidden {
+		for k, i := range hidden {
 			if snapshot.Cells[i].id() != "" {
 				items[k] = live[k]
 			}
 		}
+	}
+	if len(items) == 0 {
+		return // the row lost every cell More stood for; nothing to choose
 	}
 	if tr.OverflowAbove {
 		y = max(0, y-len(items)-3)
@@ -989,6 +993,18 @@ func (tr *ToolRow) cellWithID(id string, i int) int {
 	return tr.cellByID(id)
 }
 
+// hiddenCells is Hidden without the indexes the row no longer has: a host may
+// replace Cells with fewer after a Layout, and a key or press can open More
+// before the next one.
+func (tr *ToolRow) hiddenCells() []int {
+	n := len(tr.Cells)
+	if k := len(tr.Hidden); k == 0 || tr.Hidden[k-1] < n {
+		return tr.Hidden
+	}
+	i, _ := slices.BinarySearch(tr.Hidden, n)
+	return tr.Hidden[:i]
+}
+
 // ShowMenu pops items on menu for cell i, at MenuAnchor(i, fallback). A nil
 // menu is ignored.
 func (tr *ToolRow) ShowMenu(menu MenuShower, i int, fallback core.Rect, items []MenuItem) {
@@ -1008,14 +1024,15 @@ func (tr *ToolRow) ShowMenu(menu MenuShower, i int, fallback core.Rect, items []
 // to say which is in force.
 func (tr *ToolRow) OverflowItems(disabled func(int) bool, reason func(int) string, run func(int)) []MenuItem {
 	disabled, reason = tr.disabledFn(disabled), tr.reasonFn(reason)
-	items := make([]MenuItem, 0, len(tr.Hidden))
+	hidden := tr.hiddenCells()
+	items := make([]MenuItem, 0, len(hidden))
 	// Numbers are right-aligned to the widest, so " 9 Details" and "10 Quit"
 	// start their labels in one column. Hidden is in cell order: the last is widest.
 	numberW := 0
-	if n := len(tr.Hidden); n > 0 {
-		numberW = len(strconv.Itoa(tr.Hidden[n-1] + 1))
+	if n := len(hidden); n > 0 {
+		numberW = len(strconv.Itoa(hidden[n-1] + 1))
 	}
-	for _, i := range tr.Hidden {
+	for _, i := range hidden {
 		label := tr.Cells[i].Label
 		if tr.Cells[i].Selected {
 			label = ChoiceMark + label
@@ -1242,14 +1259,14 @@ func (tr *ToolRow) position(i int) int {
 		number++
 	}
 	if !tr.uniformed {
-		ahead := i
+		ahead, hidden := i, tr.hiddenCells()
 		if i < 0 {
 			ahead = len(tr.Cells)
-			if len(tr.Hidden) > 0 {
-				ahead = tr.Hidden[0]
+			if len(hidden) > 0 {
+				ahead = hidden[0]
 			}
-		} else if !tr.More.Rect.IsZero() && tr.More.Rect.X < c.Rect.X && len(tr.Hidden) > 0 {
-			ahead = max(ahead, tr.Hidden[0])
+		} else if !tr.More.Rect.IsZero() && tr.More.Rect.X < c.Rect.X && len(hidden) > 0 {
+			ahead = max(ahead, hidden[0])
 		}
 		for _, other := range tr.Cells[:ahead] {
 			if other.Label == "" {
