@@ -377,3 +377,39 @@ func TestDropDownListFollowsThePalette(t *testing.T) {
 		}
 	}
 }
+
+// The framed list (Classic) covers the widgets under its frame too: a press on
+// it used to close the list and reach the row drawn below it.
+func TestDropDownListFrameKeepsItsPresses(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, tc := range []struct {
+		name string
+		y    int
+		pts  [][2]int // on the frame
+		out  [2]int   // one row past it
+	}{
+		{"below", 2, [][2]int{{0, 3}, {21, 4}, {0, 6}, {5, 6}, {21, 6}}, [2]int{5, 7}},
+		{"above", 11, [][2]int{{0, 10}, {21, 9}, {0, 7}, {5, 7}, {21, 7}}, [2]int{5, 6}},
+	} {
+		for _, framed := range []bool{true, false} {
+			theme.SetPalette(theme.Default)
+			if framed {
+				theme.SetPalette(theme.Classic)
+			}
+			for _, pt := range append(tc.pts, tc.out) {
+				s := tuikittest.NewMockScreen(t, 40, 12)
+				d := newTestDropDown([]string{"a", "b", "c"})
+				d.SetBounds(0, tc.y)
+				openOn(t, s, d)
+				want := framed && pt != tc.out
+				if got := d.HandleMouse(tuikittest.Press(pt[0], pt[1])); got != want || d.OverlayActive() != want {
+					t.Errorf("%s framed=%v press %v: claimed %v, open %v; want both %v", tc.name, framed, pt, got, d.OverlayActive(), want)
+				}
+				if d.Selected() != 0 {
+					t.Errorf("%s press %v changed the selection", tc.name, pt)
+				}
+			}
+		}
+	}
+}

@@ -304,8 +304,8 @@ func (d *DropDown) DrawOverlay(s tcell.Screen) {
 
 // drawListFrame frames the open list where the palette asks for one
 // (DropDownListBorder): down both sides, in the bracket columns, and across
-// the end away from the control, which itself closes the near end. The frame
-// is decoration only: a click on it lands outside the list, as before.
+// the end away from the control, which itself closes the near end. A press on
+// it is the list's (onListFrame).
 func (d *DropDown) drawListFrame(s tcell.Screen, y0, rows int) {
 	st, ok := theme.StyleDropDownListBorder()
 	if !ok || rows <= 0 {
@@ -326,6 +326,27 @@ func (d *DropDown) drawListFrame(s tcell.Screen, y0, rows int) {
 	core.PutRune(s, left, end, lc, st)
 	core.DrawHLine(s, left+1, end, d.rect.W, st)
 	core.PutRune(s, right, end, rc, st)
+}
+
+// onListFrame reports whether (mx,my) is on the frame drawListFrame draws
+// around the open list. The frame covers the widgets under it, so a press there
+// must not reach them.
+func (d *DropDown) onListFrame(mx, my int) bool {
+	if _, ok := theme.StyleDropDownListBorder(); !ok || !d.open {
+		return false
+	}
+	y0, rows := d.listGeometry()
+	left, right := d.inputX(), d.inputX()+d.rect.W+1
+	if rows <= 0 || mx < left || mx > right {
+		return false
+	}
+	if my >= y0 && my < y0+rows {
+		return mx == left || mx == right
+	}
+	if y0 < d.rect.Y {
+		return my == y0-1
+	}
+	return my == y0+rows
 }
 
 // HandleKey processes keyboard input. Up/Down/Escape while closed return false
@@ -418,6 +439,11 @@ func (d *DropDown) HandleMouse(ev *tcell.EventMouse) bool {
 			d.pick(d.firstShown() + my - y0)
 			d.setOpen(false)
 		}
+		return true
+	}
+	// The frame is part of the list: a press on it does nothing, the list stays.
+	if d.onListFrame(mx, my) {
+		d.press.Fresh(ev)
 		return true
 	}
 	// A click outside an open list closes it and returns false, so the click also
