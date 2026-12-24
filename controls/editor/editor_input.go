@@ -300,18 +300,15 @@ func (e *Editor) keyLeft(k keyCtx) keyOutcome {
 	if e.collapseSelection(k, false) {
 		return keyActed
 	}
+	step := core.PrevGrapheme
 	if k.ctrl {
-		if e.cursorCol > 0 {
-			e.cursorCol = core.WordBoundaryLeft(e.doc.Line(e.cursorRow), e.cursorCol)
-		} else if e.cursorRow > 0 && !e.selBlock {
-			// Column selection never crosses lines via Left/Right; only Up/Down changes a
-			// block's row range. Applies to the word-jump above as well as the plain move.
-			e.cursorRow--
-			e.cursorCol = len(e.doc.Line(e.cursorRow))
-		}
-	} else if e.cursorCol > 0 {
-		e.cursorCol = core.PrevGrapheme(e.doc.Line(e.cursorRow), e.cursorCol)
+		step = core.WordBoundaryLeft
+	}
+	if e.cursorCol > 0 {
+		e.cursorCol = step(e.doc.Line(e.cursorRow), e.cursorCol)
 	} else if e.cursorRow > 0 && !e.selBlock {
+		// Column selection never crosses lines via Left/Right; only Up/Down changes a
+		// block's row range. Applies to the word-jump as well as the plain move.
 		e.cursorRow--
 		e.cursorCol = len(e.doc.Line(e.cursorRow))
 	}
@@ -322,15 +319,12 @@ func (e *Editor) keyRight(k keyCtx) keyOutcome {
 	if e.collapseSelection(k, true) {
 		return keyActed
 	}
+	step := core.NextGrapheme
 	if k.ctrl {
-		if e.cursorRow < e.doc.Len() && e.cursorCol < len(e.doc.Line(e.cursorRow)) {
-			e.cursorCol = core.WordBoundaryRight(e.doc.Line(e.cursorRow), e.cursorCol)
-		} else if e.cursorRow < e.doc.Len()-1 && !e.selBlock {
-			e.cursorRow++
-			e.cursorCol = 0
-		}
-	} else if e.cursorRow < e.doc.Len() && e.cursorCol < len(e.doc.Line(e.cursorRow)) {
-		e.cursorCol = core.NextGrapheme(e.doc.Line(e.cursorRow), e.cursorCol)
+		step = core.WordBoundaryRight
+	}
+	if e.cursorRow < e.doc.Len() && e.cursorCol < len(e.doc.Line(e.cursorRow)) {
+		e.cursorCol = step(e.doc.Line(e.cursorRow), e.cursorCol)
 	} else if e.cursorRow < e.doc.Len()-1 && !e.selBlock {
 		e.cursorRow++
 		e.cursorCol = 0

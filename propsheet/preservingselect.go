@@ -1,6 +1,9 @@
 package propsheet
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+)
 
 // ---------------------------------------------------------------------------
 // PreservingSelectRow: a dropdown that never misreports the value it was seeded
@@ -86,8 +89,5 @@ func (r *PreservingSelectRow) ChangedTo() (string, bool) {
 }
 
 func orUnset(value, unset string) string {
-	if value == "" {
-		return unset
-	}
-	return value
+	return cmp.Or(value, unset)
 }

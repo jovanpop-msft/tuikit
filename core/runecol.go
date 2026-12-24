@@ -53,9 +53,7 @@ func LoneASCII(line []rune, i int) bool {
 // graphemeAtSlow is GraphemeAt past its inlined fast path.
 func graphemeAtSlow(line []rune, i int) (end, width int) {
 	n := len(line)
-	if i < 0 {
-		i = 0
-	}
+	i = max(i, 0)
 	if i >= n {
 		return i, 0
 	}

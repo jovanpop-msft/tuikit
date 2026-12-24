@@ -1,6 +1,7 @@
 package dialogs
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -409,8 +410,5 @@ func (p PosixPathRules) Parent(dir string) string {
 	if !found {
 		return clean
 	}
-	if parent == "" {
-		return "/"
-	}
-	return parent
+	return cmp.Or(parent, "/")
 }

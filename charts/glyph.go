@@ -1,5 +1,7 @@
 package charts
 
+import "cmp"
+
 // Block glyph ramps, indexed by eighths filled (0..8). Vertical blocks fill a
 // cell from the bottom up, horizontal from the left; both end at the full
 // block.
@@ -46,9 +48,6 @@ func eighths(cells float64) (whole, rem int) {
 	if cells <= 0 {
 		return 0, 0
 	}
-	total := int(cells*8 + 0.5)
-	if total == 0 {
-		total = 1
-	}
+	total := cmp.Or(int(cells*8+0.5), 1)
 	return total / 8, total % 8
 }

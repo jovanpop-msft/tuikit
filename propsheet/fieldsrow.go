@@ -38,9 +38,7 @@ type FieldsRow struct {
 func NewFieldsRow(label string, labelWidth int, fields ...Field) *FieldsRow {
 	r := &FieldsRow{label: label, labelWidth: max(0, labelWidth), gap: 1, fields: fields, held: -1}
 	r.focus = r.step(-1, +1)
-	if r.focus < 0 {
-		r.focus = 0
-	}
+	r.focus = max(r.focus, 0)
 	return r
 }
 

@@ -76,9 +76,7 @@ func (c *ClipScreen) PutStrStyled(x, y int, str string, style tcell.Style) {
 	for str != "" && x < sw {
 		var w int
 		str, w = c.Put(x, y, str, style)
-		if w < 1 {
-			w = 1
-		}
+		w = max(w, 1)
 		x += w
 	}
 }

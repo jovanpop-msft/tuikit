@@ -684,9 +684,7 @@ func (e *Editor) ensureCursorVisible() {
 		if vi >= e.scrollRow+contentH {
 			e.scrollRow = vi - contentH + 1
 		}
-		if e.scrollRow < 0 {
-			e.scrollRow = 0
-		}
+		e.scrollRow = max(e.scrollRow, 0)
 		return
 	}
 	if e.cursorRow < e.scrollRow {

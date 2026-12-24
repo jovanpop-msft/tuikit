@@ -234,12 +234,7 @@ func (e *Editor) updateCompletion() {
 // hasPrefixCompletion reports whether items holds a selectable candidate that
 // matched at its start — see CompletionItem.Partial.
 func hasPrefixCompletion(items []CompletionItem) bool {
-	for _, it := range items {
-		if !it.Placeholder && !it.Partial {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(items, func(it CompletionItem) bool { return !it.Placeholder && !it.Partial })
 }
 
 // SetWordStart sets the language's word rule: start(line, col) returns where the

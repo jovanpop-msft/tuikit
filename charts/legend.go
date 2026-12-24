@@ -100,9 +100,7 @@ func legendWidth(labels []string) int {
 }
 
 func truncateAll(labels []string, maxW int) []string {
-	if maxW < 1 {
-		maxW = 1
-	}
+	maxW = max(maxW, 1)
 	out := make([]string, len(labels))
 	for i, l := range labels {
 		out[i] = core.Truncate(l, maxW)

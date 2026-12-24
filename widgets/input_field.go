@@ -817,7 +817,5 @@ func (f *InputField) adjustScroll() {
 	if last := core.ColumnOfRune(runes, len(runes)) - f.rect.W + f.endCaretCells(); f.scroll > last {
 		f.scroll = last
 	}
-	if f.scroll < 0 {
-		f.scroll = 0
-	}
+	f.scroll = max(f.scroll, 0)
 }

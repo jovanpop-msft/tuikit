@@ -250,9 +250,7 @@ func (tb *Toolbar) DrawOverlay(s tcell.Screen) {
 	if x+w > sw {
 		x = sw - w
 	}
-	if x < 0 {
-		x = 0
-	}
+	x = max(x, 0)
 	y := tb.rect.Y + 1
 	st := theme.StyleButtonHint()
 	core.FillRect(s, core.Rect{X: x, Y: y, W: w, H: 1}, ' ', st)
