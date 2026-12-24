@@ -119,6 +119,9 @@ func (d *FileDialog) HandleKey(ev *tcell.EventKey) bool {
 	case ffName:
 		return d.nameField.HandleKey(ev)
 	case ffList:
+		if d.multi() {
+			return d.handleMultiListKey(ev)
+		}
 		return d.handleListKey(ev)
 	case ffButtons:
 		if ev.Key() == tcell.KeyLeft || ev.Key() == tcell.KeyRight {
@@ -190,6 +193,12 @@ func (d *FileDialog) HandleMouse(ev *tcell.EventMouse) bool {
 			if idx := d.scroll + (my - lr.Y); idx >= 0 && idx < len(d.entries) {
 				// A double-click opens, not a click on the selected row: the
 				// listing opens with ".." selected, so one click there went up.
+				if d.multi() && d.clickMulti(idx, ev.Modifiers()) {
+					// A modified click only marks: it never pairs into an open.
+					d.clicks.Reset()
+					d.setFocus(ffList)
+					return true
+				}
 				double := d.clicks.Press(idx, ev.When())
 				d.sel = idx
 				d.setFocus(ffList)

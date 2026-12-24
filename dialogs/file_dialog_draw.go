@@ -86,6 +86,8 @@ func (d *FileDialog) drawEntry(s tcell.Screen, y, x, nameColW, idx int) {
 	marker := "  "
 	if idx == d.sel {
 		marker = "▸ "
+	}
+	if d.highlighted(idx) {
 		if d.focus == ffList {
 			st = theme.StyleDialogListSelected()
 		} else {
