@@ -61,6 +61,16 @@ type FileDialog struct {
 	scroll    int
 	typeahead string
 
+	// marked is a multi-select Open's chosen files, by listing index, and
+	// anchor the row a Shift range runs from; see file_dialog_multi.go. Nil
+	// marked means the cursor's row alone is selected. A new listing drops both.
+	marked map[int]bool
+	anchor int
+	// onChooseMany is ShowOpenMulti's callback, which any choice from the
+	// marks or a typed list runs (OnChoose passes a single choice on); set,
+	// it marks a multi-select showing.
+	onChooseMany func(paths []string)
+
 	// listPress separates a fresh Button1 press on the list from a resent hold
 	// (as TreeView): otherwise one click on an already-selected row could call
 	// activateSelected repeatedly.
@@ -118,6 +128,7 @@ func (d *FileDialog) ShowOpenOn(fs FileSystem, title, startPath string, onChoose
 	d.fs = fs
 	d.SetTitle(title)
 	d.OnChoose = onChoose
+	d.onChooseMany = nil
 	d.start(startPath, ffList)
 }
 
@@ -133,6 +144,7 @@ func (d *FileDialog) ShowSaveOn(fs FileSystem, title, startPath string, onChoose
 	d.fs = fs
 	d.SetTitle(title)
 	d.OnChoose = onChoose
+	d.onChooseMany = nil
 	d.start(startPath, ffName)
 }
 
@@ -188,16 +200,28 @@ func (d *FileDialog) showBusy(msg string) {
 // entryFor returns the listing row for path when it names something in the
 // directory already on screen (where a typed path usually points), sparing a
 // FileSystem.Exists network round trip per keystroke.
+//
+// On a FileSystem that FoldsCase, a name differing only in case is the same
+// row (an exact match still wins), so "OLD" finds the folder "old" without
+// asking the host.
 func (d *FileDialog) entryFor(path string) (FileEntry, bool) {
 	fs := d.FileSystem()
+	fold := fs.FoldsCase()
 	dir, name := fs.Split(path)
-	if name == "" || name == ".." || fs.Clean(dir) != d.dir {
+	if clean := fs.Clean(dir); name == "" || name == ".." || clean != d.dir && !(fold && strings.EqualFold(clean, d.dir)) {
 		return FileEntry{}, false
 	}
-	for _, e := range d.entries {
+	match := -1
+	for i, e := range d.entries {
 		if e.Name == name {
 			return e, true
 		}
+		if match < 0 && fold && strings.EqualFold(e.Name, name) {
+			match = i
+		}
+	}
+	if match >= 0 {
+		return d.entries[match], true
 	}
 	return FileEntry{}, false
 }
@@ -226,6 +250,7 @@ func (d *FileDialog) loadDir(dir string) {
 	d.dir = clean
 	d.pathField.SetValue(strings.TrimSuffix(clean, sep) + sep)
 	d.sel, d.scroll = 0, 0
+	d.clearMarks(0)
 	// A press on the old listing's row 2 and one on the new listing's are not a
 	// double-click: without this, a quick double-click on a folder pairs its
 	// second press with the first row of the folder it opened.
@@ -267,14 +292,17 @@ func (d *FileDialog) loadDir(dir string) {
 	d.entries = entries
 }
 
-// selectByName moves the list selection to the entry named name, if any.
+// selectByName moves the list selection to the entry named name, if any,
+// matched as entryFor matches: an exact name first, else on a FileSystem
+// that FoldsCase one differing only in case.
 func (d *FileDialog) selectByName(name string) {
-	for i, e := range d.entries {
-		if e.Name == name {
-			d.sel = i
-			d.ensureVisible()
-			return
-		}
+	match := slices.IndexFunc(d.entries, func(e FileEntry) bool { return e.Name == name })
+	if match < 0 && d.FileSystem().FoldsCase() {
+		match = slices.IndexFunc(d.entries, func(e FileEntry) bool { return strings.EqualFold(e.Name, name) })
+	}
+	if match >= 0 {
+		d.sel, d.anchor = match, match
+		d.ensureVisible()
 	}
 }
 
@@ -402,6 +430,11 @@ func (d *FileDialog) activateSelected() {
 	if d.sel < 0 || d.sel >= len(d.entries) {
 		return
 	}
+	// Marked files open together, wherever the cursor is.
+	if d.marked != nil {
+		d.chooseMarked()
+		return
+	}
 	fs := d.FileSystem()
 	e := d.entries[d.sel]
 	if e.IsDir {
@@ -412,14 +445,22 @@ func (d *FileDialog) activateSelected() {
 		d.loadDir(target)
 		return
 	}
+	// The row's own name, not the name field read back as typed text: in a
+	// multi-select Open that text is parsed for a quoted list, which a name
+	// such as "q".sql is not.
 	d.nameField.SetValue(e.Name)
-	d.confirmChoice()
+	d.finish(fs.Join(d.dir, e.Name))
 }
 
 // syncNameFromSelection copies the selected entry's name into the name field
 // unless it is a directory, so browsing folders leaves a typed filename
-// alone.
+// alone. While a multi-selection is in force it holds the marked files:
+// several quoted, one bare, none empty.
 func (d *FileDialog) syncNameFromSelection() {
+	if d.marked != nil {
+		d.nameField.SetValue(d.markedText())
+		return
+	}
 	if d.sel < 0 || d.sel >= len(d.entries) {
 		return
 	}
@@ -431,7 +472,26 @@ func (d *FileDialog) syncNameFromSelection() {
 // confirmChoice builds the full path from the name field and current
 // directory and runs finish on it.
 func (d *FileDialog) confirmChoice() {
+	// The marked files as listed, while the name field still shows just them:
+	// parsing that text back would split a name holding a quote.
+	if d.marked != nil && d.nameField.Value() == d.markedText() && len(d.marked) > 0 {
+		d.chooseMarked()
+		return
+	}
 	name := strings.TrimSpace(d.nameField.Value())
+	if d.multi() && strings.HasPrefix(name, `"`) {
+		names, ok := quotedNames(name)
+		if !ok {
+			// Not one name and not a list either ("a.sql" b.sql): opening the
+			// whole text as one path would only fail, so the dialog stays.
+			return
+		}
+		if len(names) > 1 {
+			d.confirmMany(names)
+			return
+		}
+		name = names[0]
+	}
 	if name == "" {
 		return
 	}
@@ -446,30 +506,35 @@ func (d *FileDialog) confirmChoice() {
 		d.enterDir(fs.Parent(d.dir))
 		return
 	}
-	// A file name cannot end in a separator, so "src/" is a directory even when
-	// the probe finds nothing; loadDir surfaces the error in listErr.
-	if strings.HasSuffix(name, fs.Separator()) || strings.HasSuffix(name, "/") {
-		d.enterDir(path)
-		return
-	}
-	// Likewise an absolute name that Clean makes a root ("C:" becomes `C:\`):
-	// a root is never a file, and a host need not answer Exists for "C:".
-	if fs.IsAbs(name) && strings.HasSuffix(fs.Clean(name), fs.Separator()) {
-		d.enterDir(path)
-		return
-	}
-	if e, ok := d.entryFor(path); ok {
-		if e.IsDir {
-			d.enterDir(path)
-			return
-		}
-	} else if _, isDir, err := fs.Exists(path); err == nil && isDir {
-		// A failed probe is not "a directory": go on to finish, so a remote
-		// host that cannot answer is not blocked.
+	if d.isDirPath(name, path) {
 		d.enterDir(path)
 		return
 	}
 	d.finish(path)
+}
+
+// isDirPath reports whether name, typed and resolved to path, is a
+// directory: the one rule a typed name and every name of a quoted list
+// (confirmMany) go by.
+func (d *FileDialog) isDirPath(name, path string) bool {
+	fs := d.FileSystem()
+	// A file name cannot end in a separator, so "src/" is a directory even when
+	// the probe finds nothing; loadDir surfaces the error in listErr.
+	if strings.HasSuffix(name, fs.Separator()) || strings.HasSuffix(name, "/") {
+		return true
+	}
+	// Likewise an absolute name that Clean makes a root ("C:" becomes `C:\`):
+	// a root is never a file, and a host need not answer Exists for "C:".
+	if fs.IsAbs(name) && strings.HasSuffix(fs.Clean(name), fs.Separator()) {
+		return true
+	}
+	if e, ok := d.entryFor(path); ok {
+		return e.IsDir
+	}
+	// A failed probe is not "a directory": the name goes on as a file, so a
+	// remote host that cannot answer is not blocked.
+	_, isDir, err := fs.Exists(path)
+	return err == nil && isDir
 }
 
 // enterDir lists dir from the name field's Enter, focuses the list and clears

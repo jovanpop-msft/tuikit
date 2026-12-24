@@ -1221,7 +1221,11 @@ tuikit/
 │             — FileDialog (every file-path prompt) is file_dialog.go (state),
 │               modal_buttons.go (retained native action-group binding and
 │               modal keyboard presets),
-│               _draw, _input, _complete (path completion), and file_system.go:
+│               _draw, _input, _complete (path completion), _multi (ShowOpenMulti:
+│               Ctrl/Shift+click, Space, Shift+cursor keys, Ctrl+A mark files,
+│               Ctrl+cursor keys move keeping the marks; listed quoted in the
+│               name field, whose last open name Tab completes), and
+│               file_system.go:
 │               the FileSystem it browses (LocalFileSystem by default; Windows/
 │               Posix path rules for a remote one — see ShowOpenOn/ShowSaveOn,
 │               and BlockingFileSystem for the "Listing ..." repaint);

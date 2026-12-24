@@ -1,6 +1,7 @@
 package dialogs
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -21,10 +22,52 @@ import (
 // the on-disk casing, so "health" becomes "HealthClinic_full.bak" and "backup"
 // becomes "Backup\". An exact byte match there found no candidate for "health",
 // and the caller's fall-through then threw focus out of the field mid-word.
+//
+// In a multi-select Open's name field a quoted list ("a.sql" "b) completes
+// its last, still open name, and a single file match closes its quote.
 func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
+	val := f.Value()
+	if lead, name, ok := openQuotedName(val); ok && d.multi() && !dirsOnly {
+		done, oneFile, ok := d.completeText(name, false)
+		if !ok {
+			// Nothing left to complete, but a name typed out in full still
+			// gets its closing quote.
+			if !oneFile {
+				return false
+			}
+			done = name
+		}
+		// A name holding a quote would end the list early: left open.
+		if oneFile && !strings.Contains(done, `"`) {
+			done += `"`
+		}
+		f.SetValue(lead + done)
+		return true
+	}
+	done, _, ok := d.completeText(val, dirsOnly)
+	if ok {
+		f.SetValue(done)
+	}
+	return ok
+}
+
+// openQuotedName splits a quoted list whose last name is still open
+// (`"a.sql" "b`) into what precedes that name, its opening quote included,
+// and the name typed so far.
+func openQuotedName(val string) (lead, name string, ok bool) {
+	if !strings.HasPrefix(strings.TrimSpace(val), `"`) || strings.Count(val, `"`)%2 == 0 {
+		return "", "", false
+	}
+	i := strings.LastIndex(val, `"`)
+	return val[:i+1], val[i+1:], true
+}
+
+// completeText is completeField's completion of val: the completed text,
+// whether it is the whole name of a file (with nothing to complete, whether
+// val already is), and false when there is nothing to complete.
+func (d *FileDialog) completeText(val string, dirsOnly bool) (string, bool, bool) {
 	fs := d.FileSystem()
 	fold := fs.FoldsCase()
-	val := f.Value()
 	dirPart, base := fs.Split(val)
 	searchDir := d.dir
 	if dirPart != "" {
@@ -42,7 +85,7 @@ func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
 	if searchDir != d.dir && !(fold && strings.EqualFold(searchDir, d.dir)) {
 		var err error
 		if infos, err = fs.List(searchDir); err != nil {
-			return false
+			return "", false, false
 		}
 	}
 	var candidates []FileEntry
@@ -58,7 +101,7 @@ func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
 		}
 	}
 	if len(candidates) == 0 {
-		return false
+		return "", false, false
 	}
 	names := make([]string, len(candidates))
 	for i, e := range candidates {
@@ -66,7 +109,7 @@ func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
 	}
 	common := commonPrefix(names, fold)
 	if common == "" {
-		return false
+		return "", false, false
 	}
 	// A bare drive ("C:" from "C:Win") was searched at its root; build from that
 	// root too, or "C:Windows\" stays drive-relative and Enter resolves it against
@@ -83,11 +126,15 @@ func (d *FileDialog) completeField(f *widgets.InputField, dirsOnly bool) bool {
 	// Compared with the whole value, not common with base: on a folding host
 	// "backup" -> "Backup\" changes only case and the separator, and is still a
 	// completion.
+	// Nothing to add: still report whether val already names one of the
+	// files in full, which a quoted list closes (a.sql beside a.sql.bak too).
 	if completed == val {
-		return false
+		exact := slices.ContainsFunc(candidates, func(e FileEntry) bool {
+			return !e.IsDir && (e.Name == base || fold && strings.EqualFold(e.Name, base))
+		})
+		return "", exact, false
 	}
-	f.SetValue(completed)
-	return true
+	return completed, len(candidates) == 1 && !candidates[0].IsDir, true
 }
 
 // hasNamePrefix reports whether name starts with prefix, ignoring case when
