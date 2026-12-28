@@ -48,25 +48,41 @@ func DrawLegend(s tcell.Screen, r core.Rect, items []LegendItem) {
 	core.FillRect(s, r, ' ', style)
 
 	labels := legendLabels(items, r.W, r.H)
-	x, y := r.X, r.Y
-	for i, label := range labels {
-		entryW := 2 + core.DisplayWidth(label) // square + space + label
-		if x > r.X && x+entryW > r.Right() {
-			// Doesn't fit this row: wrap if there's another row, else stop (a half-drawn
-			// entry reads worse than a short legend).
-			if y+1 >= r.Bottom() {
-				return
-			}
-			x, y = r.X, y+1
+	for i, at := range legendLayout(labels, r.W) {
+		if at.row >= r.H {
+			// No row left: stop (a half-drawn entry reads worse than a short legend).
+			return
 		}
+		x, y := r.X+at.col, r.Y+at.row
 		core.PutRune(s, x, y, LegendSquare, style.Foreground(items[i].Color))
-		core.DrawTextClipped(s, x+2, y, r.Right()-(x+2), style, label)
-		x += entryW + legendGap
+		core.DrawTextClipped(s, x+2, y, r.Right()-(x+2), style, labels[i])
 	}
 }
 
+// legendCell is where an entry starts, from the legend's top left corner.
+type legendCell struct{ col, row int }
+
+// legendLayout places every entry on rows w wide, as many as it takes: an entry
+// that does not fit what is left of its row starts the next one.
+func legendLayout(labels []string, w int) []legendCell {
+	cells := make([]legendCell, len(labels))
+	var at legendCell
+	for i, label := range labels {
+		entryW := legendEntryWidth(label)
+		if at.col > 0 && at.col+entryW > w {
+			at = legendCell{row: at.row + 1}
+		}
+		cells[i] = at
+		at.col += entryW + legendGap
+	}
+	return cells
+}
+
+// legendEntryWidth is an entry's width: square, space and label.
+func legendEntryWidth(label string) int { return 2 + core.DisplayWidth(label) }
+
 // legendLabels picks the label text for every entry: full labels when the
-// whole legend fits the available cells, short labels otherwise, each then
+// whole legend fits its rows, short labels otherwise, each then
 // truncated to what one row can hold.
 func legendLabels(items []LegendItem, w, h int) []string {
 	full := make([]string, len(items))
@@ -78,22 +94,21 @@ func legendLabels(items []LegendItem, w, h int) []string {
 			short[i] = it.Label
 		}
 	}
-	if legendWidth(full) <= w*h {
+	if legendFits(full, w, h) {
 		return truncateAll(full, w-2)
 	}
 	return truncateAll(short, w-2)
 }
 
-// legendWidth is the total width every entry needs laid end to end.
-func legendWidth(labels []string) int {
-	total := 0
-	for i, l := range labels {
-		if i > 0 {
-			total += legendGap
+// legendFits reports whether every entry is drawn whole in h rows w wide. Their
+// total width does not tell: wrapping leaves the end of a row blank.
+func legendFits(labels []string, w, h int) bool {
+	for i, at := range legendLayout(labels, w) {
+		if at.row >= h || legendEntryWidth(labels[i]) > w {
+			return false
 		}
-		total += 2 + core.DisplayWidth(l)
 	}
-	return total
+	return true
 }
 
 func truncateAll(labels []string, maxW int) []string {

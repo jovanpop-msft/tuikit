@@ -62,6 +62,25 @@ func TestDrawLegendWrapsAcrossAvailableRows(t *testing.T) {
 	}
 }
 
+// The columns a wrap leaves blank count: the full labels' total width fits two
+// rows of 36, but wrapped they take three, and the last entry was dropped.
+func TestDrawLegendFallsBackToShortLabelsWhenWrappingNeedsMoreRows(t *testing.T) {
+	items := []LegendItem{
+		{Label: "Active", Short: "Active", Color: colA},
+		{Label: "Idle in transaction", Short: "In tx", Color: colB},
+		{Label: "Idle in transaction (aborted)", Short: "Abort", Color: colC},
+		{Label: "Idle", Short: "Idle", Color: colA},
+	}
+	for w := 24; w <= 80; w++ {
+		c := core.NewBuffer(w, 2)
+		DrawLegend(c, c.Rect(), items)
+		rows := strings.Join(c.Rows(), "\n")
+		if n := strings.Count(rows, string(LegendSquare)); n != len(items) {
+			t.Errorf("width %d: %d of %d entries drawn:\n%s", w, n, len(items), rows)
+		}
+	}
+}
+
 // Squares must survive even when there is no room for any label text — a
 // dropped square leaves a plotted colour with nothing naming it.
 func TestDrawLegendKeepsSquaresWhenClipping(t *testing.T) {
