@@ -4,6 +4,107 @@ All notable changes to tuikit are documented here, newest first, from
 `v0.1.0` onward. `RELEASE.md` carries the current release only, as a short
 summary of the entry below it.
 
+## v0.3.1
+
+A release driven by goSSMS's editor and its SSMS-style themes: a much fuller
+text editor, undo in input fields, multi-file and native file pickers, two new
+palettes with many optional palette roles, and a long list of fixes. No
+exported API is removed, but some behaviour changes (see *Migrating*).
+
+### Migrating
+
+- **`RadioBox` arrows move a cursor, not the choice.** Space, Enter (off the
+  current choice) or a click chooses, so stepping through a form no longer
+  changes a group it passes. A host that relied on `OnChange` firing from the
+  arrows gets it on Space or Enter now.
+- **Editor tabs stay in the text.** `SetText`, `Paste`, Replace and completion
+  no longer turn tabs into spaces, which changed values inside string
+  literals. A host that edits code calls `SetTabExpansion` to expand the tabs
+  outside its data spans.
+- **Editor keys.** Home goes to the first non-blank character, then column 0.
+  Tab indents to the next indent stop. PgUp/PgDn move the view and the caret
+  together. A key with no binding leaves the selection alone; Escape drops it.
+  Enter trims the blanks it would strand and copies the line's leading
+  whitespace as it is.
+- **Editor gutter.** A press selects its line and a double-click the block
+  (`OnBlockClick`); before, a single press picked the block.
+- **Find/Replace.** In a regular-expression search the replacement expands
+  `$1`, `${name}`, `$$` and `\n`, `\r`, `\t`, `\\`. "In selection only"
+  with no selection, or one lost to an edit, replaces nothing.
+- **`InputField` undo.** A field with history now claims Ctrl+Z, Ctrl+Y and
+  Ctrl+Shift+Z, so a `PropertySheet` reverts the page only from a field with
+  none. Paste drops the byte order mark and zero-width spaces.
+- **Palettes.** `theme.Palette` has many new fields, all optional. Keyed
+  literals and copies of a built-in are unaffected; unkeyed literals no longer
+  compile. `DialogWarning` is darker in Light, MC and MCRetro.
+- The gokit requirement is now `v0.0.4`, and `slicex` is used besides
+  `textenc`.
+
+### New
+
+- **Editor.** Token-pair highlighting (`SetPairFinder`), underlines
+  (`SetUnderliner`), visible invisible characters (`SetMarkInvisibles`),
+  custom word rules (`SetWordRune`), line copy and cut with no selection
+  (`CopyLine`, `CutLine`, `core.ClipboardLineTarget`), `CanUndo`/`CanRedo`,
+  `BreakUndoRun`, `LineCount`, `CursorColumn`, `SelectionText`, `FindSelected`,
+  `HasSearchScope`, `SearchWrapped`. A double-click drag extends by whole
+  words.
+- **InputField.** Undo and redo (`Undo`, `Redo`, `CanUndo`, `CanRedo`),
+  Shift+click and drag selection, double-click word selection.
+- **Dialogs.** `FileDialog.ShowOpenMulti`, `ShowFolder` and the native
+  `ShowNativeOpen`/`OpenMulti`/`Save`/`Folder` pickers with a `NoNative`
+  opt-out and `PickNativeFolder`; `ShowConfirmScriptDefaultNo`,
+  `ShowTypedConfirmScriptOption`; `TaskProgress` hosted in a `ModalDialog`.
+- **Property sheets.** `FormDialog` wrapped status rows and task progress
+  (`StatusRows`, `ShowTaskProgress`), `Label`, `NotAdded`, `Form.SetPane`,
+  `ToggleGridRow.SetRowReadOnly`, `PropertySheet.SetScriptChanges`.
+- **Controls.** `ContextMenu.Showing`, `MarkContext` and `SetPass`;
+  `HeaderBar.Badge` and `ActionAfterLeft`; `ToolCell.LiveID`;
+  `GridData.Compare`; `DataGrid.ShowParentRow`; `TreeNode.Bold`.
+- **Containers.** `ChartSections.PanelAt`, `ChartPanelMinWidth`,
+  `GridDetailView.ReserveField`, `ReportNode.ToolsText`.
+- **Layout and core.** A hover preview and `ListTitle` rows in
+  `PanelManager`'s tab drop-down; `Splitter.SetActiveSide` and `SetInner`;
+  `core.BoxArms`/`BoxArmsOf`/`BoxRune`, `WordBoundsBy`.
+- **Theme.** `Classic` (SSMS 2012/2014) and `Norton` (Norton Commander 5)
+  palettes, and optional roles for dialogs, menus, context menus, tabs, tree,
+  grid, editor, completion, splitters and property panes, each with a `Style*`
+  helper. An unset role falls back to what was drawn before.
+- **tuikittest.** `Screen.EventQ`.
+
+### Fixes
+
+- **Editor:** completion popup follows edits, selection and search; undo
+  restores the selection it was made with; search and replace scroll the match
+  into view and keep their scope; Replace All on a long line is no longer
+  quadratic; block editing, indenting, comment toggling and wide-cluster
+  caret positions.
+- **DataGrid:** columns widen for rows scrolled into view; a refresh keeps the
+  column scroll; a needless column scroll is dropped; no horizontal scrollbar
+  for a filled last column that fits; a declined key (Tab) keeps the
+  selection; a double-click beside the columns does nothing; right-click after
+  a Ctrl+click unmark acts on the clicked row.
+- **PropertySheet and forms:** long and load-error messages wrap to four rows;
+  a form scrolls from inside its column rows; F5 keeps keyboard focus on the
+  page; `ListEditor` refuses to save text typed but not added.
+- **Dialogs:** messages wrap to the box a narrow screen leaves; a
+  confirmation's checkbox stays visible under a long message; a listed file
+  with outer spaces or a leading quote opens.
+- **DropDown:** an open list is drawn whole when the dialog clips it, and
+  presses on its frame stay off the widgets under it.
+- **Numbers and legends:** a widened number field shows every digit; a chart
+  legend falls back to short labels before it loses an entry.
+- **ToolRow:** a press runs the command drawn under it; opening More after the
+  row lost cells no longer panics.
+
+### Changes
+
+- Menus, tabs, lists, splitters, titles and other surfaces draw through the new
+  palette roles.
+- `TabGroup`'s selected tab follows `TabGroupAsTabBar` where a palette sets it.
+- Internal cleanup shares the choice rows' gate and duplicated dialog, editor
+  and highlighter code, and moves junction runes from `layout` to `core`.
+
 ## v0.3.0
 
 A large composition release driven by goSSMS moving its own screen plumbing

@@ -1172,6 +1172,7 @@ tuikit/
 │               EventMouse.Name; ReleaseNowhere: a release that resets
 │               latches without lighting hover)
 ├── widgets/    InputField, DropDown, CheckBox, Button, RadioBox, Spinner — one file each;
+│               input_undo.go (InputField's undo history);
 │               button_group.go (owned/borrowed action groups), button_layout.go
 │               (shared widths, split-row geometry and clamped/wrapping stepping);
 │               value_binding.go, dropdown_binding.go, radiobox_binding.go

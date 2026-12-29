@@ -3,37 +3,34 @@
 The current release, in brief. Detail, history and migration notes are in
 [CHANGELOG.md](CHANGELOG.md).
 
-## v0.3.0
+## v0.3.1
 
 ### New
 
-- `containers` package: report regions, grid/detail view, multi-child panes, info pane, choice and checklist selectors, chart sections.
-- `TabGroup`, `GridTabs`, `HeaderBar`, `HierarchyProjection`, `GridGroupBinding`.
-- `DataGrid` native sorting, keyed refresh and per-cell hints.
-- App-wide menu shortcuts and a toolbar on the menu row.
-- `ToolRow` keyboard focus, compact layout, right text, cell IDs and gates.
-- `FormDialog`, multi-field and column rows, `FilterGrid`, `StatusAction`.
-- `ButtonGroup`, typed dropdown/radio bindings, `StateRegion`, passive tables.
-- `ChartCanvas` and chart panels.
-- Editor block selection by triple-click or gutter.
-- `loop.EventLoop`, `loop.RunLatest`, `core.FocusGroup`, `layout.TitleFrame`.
-- Toolbar-input and tool-cell theme roles.
+- Editor: pair highlighting, underlines, visible invisibles, line copy/cut.
+- `InputField`: undo/redo, drag and double-click selection.
+- `FileDialog`: multi-file open, folder picker and native desktop pickers.
+- Confirm options, and task progress in dialogs and forms.
+- `HeaderBar` badge, live tool-cell IDs, custom grid sorting, bold tree nodes.
+- Tab drop-down previews, active-side and inner splitters.
+- Chart panel hit-testing and report tool text.
+- `Classic` and `Norton` palettes with many optional palette roles.
 
 ### Fixes
 
-- Held mouse input no longer reaches replaced popups, menus, panels or forms.
-- Property sheets release input held by discarded forms.
-- `FileDialog` drive and rooted paths on Windows.
-- `PanelManager` combo panic after resize; `Splitter` zero-size rects.
-- Shift+Tab traversal in dialogs and sheets.
-- Unfocused `TabGroup` no longer switches tabs from the keyboard.
-- Disabled submenus, clipped menu shortcuts and invisible text selection.
+- Editor completion, undo selection, search/replace and block editing.
+- `DataGrid` column widths, scrolling, selection and clicks.
+- Long property sheet messages wrap; nested forms scroll.
+- Dialog messages and checkboxes on small screens.
+- Clipped drop-down lists, number fields and chart legends.
+- `ToolRow` stale presses and a More menu panic.
 
 ### Changes
 
-- F10 opens the menu bar.
-- A framed `PanelManager` passes workspace focus to its active panel.
-- Menus dismiss only on a fresh outside press.
-- `PropertySheet.Refresh` is refused while applying.
-- Read-only editors no longer undo or redo.
-- Requires gokit `v0.0.3`.
+- `RadioBox` arrows move a cursor; Space, Enter or click chooses.
+- Editor keeps tabs; `SetTabExpansion` expands them in code.
+- Editor Home, Tab, PgUp/PgDn and gutter clicks behave like SSMS.
+- Regex replacements expand groups and escapes.
+- `InputField` claims Ctrl+Z/Y once it has history.
+- Unkeyed `theme.Palette` literals no longer compile.
+- Requires gokit `v0.0.4`.
