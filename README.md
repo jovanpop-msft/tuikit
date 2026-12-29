@@ -11,7 +11,7 @@ go get github.com/radix29/tuikit
 ```
 
 Go 1.27+. Dependencies: tcell v3, clipperhouse/displaywidth and gokit's
-`slicex` and `textenc` — nothing else (`TestTuikitImportsOnlyItsDeclaredDependencies`).
+`slicex`, `textenc` and `textutil` — nothing else (`TestTuikitImportsOnlyItsDeclaredDependencies`).
 `ARCHITECTURE.md` has the long-form *why*: the mouse-gesture protocol, the
 dialog stack, and the rules that each came from a shipped bug.
 
@@ -26,8 +26,8 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `widgets` | `InputField`, `DropDown`/`RadioBox` with [typed bindings](ARCHITECTURE.md#dialog-dropdown-bindings), `CheckBox`, `Button`/`ButtonGroup`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar, `TitleFrame` (optional title row or host header + clipped body) |
 | `containers` | [ReportRegions](ARCHITECTURE.md#borrowed-report-regions): borrowed sectional reports; `GridDetailView`: real toolbar/grid/readout/splitter children; `Panes`: multi-child/splitter input composition; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
-| `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` (multi-select, folder and native desktop pickers), `TaskProgress` |
-| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
+| `dialogs` | `ModalDialog` (opt-in user resize), `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/Tree/FindReplace, `FileDialog` (multi-select, folder and native desktop pickers), `TaskProgress` |
+| `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel` (`ShowValueTree` + `JSONValue`/`XMLValue` sources), `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search and replace, undo, block selection, completion, pair and underline hooks, XML/JSON highlighters |
 | `charts` | Terminal charts (history, bar, stacked, KPI), titled `Panel` composition, cached `ChartCanvas` with viewport/input and readout hooks |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |

@@ -1231,11 +1231,15 @@ tuikit/
 │             worker's lifecycle behind it, on the host's loop.Runner)/List (pick a
 │             row, then a button)/Log (read-only newest-first log in a
 │             selectable Editor; Record from any goroutine)/Text (scrollable
-│             reference text, hanging-indent wrap)/FindReplace (Find and
+│             reference text, hanging-indent wrap)/Tree (a TreeDialogView —
+│             controls.TreeView, through an interface — above a button row;
+│             fits the tree up to 90% of the screen)/FindReplace (Find and
 │             Replace over an editor.Editor's search; MatchStatus, the
 │             readout a host's F3 shares)/KeyDiagnostics (a Log of the
 │             key and mouse events tcell decodes)/FileDialog
-│             — FileDialog (every file-path prompt) is file_dialog.go (state),
+│             — modal_resize.go: ModalDialog's opt-in user resize
+│               (EnableUserResize, ResizeDrag on the ◢ grip, FitSize);
+│               FileDialog (every file-path prompt) is file_dialog.go (state),
 │               modal_buttons.go (retained native action-group binding and
 │               modal keyboard presets),
 │               _draw, _input, _complete (path completion), _multi (ShowOpenMulti:
@@ -1299,9 +1303,13 @@ tuikit/
 │               TreeNode.IconText grapheme icons, TreeNode.Emphasis current row;
 │               TreeNode.Bold bold label, colours kept;
 │               its mouse handling, by zone, in treeview_mouse.go; SetConnectedBranches opts into connected
-│               branches),
+│               branches; PreferredWidth/RowCount size a host; treeview_copy.go:
+│               CopyText and its copy-only CopyTarget),
 │               treemodel.go (TreeModel: a lazily loaded tree projected
 │               into a TreeView; host nodes embed TreeItem),
+│               value_tree.go (ShowValueTree: any hierarchical ValueNode
+│               as a TreeModel, children produced per expand; sources
+│               value_tree_json.go JSONValue, value_tree_xml.go XMLValue),
 │               hierarchy_projection.go (borrowed forest projection, expansion,
 │               stable-key and visible-ancestor resolution),
 │               grid_group_binding.go (borrowed RowGroup disclosure labels,

@@ -251,15 +251,35 @@ func RuneString(r rune) string {
 
 // FillRect fills a rectangle with the given rune and style via the screen's
 // FillArea: one lock for the whole rect where a Put per cell takes one per cell
-// (~7x faster on a full screen). For a width-1 rune the cells end up exactly as
-// a Put per cell leaves them — same ColorNone handling, same result where the
-// rect edge cuts a wide glyph (tcell 3.6 cell.go put vs FillArea). Every cell
-// gets width 1, so ch must be a width-1 rune.
+// (~7x faster on a full screen). For a width-1 rune the cells inside r end up
+// exactly as a Put per cell leaves them — same ColorNone handling (tcell 3.6
+// cell.go put vs FillArea). Every cell gets width 1, so ch must be a width-1
+// rune.
+//
+// Unlike a Put per cell, a wide glyph starting just left of r is blanked first
+// (blankWideLeftOf): tcell keeps it when its second cell is overwritten, and on
+// output skips that cell, so the glyph showed over r's first column — an
+// Explorer emoji icon drawn across a dialog's or menu's left border.
 func FillRect(s tcell.Screen, r Rect, ch rune, style tcell.Style) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
+	blankWideLeftOf(s, r)
 	s.FillArea(r.X, r.Y, r.W, r.H, ch, style)
+}
+
+// blankWideLeftOf replaces each wide grapheme in the column left of r, whose
+// second cell is r's first column, with a space in the grapheme's own style.
+func blankWideLeftOf(s tcell.Screen, r Rect) {
+	x := r.X - 1
+	if x < 0 {
+		return
+	}
+	for y := r.Y; y < r.Y+r.H; y++ {
+		if _, st, w := s.Get(x, y); w > 1 {
+			s.Put(x, y, " ", st)
+		}
+	}
 }
 
 // DimArea fades every cell within r in place by blending its colours toward

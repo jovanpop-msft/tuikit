@@ -47,6 +47,7 @@ type ModalDialog struct {
 	buttonGroup    *widgets.ButtonGroup
 	buttonDispatch int
 	taskProgress   *TaskProgress
+	resize         *modalResize // nil unless EnableUserResize
 
 	// kind picks the box's colours: a dialog's, an alert's (set by
 	// NewAlertDialog) or a text dialog's (set by NewTextDialog).
@@ -102,10 +103,12 @@ func (d *ModalDialog) recentre() {
 	}
 	sw, sh := d.screen.Size()
 	previous := d.rect
-	d.rect.W = min(d.reqW, sw)
-	d.rect.H = min(d.reqH, sh)
-	d.rect.X = max(0, (sw-d.rect.W)/2)
-	d.rect.Y = max(0, (sh-d.rect.H)/2)
+	if !d.placeUserSized(sw, sh) {
+		d.rect.W = min(d.reqW, sw)
+		d.rect.H = min(d.reqH, sh)
+		d.rect.X = max(0, (sw-d.rect.W)/2)
+		d.rect.Y = max(0, (sh-d.rect.H)/2)
+	}
 	if d.rect != previous && d.FieldGesture != nil {
 		d.FieldGesture.Cancel()
 	}
@@ -124,6 +127,7 @@ func (d *ModalDialog) recentre() {
 // gesture is the host's hazard: it must not hand the dialog the rest of a press
 // that began before the dialog opened.
 func (d *ModalDialog) Show() {
+	d.resetResize()
 	d.recentre()
 	if d.buttonDispatch == 0 {
 		d.press.Clear()
@@ -162,6 +166,9 @@ func (d *ModalDialog) Relayout() { d.recentre() }
 // Hide dismisses the dialog.
 func (d *ModalDialog) Hide() {
 	d.visible = false
+	if d.resize != nil {
+		d.resize.dragging = false
+	}
 	if d.buttonGroup != nil {
 		d.buttonGroup.CancelMouseDrag()
 	}
@@ -277,6 +284,7 @@ func (d *ModalDialog) DrawBase(s tcell.Screen) {
 	}
 	titleStyle = theme.StyleTitleWeight(titleStyle)
 	core.DrawBoxTitle(s, d.rect, d.title, borderStyle, titleStyle)
+	d.drawResizeGrip(s, borderStyle)
 
 	// Everything the embedding type draws from here is confined to the box (see
 	// contentClip); set after the dim and border, which draw outside it.
