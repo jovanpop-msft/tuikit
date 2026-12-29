@@ -65,6 +65,10 @@ type CompletionItem struct {
 	// selection made with Up/Down, or in a popup opened by Ctrl+Space, commits
 	// on Enter as usual.
 	Soft bool
+	// Reopen asks the provider again once the candidate is committed, opening
+	// the popup on what it offers there: a qualifier ("dbo.") whose committed
+	// text is only the start of the name, the rest of which the popup lists.
+	Reopen bool
 }
 
 // TextRevision identifies the revision of the text a CompletionRequest carries,
@@ -332,6 +336,9 @@ func (e *Editor) triggerCompletionExplicit() {
 	if real == 1 && from < e.cursorCol && !items[realIdx].Partial {
 		e.commitCompletionItem(items[realIdx], from)
 		e.closeCompletion()
+		if items[realIdx].Reopen {
+			e.updateCompletion()
+		}
 		return
 	}
 	if len(items) == 0 {
@@ -461,6 +468,9 @@ func (e *Editor) commitSelectedCompletion() {
 	}
 	e.commitCompletionItem(item, e.completionFrom)
 	e.closeCompletion()
+	if item.Reopen {
+		e.updateCompletion()
+	}
 }
 
 // dismissCompletion closes the popup and stops it reopening at the same token

@@ -496,6 +496,55 @@ func TestEditorCompletionCtrlSpaceSingleMatchAutoCommits(t *testing.T) {
 	}
 }
 
+// A Reopen candidate, a qualifier such as "dbo.", asks the provider again once
+// committed, by Enter or by Ctrl+Space's single match, so the names after it
+// show at once; a plain commit leaves the popup closed.
+func TestEditorCompletionReopenAfterCommit(t *testing.T) {
+	provider := func(req CompletionRequest) ([]CompletionItem, int) {
+		line := string(req.Lines[req.Row][:req.Col])
+		if strings.HasSuffix(line, "dbo.") {
+			return []CompletionItem{{Text: "Orders", Label: "Orders"}}, req.Col
+		}
+		start := strings.LastIndexByte(line, ' ') + 1
+		return []CompletionItem{{Text: "dbo.", Label: "dbo", Reopen: true}, {Text: "dbx", Label: "dbx"}}, start
+	}
+	for _, tt := range []struct {
+		name string
+		key  func(e *Editor)
+		pick int
+		open bool
+	}{
+		{"enter", func(e *Editor) { e.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) }, 0, true},
+		{"plain", func(e *Editor) { e.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) }, 1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newTestEditor("")
+			e.SetCompletionProvider(provider)
+			typeString(e, "FROM d")
+			e.completionSel = tt.pick
+			tt.key(e)
+			if e.OverlayActive() != tt.open {
+				t.Fatalf("open = %v after committing %q, want %v", e.OverlayActive(), e.Text(), tt.open)
+			}
+			if tt.open && (len(e.completionItems) != 1 || e.completionItems[0].Text != "Orders") {
+				t.Fatalf("items = %+v, want [Orders]", e.completionItems)
+			}
+		})
+	}
+	e := newTestEditor("FROM db")
+	e.SetCompletionProvider(func(req CompletionRequest) ([]CompletionItem, int) {
+		if strings.HasSuffix(string(req.Lines[req.Row][:req.Col]), ".") {
+			return []CompletionItem{{Text: "Orders", Label: "Orders"}}, req.Col
+		}
+		return []CompletionItem{{Text: "dbo.", Label: "dbo", Reopen: true}}, 5
+	})
+	e.cursorCol = 7
+	e.HandleKey(tuikittest.Rune(' ', tcell.ModCtrl))
+	if e.Text() != "FROM dbo." || !e.OverlayActive() {
+		t.Fatalf("Ctrl+Space single match: text %q, open %v; want \"FROM dbo.\" and the popup open", e.Text(), e.OverlayActive())
+	}
+}
+
 // With no word started, Ctrl+Space is a request to see the list: it must open
 // the popup even over a single candidate rather than insert it unseen.
 func TestEditorCompletionCtrlSpaceWithNoWordOpensOverSingleMatch(t *testing.T) {
