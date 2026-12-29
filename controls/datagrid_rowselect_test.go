@@ -1,6 +1,7 @@
 package controls
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -105,6 +106,82 @@ func TestCellTooltipShown(t *testing.T) {
 		gridEvent(g, 2, row, tcell.ButtonNone, 0)
 		if g.CellTooltipShown() != want {
 			t.Errorf("row %d: shown = %v, want %v", row, !want, want)
+		}
+	}
+}
+
+// The press may be a drag: a host that moves the selection from the callback
+// had the rest of the drag select from there to the pointer.
+func TestSelectedRowClickWaitsForTheRelease(t *testing.T) {
+	g := newRowSelectGrid()
+	fired := 0
+	g.OnSelectedRowClick = func(int) { fired++; g.SetSelectedRow(0) }
+	clickGrid(g, 2, 2, 0)
+	msX := g.colWidths[0] + 2
+	gridEvent(g, 2, 2, tcell.Button1, 0)
+	gridEvent(g, msX, 2, tcell.Button1, 0) // the pointer slips along the row
+	if fired != 0 {
+		t.Fatal("fired on the press")
+	}
+	gridEvent(g, msX, 2, tcell.ButtonNone, 0)
+	if fired != 1 || g.SelectedRow() != 0 || g.SelectedRowCount() != 1 {
+		t.Fatalf("fired %d times, %d rows from %d selected; want once and row 0", fired, g.SelectedRowCount(), g.SelectedRow())
+	}
+	clickGrid(g, 2, 2, 0)
+	gridEvent(g, 2, 2, tcell.Button1, 0)
+	gridEvent(g, 2, 1, tcell.Button1, 0)
+	if g.SelectedRowCount() != 2 {
+		t.Fatalf("a drag from the selected row selects %d rows, want 2", g.SelectedRowCount())
+	}
+	gridEvent(g, 2, 2, tcell.Button1, 0) // and back
+	gridEvent(g, 2, 2, tcell.ButtonNone, 0)
+	if fired != 1 {
+		t.Fatal("a drag was reported as a click")
+	}
+}
+
+func TestRowSelectShowsValueAfterASlipAlongTheRow(t *testing.T) {
+	g := newRowSelectGrid()
+	gridEvent(g, 2, 1, tcell.Button1, 0)
+	gridEvent(g, g.colWidths[0]+2, 1, tcell.Button1, 0)
+	gridEvent(g, g.colWidths[0]+2, 1, tcell.ButtonNone, 0)
+	if items := g.cellContextMenuItems(); len(items) == 0 || items[0].Label != Strings.ShowValue {
+		t.Fatalf("one selected row offers %+v, want Show Value", items)
+	}
+}
+
+// A live grid refreshed under a user who scrolled away from the cursor stays
+// put; one whose cursor is in view follows its row.
+func TestSetViewKeepsAScrolledAwayView(t *testing.T) {
+	for _, rowSelect := range []bool{true, false} {
+		g := NewDataGrid()
+		g.SetBounds(0, 0, 20, 8)
+		g.SetCellCursor(true)
+		g.SetRowSelect(rowSelect)
+		view := func(first int) GridData {
+			rows := make(SliceRowSource, 30)
+			for i := range rows {
+				rows[i] = []string{strconv.Itoa((first + i) % 30), "some wide value", "another wide value", "x"}
+			}
+			return GridData{Columns: []string{"id", "a", "b", "c"}, Rows: rows, RowKey: func(i int) any { return rows[i][0] }}
+		}
+		g.SetView(view(0))
+		for range 3 {
+			g.HandleMouse(tcell.NewEventMouse(2, 3, tcell.WheelDown, 0))
+			g.HandleMouse(tcell.NewEventMouse(2, 3, tcell.WheelRight, 0))
+		}
+		row, col := g.ScrollRow(), g.ScrollCol()
+		if row == 0 || col == 0 {
+			t.Fatalf("the wheel scrolled to %d,%d", row, col)
+		}
+		g.SetView(view(29))
+		if g.ScrollRow() != row || g.ScrollCol() != col || g.SelectedRow() != 1 {
+			t.Errorf("rowSelect %v: a refresh moved the view from %d,%d to %d,%d, cursor on %d", rowSelect, row, col, g.ScrollRow(), g.ScrollCol(), g.SelectedRow())
+		}
+		g.SetSelectedCell(0, 0)
+		g.SetView(view(15))
+		if r := g.SelectedRow(); r != 14 || r < g.ScrollRow() || r >= g.ScrollRow()+g.dataRows() {
+			t.Errorf("rowSelect %v: a cursor in view was not followed to row %d (view from %d)", rowSelect, r, g.ScrollRow())
 		}
 	}
 }

@@ -301,12 +301,16 @@ type DataGrid struct {
 	// activates a cell, nor on an error grid.
 	OnRowDoubleClick func(row int)
 
-	// OnSelectedRowClick fires on a plain (unmodified) click on a data row that
-	// was already the only selected one, which OnSelectRow does not report: a
-	// host whose selection is a switch turns it off here. Not on the click that
-	// selects a row, nor on an editable or error grid. The second press of a
-	// double-click is such a click too.
+	// OnSelectedRowClick fires on the release of a plain (unmodified) click on a
+	// data row that was already the only selected one, which OnSelectRow does not
+	// report: a host whose selection is a switch turns it off here. Not on the
+	// click that selects a row, nor on a press dragged to another row, nor on an
+	// editable or error grid. The second click of a double-click is such a click
+	// too.
 	OnSelectedRowClick func(row int)
+	// reclick is the row such a click is in progress on, valid while reclicking.
+	reclick    int
+	reclicking bool
 
 	// OnCopyRequest receives clipboard-ready text from the menu's "Copy", "Copy
 	// All" and "Copy All with Headers". controls may not reach the OS
@@ -481,6 +485,7 @@ func (g *DataGrid) resetView(columns []string, rows RowSource, errorMode bool) {
 	// A press on the old set's row 3 and one on the new set's are not a double-click,
 	// and a drag in progress refers to the old rows and columns.
 	g.gesture.Cancel()
+	g.reclicking = false
 	g.rowClicks.Reset()
 	g.parentClicks.Reset()
 	g.parentFocused = false
@@ -595,6 +600,7 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	}
 	selRow, selCol := g.CursorCell()
 	parentFocused := g.parentFocused && g.parentRowVisible()
+	rowShown := g.cursorRowShown()
 	block, anchorRow, anchorCol := g.blockSelecting, g.selAnchorRow, g.selAnchorCol
 	marking, markLo, markHi, markFlips := g.marking, g.markLo, g.markHi, g.markFlips
 	scrollRow, scrollCol := g.scrollRow, g.scrollCol
@@ -626,8 +632,13 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	// column may fit, and each live refresh would throw the scroll away.
 	g.measureVisibleRows()
 	g.dropNeedlessColScroll()
-	keptCol := g.scrollCol
+	keptRow, keptCol := g.scrollRow, g.scrollCol
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
+	// A cursor the user scrolled away from is not revealed: a live grid jumped
+	// back to its selected row on every refresh.
+	if !rowShown {
+		g.scrollRow = keptRow
+	}
 	if !g.cellCursor || g.selectsRows() {
 		// There is no cursor column to reveal: selCol rests at 0, and revealing
 		// it threw a row-cursor grid back to its first column on every refresh.

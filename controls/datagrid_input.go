@@ -233,6 +233,7 @@ const (
 // overlays. A host replacing the grid still discards held input until release.
 func (g *DataGrid) CancelMouseDrag() {
 	g.mouseGeneration++
+	g.reclicking = false
 	g.gesture.Release()
 	g.parentPress.Release()
 	g.parentMousePress.Clear()
@@ -291,6 +292,12 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	// when it ended one (core.MouseHandler): a hover reported as handled read as a
 	// click to hosts that move focus on true.
 	if ev.Buttons() == tcell.ButtonNone {
+		if g.reclicking {
+			g.reclicking = false
+			if zone == gridCells && gestureHeld && g.OnSelectedRowClick != nil {
+				g.OnSelectedRowClick(g.reclick)
+			}
+		}
 		return gestureHeld || parentReleased
 	}
 	g.syncParentLayout()
@@ -367,8 +374,10 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		if doubleRow >= 0 {
 			g.OnRowDoubleClick(doubleRow)
 		}
-		if again && z == gridCells && generation == g.mouseGeneration && g.OnSelectedRowClick != nil {
-			g.OnSelectedRowClick(g.selRow)
+		// Reported on the release: the press may turn out to be a drag, and a host
+		// moving the selection meanwhile would have the drag extend from there.
+		if again && z == gridCells && generation == g.mouseGeneration {
+			g.reclick, g.reclicking = g.selRow, true
 		}
 		return true
 	}
@@ -649,8 +658,11 @@ func (g *DataGrid) dragCells(mx, my int) {
 	// Only on a move, as the keyboard fires: tcell resends Button1 on every motion
 	// while held, and a host reloading on selection (Replication Monitor's agent
 	// history) re-read on each one.
-	if g.selRow != prevRow && g.OnSelectRow != nil {
-		g.OnSelectRow(g.selRow)
+	if g.selRow != prevRow {
+		g.reclicking = false
+		if g.OnSelectRow != nil {
+			g.OnSelectRow(g.selRow)
+		}
 	}
 }
 
@@ -874,6 +886,13 @@ func (g *DataGrid) ensureVisible(dataH int) {
 	if g.selRow >= g.scrollRow+dataH {
 		g.scrollRow = g.selRow - dataH + 1
 	}
+}
+
+// cursorRowShown reports whether the cursor's row is in view. True on a grid
+// with no room for a row, whose cursor is revealed once it has some.
+func (g *DataGrid) cursorRowShown() bool {
+	dataH := g.dataRows()
+	return dataH <= 0 || g.selRow >= g.scrollRow && g.selRow < g.scrollRow+dataH
 }
 
 // cursorColShown reports whether the cell cursor's column is wholly in view, by

@@ -1666,7 +1666,10 @@ A new source hides the hint, so a host refreshing on a timer asks
 `DataGrid.SetRowSelect(true)` highlights and copies whole rows on a read-only
 cell-cursor grid while keeping its menu, Show Value on the clicked cell included.
 `OnSelectedRowClick` reports a click on the row already selected, for a host
-whose selection is a switch.
+whose selection is a switch; on the release, since the press may start a drag.
+
+`DataGrid.SetView` refreshes in place: a cursor in view is followed to its row's
+new position, one the user scrolled away from is not scrolled back to.
 
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling
