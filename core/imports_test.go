@@ -15,6 +15,7 @@ var allowedExternal = []string{
 	"github.com/clipperhouse/displaywidth",
 	"github.com/radix29/gokit/slicex",
 	"github.com/radix29/gokit/textenc",
+	"github.com/radix29/gokit/textutil",
 	"github.com/gdamore/tcell/v3",
 	"github.com/gdamore/tcell/v3/color",
 }
@@ -38,7 +39,7 @@ var hostPrefixes = []string{
 // TestTuikitImportsOnlyItsDeclaredDependencies pins tuikit's dependency
 // invariant, so the module stays a library any tcell program can take: a tuikit
 // package imports the standard library, other tuikit packages, tcell,
-// displaywidth and gokit's slicex and textenc (standard library only), and
+// displaywidth and gokit's slicex, textenc and textutil (standard library only), and
 // nothing else — in particular nothing of an application built on it. Test files may use further third-party packages (tcell/v3/vt,
 // for one), but not hostPrefixes.
 //

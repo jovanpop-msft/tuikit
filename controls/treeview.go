@@ -140,6 +140,9 @@ type TreeView struct {
 	// working on a folder.
 	OnActivate   func(nodeID TreeNodeID) bool
 	OnRightClick func(nodeID TreeNodeID, x, y int)
+	// CopyText is the text Copy takes for a node; nil leaves the tree with no
+	// clipboard target (see CopyTarget).
+	CopyText func(n TreeNode) (string, bool)
 }
 
 // titleButton is a TreeView's top-border action: "[label]", run by a click.
@@ -438,6 +441,23 @@ func (tv *TreeView) SetBounds(x, y, w, h int) {
 
 // Bounds returns the rect SetBounds last gave the tree, border included.
 func (tv *TreeView) Bounds() core.Rect { return tv.rect }
+
+// PreferredWidth is the width, border included, that shows every row without
+// horizontal scrolling, capped at maxWidth.
+func (tv *TreeView) PreferredWidth(maxWidth int) int {
+	root, branch := tv.contentLeftPadding, tv.contentLeftPadding
+	if tv.rootContentLeftPadding != nil {
+		root = *tv.rootContentLeftPadding
+	}
+	w := max(root+tv.rootContentW, branch+tv.branchContentW) + 2
+	if tv.insetScrollbar {
+		w++
+	}
+	return min(w, maxWidth)
+}
+
+// RowCount is the number of rows shown: the visible nodes.
+func (tv *TreeView) RowCount() int { return len(tv.nodes) }
 
 // Focus marks the tree as focused, drawing its active border.
 func (tv *TreeView) Focus(v bool) { tv.active = v }
