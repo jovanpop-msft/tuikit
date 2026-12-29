@@ -255,9 +255,21 @@ func RuneString(r rune) string {
 // a Put per cell leaves them — same ColorNone handling, same result where the
 // rect edge cuts a wide glyph (tcell 3.6 cell.go put vs FillArea). Every cell
 // gets width 1, so ch must be a width-1 rune.
+//
+// A wide glyph the left edge cuts is blanked, in its own style. tcell keeps such
+// a lead at width 2 and its Show steps over the cell after it, so an emoji tree
+// icon hid the left border of a menu opened over its second half.
 func FillRect(s tcell.Screen, r Rect, ch rune, style tcell.Style) {
 	if r.W <= 0 || r.H <= 0 {
 		return
+	}
+	if r.X > 0 {
+		_, sh := s.Size()
+		for y := max(r.Y, 0); y < min(r.Y+r.H, sh); y++ {
+			if _, st, w := s.Get(r.X-1, y); w > 1 {
+				s.Put(r.X-1, y, " ", st)
+			}
+		}
 	}
 	s.FillArea(r.X, r.Y, r.W, r.H, ch, style)
 }

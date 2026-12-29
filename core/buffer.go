@@ -207,9 +207,10 @@ func (c *Buffer) setRune(x, y int, r rune, style tcell.Style) {
 // grapheme so a later Get or Blit doesn't emit the same glyph twice.
 //
 // A write over part of an existing wide grapheme blanks the part it leaves
-// behind, as tcell does. Over the trailing half, the lead would keep width 2
-// and Blit would step over the new cell; over the lead, the trailing half would
-// stay width 0 and Blit would skip it, letting stale screen content show.
+// behind, which tcell's own cells do not (see FillRect). Over the trailing half,
+// the lead would keep width 2 and Blit would step over the new cell; over the
+// lead, the trailing half would stay width 0 and Blit would skip it, letting
+// stale screen content show.
 func (c *Buffer) write(x, y int, cell bufferCell) {
 	if x+cell.width > c.w {
 		// A wide grapheme in the last column has no room for its second half; tcell
