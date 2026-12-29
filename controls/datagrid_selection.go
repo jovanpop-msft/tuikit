@@ -185,11 +185,17 @@ func (g *DataGrid) SelectionBounds() (r0, c0, r1, c1 int) {
 		return -1, -1, -1, -1
 	}
 	if !g.blockSelecting {
+		if g.selectsRows() {
+			return g.selRow, 0, g.selRow, max(0, len(g.columns)-1)
+		}
 		return g.selRow, g.selCol, g.selRow, g.selCol
 	}
 	r0, r1 = g.selAnchorRow, g.selRow
 	if r0 > r1 {
 		r0, r1 = r1, r0
+	}
+	if g.selectsRows() {
+		return r0, 0, r1, max(0, len(g.columns)-1)
 	}
 	c0, c1 = g.selAnchorCol, g.selCol
 	if c0 > c1 {

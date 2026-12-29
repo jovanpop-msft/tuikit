@@ -14,7 +14,8 @@ func (g *DataGrid) selectionScreenPos() (x, y int) {
 		x += g.colWidths[i]
 	}
 	y = g.rect.Y + 2 + (g.selRow - g.scrollRow)
-	return x, y
+	return core.Clamp(x, g.rect.X, max(g.rect.X, g.rect.Right()-1)),
+		core.Clamp(y, g.rect.Y, max(g.rect.Y, g.rect.Bottom()-1))
 }
 
 // selectionContains reports whether (row, col) is within the current selection,
@@ -158,7 +159,7 @@ func (g *DataGrid) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 		g.selRow = g.rows.Len() - 1
 		g.ensureVisible(dataH)
 	case tcell.KeyLeft:
-		if g.cellCursor {
+		if g.cellCursor && !g.selectsRows() {
 			if g.selCol > 0 {
 				g.selCol--
 				g.ensureVisibleCol()
@@ -167,7 +168,7 @@ func (g *DataGrid) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 			g.scrollCol--
 		}
 	case tcell.KeyRight:
-		if g.cellCursor {
+		if g.cellCursor && !g.selectsRows() {
 			if g.selCol < len(g.columns)-1 {
 				g.selCol++
 				g.ensureVisibleCol()
@@ -233,6 +234,7 @@ const (
 // overlays. A host replacing the grid still discards held input until release.
 func (g *DataGrid) CancelMouseDrag() {
 	g.mouseGeneration++
+	g.reclicking = false
 	g.gesture.Release()
 	g.parentPress.Release()
 	g.parentMousePress.Clear()
@@ -291,6 +293,12 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	// when it ended one (core.MouseHandler): a hover reported as handled read as a
 	// click to hosts that move focus on true.
 	if ev.Buttons() == tcell.ButtonNone {
+		if g.reclicking {
+			g.reclicking = false
+			if zone == gridCells && gestureHeld && g.OnSelectedRowClick != nil {
+				g.OnSelectedRowClick(g.reclick)
+			}
+		}
 		return gestureHeld || parentReleased
 	}
 	g.syncParentLayout()
@@ -344,6 +352,7 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 		// Selection and activation callbacks can replace the source inside press.
 		g.gesture.Arm(ev, gridInert)
+		again := g.pressesSelectedRow(ev)
 		z, doubleRow := g.press(ev)
 		if generation != g.mouseGeneration {
 			return true
@@ -365,6 +374,11 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		// coming later would undo.
 		if doubleRow >= 0 {
 			g.OnRowDoubleClick(doubleRow)
+		}
+		// Reported on the release: the press may turn out to be a drag, and a host
+		// moving the selection meanwhile would have the drag extend from there.
+		if again && z == gridCells && generation == g.mouseGeneration {
+			g.reclick, g.reclicking = g.selRow, true
 		}
 		return true
 	}
@@ -392,6 +406,11 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		if row := g.rowAtY(my); g.cellCursor && row >= 0 {
 			if col, ok := g.colAt(mx); ok {
 				g.parentFocused = false
+				if g.selectsRows() {
+					// The row is selected whole; the cell under the pointer is still
+					// the one Show Value opens.
+					g.selCol = col
+				}
 				if !g.selectionContains(row, col) {
 					prevRow := g.selRow
 					g.selRow, g.selCol = row, col
@@ -434,6 +453,15 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 		g.scrollColBy(horizontalWheelCols)
 	}
 	return true
+}
+
+// pressesSelectedRow reports whether a fresh press lands on the one selected
+// row, unmodified, before press moves anything (see OnSelectedRowClick).
+func (g *DataGrid) pressesSelectedRow(ev *tcell.EventMouse) bool {
+	_, y := ev.Position()
+	row := g.rowAtY(y)
+	return row >= 0 && row == g.SelectedRow() && g.SelectedRowCount() == 1 &&
+		!g.editable() && !g.errorMode && ev.Modifiers()&(tcell.ModCtrl|extendSelectionMods) == 0
 }
 
 // press acts on a fresh Button1 press inside the grid and returns the zone that
@@ -631,8 +659,11 @@ func (g *DataGrid) dragCells(mx, my int) {
 	// Only on a move, as the keyboard fires: tcell resends Button1 on every motion
 	// while held, and a host reloading on selection (Replication Monitor's agent
 	// history) re-read on each one.
-	if g.selRow != prevRow && g.OnSelectRow != nil {
-		g.OnSelectRow(g.selRow)
+	if g.selRow != prevRow {
+		g.reclicking = false
+		if g.OnSelectRow != nil {
+			g.OnSelectRow(g.selRow)
+		}
 	}
 }
 
@@ -858,6 +889,13 @@ func (g *DataGrid) ensureVisible(dataH int) {
 	}
 }
 
+// cursorRowShown reports whether the cursor's row is in view. True on a grid
+// with no room for a row, whose cursor is revealed once it has some.
+func (g *DataGrid) cursorRowShown() bool {
+	dataH := g.dataRows()
+	return dataH <= 0 || g.selRow >= g.scrollRow && g.selRow < g.scrollRow+dataH
+}
+
 // cursorColShown reports whether the cell cursor's column is wholly in view, by
 // ensureVisibleCol's measure.
 func (g *DataGrid) cursorColShown() bool {
@@ -872,8 +910,12 @@ func (g *DataGrid) cursorColShown() bool {
 }
 
 // ensureVisibleCol scrolls horizontally so selCol is on screen. Columns vary in
-// width, so it walks scrollCol rightward until selCol fits.
+// width, so it walks scrollCol rightward until selCol fits. A row selection has
+// no column to show (SetRowSelect).
 func (g *DataGrid) ensureVisibleCol() {
+	if g.selectsRows() {
+		return
+	}
 	if g.selCol < g.scrollCol {
 		g.scrollCol = g.selCol
 		return

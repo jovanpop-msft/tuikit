@@ -140,6 +140,10 @@ func (g *DataGrid) SetView(data GridData) {
 
 func (g *DataGrid) setView(data GridData, shown RowSource, perm []int, preserve bool) {
 	row, col := g.CursorCell()
+	// A live view's user may have scrolled away from the cursor: the refresh
+	// leaves the view there. SetSourcePreservingView, whose host may have
+	// rebuilt anything, still brings a cell cursor's column back.
+	rowShown, colShown, scrollCol := g.cursorRowShown(), g.cursorColShown(), g.scrollCol
 	preserve = preserve && g.baseRows != nil && slices.Equal(g.columns, data.Columns)
 	keyed := preserve && g.rowKey != nil && data.RowKey != nil && row >= 0 && row < g.rows.Len()
 	var key any
@@ -152,10 +156,18 @@ func (g *DataGrid) setView(data GridData, shown RowSource, perm []int, preserve 
 		if keyed {
 			for i := range shown.Len() {
 				if data.RowKey(sourceIndex(perm, i)) == key {
+					scrollRow := g.scrollRow
 					g.SetCursorCell(i, col)
+					if !rowShown {
+						g.scrollRow = scrollRow
+					}
 					break
 				}
 			}
+		}
+		if g.cellCursor && !colShown {
+			g.scrollCol = scrollCol
+			g.dropNeedlessColScroll()
 		}
 	} else {
 		g.SetSource(data.Columns, shown)

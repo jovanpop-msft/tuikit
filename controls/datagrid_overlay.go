@@ -114,7 +114,9 @@ func (g *DataGrid) cellContextMenuItems() []MenuItem {
 			}
 		}})
 	}
-	if !g.blockSelecting && g.SelectedRowCount() <= 1 {
+	// A whole-row selection of one row still has its clicked cell (SetRowSelect),
+	// also when the pointer crossed a column during the click.
+	if (!g.blockSelecting || g.selectsRows()) && g.SelectedRowCount() <= 1 {
 		items = append(items, MenuItem{Label: Strings.ShowValue, Action: g.openViewer})
 	}
 	if !g.browseOnly {

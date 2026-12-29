@@ -200,7 +200,7 @@ indicators, source lifetime, domain errors and reporting. No control starts work
 or owns a timer:
 
 - `widgets.Spinner` is a function of elapsed time (`Frame(elapsed)`,
-  `FrameSince(start)`), redrawn from the host's clock.
+  `DrawSince(…, start)`), redrawn from the host's clock.
 - `propsheet.PropertySheet` asks for a page with `OnLoadPage(page, seq)` and
   takes the answer through `SetPageForm`/`SetPageError`, both on the UI
   goroutine; a stale `seq` is ignored. While the host applies, the sheet
@@ -1633,7 +1633,7 @@ rects and hand them down. Two shapes differ, both one row high: the
 **An animation is a function of elapsed time, not a timer.** `widgets.Spinner`
 (catalogue: `SpinnerBraille`, `SpinnerCodex`, …; `widgets.Spinners`,
 `SpinnerByName`) has no start time or goroutine: `Frame(elapsed)`/
-`FrameSince(start)`, redrawn from the host's clock. All frames of a Spinner
+`DrawSince(…, start)`, redrawn from the host's clock. All frames of a Spinner
 share one display width, or a narrower frame leaves the previous one's tail
 (`TestSpinnerFramesAreUniformWidth`). `go run ./examples/spindemo`
 shows them all.
@@ -1660,6 +1660,17 @@ opens the same read-only, copyable viewer for host-supplied text without
 changing the selected cell or its data.
 `CanShowCellTooltip` can suppress hints for individual cells without disabling
 the grid's other hints.
+A new source hides the hint, so a host refreshing on a timer asks
+`CellTooltipShown` and holds its rows meanwhile.
+
+`DataGrid.SetRowSelect(true)` highlights and copies whole rows on a read-only
+cell-cursor grid while keeping its menu, Show Value on the clicked cell included.
+`OnSelectedRowClick` reports a click on the row already selected, for a host
+whose selection is a switch; on the release, since the press may start a drag.
+
+`DataGrid.SetView` refreshes in place: a cursor in view is followed to its row's
+new position, one the user scrolled away from is not scrolled back to.
+
 **Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
 `clipperhouse/displaywidth`) is the one answer to "how many columns", handling
 wide CJK and grapheme clusters; `core.DrawText`, `DrawTextClipped`,
