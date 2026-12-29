@@ -181,3 +181,7 @@ built binary before calling it done.
 
 [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) is co-author of
 this library, alongside goSSMS and its sibling libraries.
+
+## Contributors
+
+- [Claudio Ferrari](https://github.com/cferr72)
