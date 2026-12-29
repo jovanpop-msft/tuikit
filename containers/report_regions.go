@@ -111,7 +111,7 @@ func (r *ReportRegions[T]) relayout(keepGesture bool) {
 	}
 	r.tree.place(r.rect)
 	if held && !keepGesture && !r.gesture.Cancelled() &&
-		(owner == nil || owner.Splitter != nil || owner.rect != before) {
+		(owner == nil || owner.rect != before) {
 		r.CancelMouseDrag()
 	}
 	r.focus.Sync()

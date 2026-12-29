@@ -47,6 +47,11 @@ func (g *DataGrid) ClearCellTooltip() {
 	g.cellTip.visible = false
 }
 
+// CellTooltipShown reports whether a hint is on screen, for a host that replaces
+// the rows on a timer and holds them while one is being read: a new source
+// hides it.
+func (g *DataGrid) CellTooltipShown() bool { return g.cellTooltipText() != "" }
+
 func (g *DataGrid) trackCellTooltip(ev *tcell.EventMouse) {
 	g.ClearCellTooltip()
 	if !g.cellTip.enabled || ev.Buttons() != tcell.ButtonNone || g.OverlayActive() {

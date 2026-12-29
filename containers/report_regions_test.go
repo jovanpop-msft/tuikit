@@ -470,3 +470,33 @@ func TestReportRegionsHeldWheelDoesNotMoveCapturedSplitter(t *testing.T) {
 		})
 	}
 }
+
+// A host lays its report out on every frame, so a drag must survive the layouts
+// between its motions, and end when the report itself is resized.
+func TestReportRegionsSplitterDragSurvivesRelayout(t *testing.T) {
+	outer, inner := layout.NewStackSplitter(""), layout.NewStackSplitter("")
+	r := NewReportRegions[int](&ReportNode{
+		Splitter: outer, First: &ReportNode{Child: &reportFixture{}},
+		Second: &ReportNode{Splitter: inner, First: &ReportNode{Child: &reportFixture{}}, Second: &ReportNode{Child: &reportFixture{}}},
+	})
+	mouse := func(y int, b tcell.ButtonMask) { r.HandleMouse(tcell.NewEventMouse(5, y, b, 0)) }
+	for _, sp := range []*layout.Splitter{outer, inner} {
+		r.SetBounds(0, 0, 40, 40)
+		from := sp.SplitPos()
+		mouse(from, tcell.Button1)
+		for step := 1; step <= 4; step++ {
+			r.SetBounds(0, 0, 40, 40)
+			mouse(from-step, tcell.Button1)
+			if sp.SplitPos() != from-step {
+				t.Fatalf("after %d motions the bar is at %d, want %d", step, sp.SplitPos(), from-step)
+			}
+		}
+		r.SetBounds(0, 0, 40, 30)
+		at := sp.SplitPos()
+		mouse(at+3, tcell.Button1)
+		if sp.SplitPos() != at {
+			t.Fatal("a drag outlived a resize of the report")
+		}
+		mouse(at, tcell.ButtonNone)
+	}
+}

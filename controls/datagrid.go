@@ -158,6 +158,10 @@ type DataGrid struct {
 	cellCursor bool
 	selCol     int
 
+	// rowSelect makes a read-only cell-cursor grid select whole rows; see
+	// SetRowSelect.
+	rowSelect bool
+
 	// selAnchorRow/selAnchorCol mark the fixed corner of a block selection,
 	// selRow/selCol the moving one. blockSelecting is set by Shift+Arrow or a
 	// drag, cleared by a plain arrow or a fresh non-Shift click. Cell-cursor
@@ -296,6 +300,13 @@ type DataGrid struct {
 	// grid is otherwise unbound. Never on an editable grid, where each click already
 	// activates a cell, nor on an error grid.
 	OnRowDoubleClick func(row int)
+
+	// OnSelectedRowClick fires on a plain (unmodified) click on a data row that
+	// was already the only selected one, which OnSelectRow does not report: a
+	// host whose selection is a switch turns it off here. Not on the click that
+	// selects a row, nor on an editable or error grid. The second press of a
+	// double-click is such a click too.
+	OnSelectedRowClick func(row int)
 
 	// OnCopyRequest receives clipboard-ready text from the menu's "Copy", "Copy
 	// All" and "Copy All with Headers". controls may not reach the OS
@@ -617,7 +628,7 @@ func (g *DataGrid) setSourcePreserving(columns, keys []string, rows RowSource, k
 	g.dropNeedlessColScroll()
 	keptCol := g.scrollCol
 	g.SetSelectedCell(selRow, survivingCol(cm, selCol))
-	if !g.cellCursor {
+	if !g.cellCursor || g.selectsRows() {
 		// There is no cursor column to reveal: selCol rests at 0, and revealing
 		// it threw a row-cursor grid back to its first column on every refresh.
 		g.scrollCol = keptCol
@@ -863,6 +874,16 @@ func (g *DataGrid) SetCellCursor(enabled bool) {
 		g.selCol = core.Clamp(g.selCol, 0, max(0, len(g.columns)-1))
 	}
 }
+
+// SetRowSelect makes a read-only cell-cursor grid select and highlight whole
+// rows: Copy takes the row, Left/Right scroll the columns as in a row grid, and
+// the context menu stays. The cell cursor remains, undrawn, as the cell last
+// clicked, which is the one Show Value opens. No effect without SetCellCursor,
+// or on an editable grid.
+func (g *DataGrid) SetRowSelect(enabled bool) { g.rowSelect = enabled }
+
+// selectsRows reports whether SetRowSelect is in force.
+func (g *DataGrid) selectsRows() bool { return g.rowSelect && g.cellCursor && !g.editable() }
 
 // SelectedCell returns the selected row and column. col is only meaningful
 // when cell-cursor mode is enabled. Both are -1 while the parent row has focus.
