@@ -185,3 +185,21 @@ func TestSetViewKeepsAScrolledAwayView(t *testing.T) {
 		}
 	}
 }
+
+// The cursor may be scrolled out of view, by more than the screen: the menu key
+// still opens the menu on the grid.
+func TestMenuKeyOpensOnTheGridWithTheCursorOutOfView(t *testing.T) {
+	g := newRowSelectGrid()
+	rows := make([][]string, 100)
+	for i := range rows {
+		rows[i] = []string{"name", strconv.Itoa(i), "a much wider value than that", "x"}
+	}
+	g.SetData([]string{"name", "ms", "wide", "last"}, rows)
+	for _, at := range []struct{ row, col, scrollRow, scrollCol int }{{0, 0, 60, 2}, {90, 3, 0, 0}} {
+		g.SetSelectedCell(at.row, at.col)
+		g.SetScroll(at.scrollRow, at.scrollCol)
+		if x, y := g.selectionScreenPos(); !g.Bounds().Contains(x, y) {
+			t.Errorf("cursor on row %d, view from %d: the menu opens at %d,%d", at.row, at.scrollRow, x, y)
+		}
+	}
+}

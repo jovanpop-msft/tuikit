@@ -14,7 +14,8 @@ func (g *DataGrid) selectionScreenPos() (x, y int) {
 		x += g.colWidths[i]
 	}
 	y = g.rect.Y + 2 + (g.selRow - g.scrollRow)
-	return x, y
+	return core.Clamp(x, g.rect.X, max(g.rect.X, g.rect.Right()-1)),
+		core.Clamp(y, g.rect.Y, max(g.rect.Y, g.rect.Bottom()-1))
 }
 
 // selectionContains reports whether (row, col) is within the current selection,
