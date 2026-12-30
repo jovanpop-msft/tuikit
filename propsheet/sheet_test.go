@@ -791,6 +791,47 @@ func TestSheetWithoutApply(t *testing.T) {
 	}
 }
 
+// TestSheetStepButtons: Previous and Next end the row, on a read-only page too;
+// a press keeps the focus on its button though the row changes length under it,
+// and one with nowhere to go does nothing.
+func TestSheetStepButtons(t *testing.T) {
+	p := newTestSheet("General")
+	at := 0
+	p.OnLoadPage = func(page, seq int) {
+		if at == 1 {
+			p.SetPageReadOnly(page, seq, "read-only")
+		}
+		p.SetPageForm(page, seq, NewForm(Text("Name", "", 10)))
+	}
+	p.SetScriptChanges(false)
+	p.SetApplyButton(false)
+	p.SetStepButtons(true)
+	p.CanStep = func(delta int) bool { return at+delta >= 0 && at+delta <= 2 }
+	p.OnStep = func(delta int) {
+		at += delta
+		p.SetPages([]string{"General"})
+		p.SelectPage(0)
+	}
+	p.Show()
+	p.setZone(zoneButtons)
+	p.btnFocus = 3
+	enter := tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+	for i, want := range [][]string{{"Close", "Previous", "Next"}, {"OK", "Cancel", "Previous", "Next"}, {"OK", "Cancel", "Previous", "Next"}} {
+		p.HandleKey(enter)
+		if wantAt := min(i+1, 2); at != wantAt {
+			t.Fatalf("press %d: at %d, want %d", i+1, at, wantAt)
+		}
+		if got := p.buttonLabels(); !slices.Equal(got, want) || got[p.btnFocus] != "Next" {
+			t.Errorf("press %d: buttons %q focused on %d, want %q on Next", i+1, got, p.btnFocus, want)
+		}
+	}
+	p.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+	p.HandleKey(enter)
+	if at != 1 {
+		t.Errorf("Previous went to %d, want 1", at)
+	}
+}
+
 // TestPageFormTakesTheZonesFocus: a form that arrives by F5, or is shown by the
 // host's SelectPage, while focus is in the page takes keys at once; one that
 // arrives after focus moved off the page does not steal it.

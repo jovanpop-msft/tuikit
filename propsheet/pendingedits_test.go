@@ -111,3 +111,20 @@ func TestPendingEditsNameChecks(t *testing.T) {
 		t.Error("nil equality is not byte-wise ==")
 	}
 }
+
+// TestPendingEditsInsertBefore: the new row goes ahead of the one named, a row
+// being removed included in the count, and last when it is not listed.
+func TestPendingEditsInsertBefore(t *testing.T) {
+	p := newPendingTestEdits(nil, "a", "b", "c")
+	p.Remove(p.All()[1])
+	x := &pendingTestRow{name: "x"}
+	p.InsertBefore(x, p.All()[2])
+	p.InsertBefore(&pendingTestRow{name: "y"}, &pendingTestRow{name: "stranger"})
+	if got := pendingTestNames(p.All()); got != "a,b,x,c,y" || !x.IsNew {
+		t.Errorf("All = %s, x.IsNew = %v, want a,b,x,c,y and new", got, x.IsNew)
+	}
+	p.Revert()
+	if got := pendingTestNames(p.All()); got != "a,b,c" {
+		t.Errorf("All after Revert = %s", got)
+	}
+}
