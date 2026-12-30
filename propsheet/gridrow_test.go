@@ -1,6 +1,7 @@
 package propsheet
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -123,5 +124,31 @@ func TestFormGridsIncludesEmbeddedGridRows(t *testing.T) {
 	got := f.Grids()
 	if len(got) != 2 || got[0] != plain || got[1] != toggle.Grid {
 		t.Fatalf("Grids() = %v, want [plain, toggle.Grid]", got)
+	}
+}
+
+// Enter and a double-click open the selected row, on a read-only form too; an
+// empty grid has nothing to open and hands Enter back.
+func TestGridRowOnActivate(t *testing.T) {
+	f, gr := gridForm([][]string{{"a"}, {"b"}})
+	var got []int
+	gr.SetOnActivate(func(row int) { got = append(got, row) })
+	sendKey(f, tcell.KeyDown)
+	sendKey(f, tcell.KeyEnter)
+	gr.Grid.OnRowDoubleClick(0)
+
+	f.SetReadOnly(true)
+	if !f.FocusRow(1) {
+		t.Fatal("the grid of a read-only form cannot be focused")
+	}
+	sendKey(f, tcell.KeyEnter)
+	if want := []int{1, 0, 1}; !slices.Equal(got, want) {
+		t.Errorf("activated rows %v, want %v", got, want)
+	}
+
+	_, empty := gridForm(nil)
+	empty.SetOnActivate(func(int) { t.Error("an empty grid activated a row") })
+	if empty.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) {
+		t.Error("an empty grid kept Enter")
 	}
 }

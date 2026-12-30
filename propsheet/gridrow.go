@@ -25,6 +25,8 @@ type GridRow struct {
 	RevertFn   func()
 	ValidateFn func() error
 
+	onActivate func(row int)
+
 	fixedHeight int
 	drawHeight  int
 }
@@ -34,6 +36,16 @@ type GridRow struct {
 // DataGrid.
 func NewGridRow(grid *controls.DataGrid, height int) *GridRow {
 	return &GridRow{Grid: grid, fixedHeight: height, drawHeight: height}
+}
+
+// SetOnActivate makes Enter, and a double-click, on a data row run fn: opening
+// the row in a dialog of its own. It also works on a read-only form, so the row
+// can still be looked at there; fn asks the form or Grid.BrowseOnly. For a grid
+// without OnActivateCell, whose cells take Enter and every click themselves. It
+// replaces Grid.OnRowDoubleClick.
+func (r *GridRow) SetOnActivate(fn func(row int)) {
+	r.onActivate = fn
+	r.Grid.OnRowDoubleClick = fn
 }
 
 func (r *GridRow) Height(w int) int { return r.fixedHeight }
@@ -78,7 +90,17 @@ func (r *GridRow) Draw(s tcell.Screen, focused bool) {
 // HandleKey forwards to the grid, whose answer is false for an arrow it could
 // not act on (DataGrid.HandleKey), so Form's Up/Down focus movement and the
 // sheet's Left-to-the-page-list still work from a focused grid.
-func (r *GridRow) HandleKey(ev *tcell.EventKey) bool     { return r.Grid.HandleKey(ev) }
+func (r *GridRow) HandleKey(ev *tcell.EventKey) bool {
+	if r.Grid.HandleKey(ev) {
+		return true
+	}
+	// After the grid: its open menu or value popup takes Enter for itself.
+	if row := r.Grid.SelectedRow(); r.onActivate != nil && ev.Key() == tcell.KeyEnter && r.Grid.Row(row) != nil {
+		r.onActivate(row)
+		return true
+	}
+	return false
+}
 func (r *GridRow) HandleMouse(ev *tcell.EventMouse) bool { return r.Grid.HandleMouse(ev) }
 
 // DrawOverlay implements core.Overlay: the grid's full-cell-content

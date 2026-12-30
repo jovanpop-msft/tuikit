@@ -768,6 +768,29 @@ func TestSheetWithoutScriptChanges(t *testing.T) {
 	}
 }
 
+// TestSheetWithoutApply pins SetApplyButton(false): Apply is gone, alone and
+// with Script Changes, and the shared button rows of other sheets keep it.
+func TestSheetWithoutApply(t *testing.T) {
+	p := newTestSheet("General")
+	p.OnLoadPage = func(page, seq int) {}
+	p.Show()
+	p.SetApplyButton(false)
+	if got, want := p.buttonLabels(), []string{"OK", "Cancel", "Script Changes"}; !slices.Equal(got, want) {
+		t.Errorf("buttons = %q, want %q", got, want)
+	}
+	p.btnFocus = 2
+	p.SetScriptChanges(false)
+	if got, want := p.buttonLabels(), []string{"OK", "Cancel"}; !slices.Equal(got, want) {
+		t.Errorf("buttons = %q, want %q", got, want)
+	}
+	if p.btnFocus != 1 {
+		t.Errorf("focus on button %d, want the last one left", p.btnFocus)
+	}
+	if got, want := newTestSheet("General").buttonLabels(), []string{"OK", "Cancel", "Apply", "Script Changes"}; !slices.Equal(got, want) {
+		t.Errorf("another sheet's buttons = %q, want %q", got, want)
+	}
+}
+
 // TestPageFormTakesTheZonesFocus: a form that arrives by F5, or is shown by the
 // host's SelectPage, while focus is in the page takes keys at once; one that
 // arrives after focus moved off the page does not steal it.

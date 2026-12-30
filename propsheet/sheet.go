@@ -183,6 +183,9 @@ type PropertySheet struct {
 	// noScript drops Script Changes from the button row; see SetScriptChanges.
 	noScript bool
 
+	// noApply drops Apply from the button row; see SetApplyButton.
+	noApply bool
+
 	headerLeft, headerRight string
 	hints                   string
 	message                 string
@@ -463,6 +466,14 @@ func (p *PropertySheet) SetScriptChanges(on bool) {
 	p.btnFocus = min(p.btnFocus, len(p.buttonLabels())-1)
 }
 
+// SetApplyButton with false drops Apply from the button row, for a sheet whose
+// OK hands its edits to another dialog, which does the writing. It is on by
+// default, and has no effect on a SetScriptOnly sheet.
+func (p *PropertySheet) SetApplyButton(on bool) {
+	p.noApply = !on
+	p.btnFocus = min(p.btnFocus, len(p.buttonLabels())-1)
+}
+
 // buttons is the button row for the page on screen.
 func (p *PropertySheet) buttons() []sheetButton {
 	if p.scriptOnly {
@@ -473,7 +484,11 @@ func (p *PropertySheet) buttons() []sheetButton {
 		row = readOnlyButtons
 	}
 	if p.noScript {
-		return row[:len(row)-1] // Script Changes is last in both
+		row = row[:len(row)-1] // Script Changes is last in both
+	}
+	if p.noApply {
+		// Cloned: the rows are shared by every sheet.
+		row = slices.DeleteFunc(slices.Clone(row), func(b sheetButton) bool { return b == buttonApply })
 	}
 	return row
 }
