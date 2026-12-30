@@ -62,11 +62,12 @@ func (p *PropertySheet) Draw(s tcell.Screen) {
 	// Every button greys while applying except Cancel/Close, and that one only while
 	// pressing it would stop the run (canCancelApply): activateButton refuses the
 	// rest, and a live-looking button that does nothing on Enter reads as a hang.
-	var disabled []bool
-	if p.applying {
-		disabled = make([]bool, len(labels))
-		for i, b := range p.buttons() {
+	disabled := make([]bool, len(labels))
+	for i, b := range p.buttons() {
+		if p.applying {
 			disabled[i] = !(p.canCancelApply() && b.dismisses())
+		} else {
+			disabled[i] = !p.canStep(b)
 		}
 	}
 	p.DrawButtonsGated(s, labels, activeIdx, disabled)

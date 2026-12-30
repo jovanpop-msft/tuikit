@@ -59,6 +59,8 @@ const (
 	buttonApply
 	buttonScriptChanges
 	buttonScript
+	buttonPrevious
+	buttonNext
 )
 
 // Strings is the text the sheet draws: its buttons, the default hint line, and
@@ -67,7 +69,7 @@ const (
 // buttons by ID, never by text. Hints names the sheet's own bindings (F5 and
 // Ctrl+Z are handled here); SetHints overrides it per sheet.
 var Strings = struct {
-	OK, Cancel, Close, Apply, ScriptChanges, Script string
+	OK, Cancel, Close, Apply, ScriptChanges, Script, Previous, Next string
 
 	Hints      string
 	Loading    string // a page whose form has not arrived
@@ -87,6 +89,8 @@ var Strings = struct {
 	Apply:         "Apply",
 	ScriptChanges: "Script Changes",
 	Script:        "Script",
+	Previous:      "Previous",
+	Next:          "Next",
 
 	Hints:      "Tab Move focus   ↑↓ Navigate   F5 Refresh   Ctrl+Z Revert   Ctrl+C Copy   Esc Cancel",
 	Loading:    "Loading…",
@@ -115,6 +119,10 @@ func (b sheetButton) label() string {
 		return Strings.ScriptChanges
 	case buttonScript:
 		return Strings.Script
+	case buttonPrevious:
+		return Strings.Previous
+	case buttonNext:
+		return Strings.Next
 	}
 	return ""
 }
@@ -183,6 +191,12 @@ type PropertySheet struct {
 	// noScript drops Script Changes from the button row; see SetScriptChanges.
 	noScript bool
 
+	// noApply drops Apply from the button row; see SetApplyButton.
+	noApply bool
+
+	// stepButtons adds Previous and Next to the row; see SetStepButtons.
+	stepButtons bool
+
 	headerLeft, headerRight string
 	hints                   string
 	message                 string
@@ -212,6 +226,12 @@ type PropertySheet struct {
 	// OnScript is called when the user activates Script Changes: generate the SQL
 	// for every dirty page's pending edits and hand it off instead of running it.
 	OnScript func()
+	// OnStep is called when the user activates Previous (-1) or Next (1); see
+	// SetStepButtons.
+	OnStep func(delta int)
+	// CanStep reports whether there is anything that way; its button greys when
+	// not. nil means always.
+	CanStep func(delta int) bool
 	// OnCancelApply is called when the user presses Cancel (or Close, or Escape)
 	// while an Apply/OK/Script is in flight: stop the run, then report its outcome
 	// through SetApplying(false). The sheet stays open, since what the run got
@@ -463,6 +483,53 @@ func (p *PropertySheet) SetScriptChanges(on bool) {
 	p.btnFocus = min(p.btnFocus, len(p.buttonLabels())-1)
 }
 
+// SetApplyButton with false drops Apply from the button row, for a sheet whose
+// OK hands its edits to another dialog, which does the writing. It is on by
+// default, and has no effect on a SetScriptOnly sheet.
+func (p *PropertySheet) SetApplyButton(on bool) {
+	p.noApply = !on
+	p.btnFocus = min(p.btnFocus, len(p.buttonLabels())-1)
+}
+
+// SetStepButtons adds Previous and Next at the end of the button row, read-only
+// pages included, for a sheet showing one of a list of things: OnStep loads the
+// neighbour with SetPages and SelectPage, which keep the focus where it is. Off
+// by default, and has no effect on a SetScriptOnly sheet.
+func (p *PropertySheet) SetStepButtons(on bool) {
+	p.stepButtons = on
+	p.btnFocus = min(p.btnFocus, len(p.buttonLabels())-1)
+}
+
+// step runs OnStep, then puts the focus back on the button pressed: the
+// neighbour's row can be a different length, a read-only page having Close for
+// OK and Cancel, and a second Enter would press whatever moved under it.
+func (p *PropertySheet) step(b sheetButton) {
+	if p.OnStep == nil || !p.canStep(b) {
+		return
+	}
+	p.OnStep(stepDelta(b))
+	if i := slices.Index(p.buttons(), b); i >= 0 {
+		p.btnFocus = i
+	}
+}
+
+// stepDelta is OnStep's argument for b, 0 when b is not a step button.
+func stepDelta(b sheetButton) int {
+	switch b {
+	case buttonPrevious:
+		return -1
+	case buttonNext:
+		return 1
+	}
+	return 0
+}
+
+// canStep reports whether b has somewhere to go; true for any other button.
+func (p *PropertySheet) canStep(b sheetButton) bool {
+	d := stepDelta(b)
+	return d == 0 || p.CanStep == nil || p.CanStep(d)
+}
+
 // buttons is the button row for the page on screen.
 func (p *PropertySheet) buttons() []sheetButton {
 	if p.scriptOnly {
@@ -473,7 +540,14 @@ func (p *PropertySheet) buttons() []sheetButton {
 		row = readOnlyButtons
 	}
 	if p.noScript {
-		return row[:len(row)-1] // Script Changes is last in both
+		row = row[:len(row)-1] // Script Changes is last in both
+	}
+	if p.noApply {
+		// Cloned: the rows are shared by every sheet.
+		row = slices.DeleteFunc(slices.Clone(row), func(b sheetButton) bool { return b == buttonApply })
+	}
+	if p.stepButtons {
+		row = append(slices.Clone(row), buttonPrevious, buttonNext)
 	}
 	return row
 }
@@ -724,6 +798,8 @@ func (p *PropertySheet) activateButton(i int) {
 		if p.OnScript != nil {
 			p.OnScript()
 		}
+	case buttonPrevious, buttonNext:
+		p.step(btns[i])
 	}
 }
 

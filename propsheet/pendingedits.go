@@ -102,6 +102,17 @@ func (p *PendingEdits[E]) Add(e E) {
 	p.rows = append(p.rows, e)
 }
 
+// InsertBefore puts e, as a new row, ahead of row before: for a page whose row
+// order is written. It is Add when before is not in the list.
+func (p *PendingEdits[E]) InsertBefore(e, before E) {
+	e.Pending().IsNew = true
+	i := slices.Index(p.rows, before)
+	if i < 0 {
+		i = len(p.rows)
+	}
+	p.rows = slices.Insert(p.rows, i, e)
+}
+
 // Remove takes e off the list: a new row is forgotten, a loaded one marked for
 // removal on Apply.
 func (p *PendingEdits[E]) Remove(e E) {
