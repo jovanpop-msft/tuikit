@@ -372,6 +372,20 @@ type Palette struct {
 	// DialogTitle.
 	TextDialogTitleBg   tcell.Color
 	TextDialogTitleText tcell.Color
+	// Container<Role> stands in for <Role> while a container dialog
+	// (dialogs.ModalDialog.SetContainer) draws, under WithContainerDialog:
+	// NC draws a dialog that opens others in cyan, so a grey one opened over
+	// it stands out. Every palette but Norton sets each equal to its <Role>.
+	ContainerDialogBg                     tcell.Color
+	ContainerDialogTitle                  tcell.Color
+	ContainerDialogTitleBg                tcell.Color
+	ContainerInputInactiveBg              tcell.Color
+	ContainerDropDownFieldBg              tcell.Color
+	ContainerDropDownListBg               tcell.Color
+	ContainerDropDownListText             tcell.Color
+	ContainerDialogListBg                 tcell.Color
+	ContainerDialogListInactiveSelectedBg tcell.Color
+	ContainerTabBarBg                     tcell.Color
 	// DialogListBg is the ground of a dialog's list box (a property sheet's
 	// page list): SSMS draws its dialog lists white on the grey dialog.
 	// Fallback: DialogBg.
@@ -642,6 +656,18 @@ var Default = Palette{
 	TextDialogBorder:     tcell.NewRGBColor(0, 122, 204),
 	TextDialogTitleBg:    tcell.NewRGBColor(45, 45, 48),
 	TextDialogTitleText:  tcell.NewRGBColor(255, 255, 255),
+
+	// Each Container* equals its twin.
+	ContainerDialogBg:                     tcell.NewRGBColor(45, 45, 48),
+	ContainerDialogTitle:                  tcell.NewRGBColor(255, 255, 255),
+	ContainerDialogTitleBg:                tcell.NewRGBColor(45, 45, 48),
+	ContainerInputInactiveBg:              tcell.NewRGBColor(51, 51, 55),
+	ContainerDropDownFieldBg:              tcell.NewRGBColor(45, 45, 48),
+	ContainerDropDownListBg:               tcell.NewRGBColor(45, 45, 48),
+	ContainerDropDownListText:             tcell.NewRGBColor(220, 220, 220),
+	ContainerDialogListBg:                 tcell.NewRGBColor(45, 45, 48),
+	ContainerDialogListInactiveSelectedBg: tcell.NewRGBColor(45, 45, 48),
+	ContainerTabBarBg:                     tcell.NewRGBColor(45, 45, 48),
 
 	ButtonBg:         tcell.NewRGBColor(63, 63, 70),
 	ButtonFg:         tcell.NewRGBColor(220, 220, 220),
@@ -986,6 +1012,19 @@ var Norton = func() Palette {
 	p.StatusBarSpacerPrefix = `C:\>`
 
 	p.DialogBg = c.LightGray
+	// A container is NC's cyan Find File: its grey elements turn cyan, and
+	// its cyan ones (an open drop-down, an unfocused list's bar, a tab strip)
+	// grey.
+	p.ContainerDialogBg = c.Cyan
+	p.ContainerDialogTitle = c.Cyan
+	p.ContainerDialogTitleBg = v.White
+	p.ContainerInputInactiveBg = c.Cyan
+	p.ContainerDropDownFieldBg = c.Cyan
+	p.ContainerDropDownListBg = c.LightGray
+	p.ContainerDropDownListText = c.Black
+	p.ContainerDialogListBg = c.Cyan
+	p.ContainerDialogListInactiveSelectedBg = c.LightGray
+	p.ContainerTabBarBg = c.LightGray
 	p.DialogOverlay = tcell.ColorDefault
 	p.DialogText = v.White
 	p.DialogTextDim = c.Black
@@ -1187,6 +1226,18 @@ func mcSkin(c mcColors) Palette {
 		TextDialogBorder:     c.Black,
 		TextDialogTitleBg:    c.LightGray,
 		TextDialogTitleText:  c.Blue,
+
+		// Each Container* equals its twin.
+		ContainerDialogBg:                     c.LightGray,
+		ContainerDialogTitle:                  c.Blue,
+		ContainerDialogTitleBg:                c.LightGray,
+		ContainerInputInactiveBg:              c.Cyan,
+		ContainerDropDownFieldBg:              c.LightGray,
+		ContainerDropDownListBg:               c.Cyan,
+		ContainerDropDownListText:             c.Black,
+		ContainerDialogListBg:                 c.LightGray,
+		ContainerDialogListInactiveSelectedBg: c.LightGray,
+		ContainerTabBarBg:                     c.Cyan,
 
 		ButtonBg:         c.LightGray,
 		ButtonFg:         c.Black,
@@ -1406,6 +1457,18 @@ var Light = Palette{
 	TextDialogBorder:     tcell.NewRGBColor(0, 122, 204),
 	TextDialogTitleBg:    tcell.NewRGBColor(240, 240, 240),
 	TextDialogTitleText:  tcell.NewRGBColor(0, 0, 0),
+
+	// Each Container* equals its twin.
+	ContainerDialogBg:                     tcell.NewRGBColor(240, 240, 240),
+	ContainerDialogTitle:                  tcell.NewRGBColor(0, 0, 0),
+	ContainerDialogTitleBg:                tcell.NewRGBColor(240, 240, 240),
+	ContainerInputInactiveBg:              tcell.NewRGBColor(255, 255, 255),
+	ContainerDropDownFieldBg:              tcell.NewRGBColor(240, 240, 240),
+	ContainerDropDownListBg:               tcell.NewRGBColor(238, 238, 242),
+	ContainerDropDownListText:             tcell.NewRGBColor(30, 30, 30),
+	ContainerDialogListBg:                 tcell.NewRGBColor(240, 240, 240),
+	ContainerDialogListInactiveSelectedBg: tcell.NewRGBColor(240, 240, 240),
+	ContainerTabBarBg:                     tcell.NewRGBColor(238, 238, 242),
 
 	ButtonBg:         tcell.NewRGBColor(221, 221, 221),
 	ButtonFg:         tcell.NewRGBColor(30, 30, 30),
@@ -1647,6 +1710,18 @@ var Classic = Palette{
 	TextDialogTitleBg:    tcell.NewRGBColor(240, 240, 240),
 	TextDialogTitleText:  tcell.NewRGBColor(0, 0, 0),
 
+	// Each Container* equals its twin.
+	ContainerDialogBg:                     tcell.NewRGBColor(240, 240, 240),
+	ContainerDialogTitle:                  tcell.NewRGBColor(0, 0, 0),
+	ContainerDialogTitleBg:                tcell.NewRGBColor(240, 240, 240),
+	ContainerInputInactiveBg:              tcell.NewRGBColor(255, 255, 255),
+	ContainerDropDownFieldBg:              tcell.NewRGBColor(255, 255, 255),
+	ContainerDropDownListBg:               tcell.NewRGBColor(255, 255, 255),
+	ContainerDropDownListText:             tcell.NewRGBColor(0, 0, 0),
+	ContainerDialogListBg:                 tcell.NewRGBColor(255, 255, 255),
+	ContainerDialogListInactiveSelectedBg: tcell.NewRGBColor(208, 230, 246),
+	ContainerTabBarBg:                     tcell.NewRGBColor(240, 240, 240),
+
 	ButtonBg:         tcell.NewRGBColor(232, 232, 232), // OK/Cancel face #E8E8E8, measured
 	ButtonFg:         tcell.NewRGBColor(0, 0, 0),
 	ButtonActive:     tcell.NewRGBColor(190, 230, 253), // stand-in: Windows marks focus by a #3399FF border only
@@ -1788,3 +1863,31 @@ func SetPalette(p Palette) { active = p }
 // palette with SetPalette. A pointer because ~130 call sites read it per frame
 // and a Palette is large. UI goroutine only.
 func Active() *Palette { return &active }
+
+// WithContainerDialog runs fn, a container dialog's Draw, with each Container*
+// role in place of its twin. UI goroutine only, as SetPalette.
+func WithContainerDialog(fn func()) {
+	saved := active
+	defer func() { active = saved }()
+	for _, t := range containerTwins(&active) {
+		*t.role = *t.container
+	}
+	fn()
+}
+
+// containerTwins pairs each of p's Container* roles with the role it stands in
+// for.
+func containerTwins(p *Palette) []struct{ role, container *tcell.Color } {
+	return []struct{ role, container *tcell.Color }{
+		{&p.DialogBg, &p.ContainerDialogBg},
+		{&p.DialogTitle, &p.ContainerDialogTitle},
+		{&p.DialogTitleBg, &p.ContainerDialogTitleBg},
+		{&p.InputInactiveBg, &p.ContainerInputInactiveBg},
+		{&p.DropDownFieldBg, &p.ContainerDropDownFieldBg},
+		{&p.DropDownListBg, &p.ContainerDropDownListBg},
+		{&p.DropDownListText, &p.ContainerDropDownListText},
+		{&p.DialogListBg, &p.ContainerDialogListBg},
+		{&p.DialogListInactiveSelectedBg, &p.ContainerDialogListInactiveSelectedBg},
+		{&p.TabBarBg, &p.ContainerTabBarBg},
+	}
+}
