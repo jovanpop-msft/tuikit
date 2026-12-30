@@ -52,7 +52,19 @@ type ModalDialog struct {
 	// kind picks the box's colours: a dialog's, an alert's (set by
 	// NewAlertDialog) or a text dialog's (set by NewTextDialog).
 	kind modalKind
+
+	// container: see SetContainer.
+	container bool
 }
+
+// SetContainer marks a dialog that opens others over itself, as Norton
+// Commander's Find File opens Advanced. Stack.Draw draws it in the palette's
+// Container* roles while no dialog is open beneath it, so one opened over it,
+// in the plain Dialog* roles, stands out.
+func (d *ModalDialog) SetContainer(v bool) { d.container = v }
+
+// Container reports SetContainer.
+func (d *ModalDialog) Container() bool { return d.container }
 
 // modalKind is which palette roles a ModalDialog's box is drawn in.
 type modalKind uint8

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 // ---------------------------------------------------------------------------
@@ -169,11 +170,18 @@ func (st *Stack) Draw(s tcell.Screen) {
 		return
 	}
 	cs := core.NewClipScreen(s)
-	for _, d := range st.open {
+	for i, d := range st.open {
 		cs.ResetClip()
+		if c, ok := d.(containerDialog); ok && c.Container() && i == 0 {
+			theme.WithContainerDialog(func() { d.Draw(cs) })
+			continue
+		}
 		d.Draw(cs)
 	}
 }
+
+// containerDialog is a dialog that may be a container (ModalDialog.SetContainer).
+type containerDialog interface{ Container() bool }
 
 // HandleKey gives ev to the top dialog and reports whether a dialog was open.
 // An open dialog consumes every key, whatever its own HandleKey returns: the

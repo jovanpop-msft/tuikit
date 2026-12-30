@@ -245,6 +245,7 @@ type PropertySheet struct {
 func NewPropertySheet(title string) *PropertySheet {
 	p := &PropertySheet{current: -1, hints: Strings.Hints}
 	p.InitModal(title, 90, 28)
+	p.SetContainer(true) // a paged sheet hosts its pickers and prompts
 	p.pageList = controls.NewListBox()
 	p.pageList.SetFrameRight(true) // the │ divider is its right border (Draw)
 	p.pageList.OnSelect = func(i int) { p.SelectPage(i) }

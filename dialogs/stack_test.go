@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -318,5 +319,34 @@ func TestStackHideShowBetweenSyncsGoesOnTop(t *testing.T) {
 	st.Sync()
 	if got := st.Open(); !slices.Equal(got, []Dialog{c, b, a}) {
 		t.Errorf("Open after reopening a = %v, want [c b a]", got)
+	}
+}
+
+// A container dialog is drawn on ContainerDialogBg (Norton's cyan Find File)
+// and one opened over it, a container too, on DialogBg (its grey Advanced),
+// the palette unchanged after.
+func TestStackDrawsTheBottomContainerInContainerRoles(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Norton)
+	scr := tuikittest.NewScreen(80, 24)
+	outer, inner := newStackDialog(scr, 60, 20), newStackDialog(scr, 20, 6)
+	outer.SetContainer(true)
+	inner.SetContainer(true)
+	var st Stack
+	st.Register(outer)
+	st.Register(inner)
+	outer.Show()
+	inner.Show()
+	st.Sync()
+	st.Draw(scr)
+	if got := scr.StyleAt(outer.rect.X+1, outer.rect.Y+1).GetBackground(); got != theme.Norton.ContainerDialogBg {
+		t.Errorf("container ground = %v, want %v", got, theme.Norton.ContainerDialogBg)
+	}
+	if got := scr.StyleAt(inner.rect.X+1, inner.rect.Y+1).GetBackground(); got != theme.Norton.DialogBg {
+		t.Errorf("nested ground = %v, want %v", got, theme.Norton.DialogBg)
+	}
+	if theme.Active().DialogBg != theme.Norton.DialogBg {
+		t.Error("Draw left the container roles active")
 	}
 }

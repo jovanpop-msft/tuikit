@@ -2,6 +2,7 @@ package theme
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -410,5 +411,60 @@ func TestClassicPopupAndTabRolesUseTheirOwnColours(t *testing.T) {
 	}
 	if r, st := ScrollTrack('░', StyleBorder()); r != ' ' || st.GetBackground() != Classic.ScrollTrackBg {
 		t.Errorf("scroll track = %q on %v, want a blank on %v", r, st.GetBackground(), Classic.ScrollTrackBg)
+	}
+}
+
+// WithContainerDialog swaps each Container* role in for its twin (Norton's
+// cyan container) and restores the palette after; every other palette sets
+// each equal to its twin, so they draw as before.
+func TestWithContainerDialog(t *testing.T) {
+	saved := *Active()
+	defer SetPalette(saved)
+	var n int
+	for f := range reflect.TypeFor[Palette]().Fields() {
+		if strings.HasPrefix(f.Name, "Container") {
+			n++
+		}
+	}
+	if got := len(containerTwins(&Palette{})); got != n {
+		t.Errorf("containerTwins pairs %d roles, Palette has %d Container* fields", got, n)
+	}
+	for name, p := range map[string]Palette{"Default": Default, "Light": Light, "Classic": Classic, "MC": MC, "MCRetro": MCRetro} {
+		for _, tw := range containerTwins(&p) {
+			if *tw.role != *tw.container {
+				t.Errorf("%s: a Container* role is %v, its twin %v", name, *tw.container, *tw.role)
+			}
+		}
+	}
+	SetPalette(Norton)
+	WithContainerDialog(func() {
+		ground := StyleDialog().GetBackground()
+		if ground != Norton.MenuBar {
+			t.Errorf("dialog ground = %v, want the menu's %v", ground, Norton.MenuBar)
+		}
+		if got := Active().DialogTitle; got != ground {
+			t.Errorf("title text = %v, want the ground's %v on its white chip", got, ground)
+		}
+		if got := StyleInputInactive().GetBackground(); got != ground {
+			t.Errorf("inactive field ground = %v, want %v", got, ground)
+		}
+		if got := StyleInput().GetBackground(); got != Norton.InputBg {
+			t.Errorf("focused field ground = %v, want %v", got, Norton.InputBg)
+		}
+		if got := StyleDialogListInactiveSelected().GetBackground(); got == ground {
+			t.Errorf("an unfocused list's bar is %v, lost on the ground", got)
+		}
+		if got := StyleDropDownList().GetBackground(); got == ground {
+			t.Errorf("an open drop-down is %v, lost on the ground", got)
+		}
+		if got := StyleTabBar().GetBackground(); got == ground {
+			t.Errorf("a tab strip is %v, lost on the ground", got)
+		}
+		if got, bar := StyleTabBarActive().GetBackground(), StyleTabBar().GetBackground(); got == ground || got == bar {
+			t.Errorf("the active tab is %v, lost on the ground %v or strip %v", got, ground, bar)
+		}
+	})
+	if !reflect.DeepEqual(*Active(), Norton) {
+		t.Error("WithContainerDialog did not restore the palette")
 	}
 }

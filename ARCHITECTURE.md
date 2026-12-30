@@ -1616,7 +1616,10 @@ with the caret; an unset ground swaps `EditorBg` and `Text`. Selection and
 search hits draw over them.
 
 Dialog sub-roles let a theme recolour one kind of dialog surface without
-touching the rest: `DialogTitleBg` (title chip), `AlertDialog*` (an
+touching the rest: `DialogTitleBg` (title chip), `Container*` (a
+`ModalDialog.SetContainer` dialog's twins of the dialog, field, list and tab
+roles, swapped in by `dialogs.Stack` when no dialog lies beneath it: Norton's
+cyan dialog that hosts grey ones), `AlertDialog*` (an
 `AlertDialog`'s ground, text and title), `TextDialog*` (a `TextDialog`'s ground,
 text, headings, frame and title chip), `DialogSectionText`, `InputInactive*`
 (unfocused fields), `TreeCaption*` (tree title chip), `Completion*` (the
