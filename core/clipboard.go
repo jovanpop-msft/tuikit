@@ -35,6 +35,27 @@ type ClipboardTarget interface {
 	CanSelectAll() bool
 }
 
+// CopyOnly is the refusing half of a read-only ClipboardTarget whose text is
+// copied whole: nothing to cut, paste over or extend a selection across. Embed
+// it and supply HasSelection, SelectedText and CanCopy, which stay the
+// embedder's because only it knows what it holds. A target with a real
+// selection inside its text (a read-only editor) overrides SelectAll and
+// CanSelectAll together.
+type CopyOnly struct{}
+
+// Cut returns "": nothing was removed, so a host leaves the clipboard alone.
+func (CopyOnly) Cut() string { return "" }
+
+// Paste is a no-op.
+func (CopyOnly) Paste(string) {}
+
+// SelectAll is a no-op.
+func (CopyOnly) SelectAll() {}
+
+func (CopyOnly) CanCut() bool       { return false }
+func (CopyOnly) CanPaste() bool     { return false }
+func (CopyOnly) CanSelectAll() bool { return false }
+
 // ClipboardCopySource optionally supplies Copy without redefining a target's
 // text-selection methods. A successful empty result is a copyable empty value,
 // not a refusal. CanClipboardCopy reports availability without serializing text.

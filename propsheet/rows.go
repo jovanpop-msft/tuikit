@@ -199,6 +199,7 @@ func (r *HintRow) Draw(s tcell.Screen, focused bool) {
 // Tab land on it, Ctrl+C copies its value); only editing is unavailable. A long
 // value wraps — see drawFlat.
 type StaticRow struct {
+	core.CopyOnly
 	label, value         string
 	x, y, w              int
 	drawHeight           int // see flatHeight
@@ -234,13 +235,7 @@ func (r *StaticRow) ClipboardCopyText() (string, bool) { return r.value, true }
 func (r *StaticRow) CanClipboardCopy() bool            { return true }
 func (r *StaticRow) HasSelection() bool                { return false }
 func (r *StaticRow) SelectedText() string              { return "" }
-func (r *StaticRow) Cut() string                       { return "" }
-func (r *StaticRow) Paste(string)                      {}
-func (r *StaticRow) SelectAll()                        {}
 func (r *StaticRow) CanCopy() bool                     { return true }
-func (r *StaticRow) CanCut() bool                      { return false }
-func (r *StaticRow) CanPaste() bool                    { return false }
-func (r *StaticRow) CanSelectAll() bool                { return false }
 
 // Browsable keeps the row focusable on a read-only form too, for Ctrl+C: it has
 // nothing to edit, so focus is all it ever had.
