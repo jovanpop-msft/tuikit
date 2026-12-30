@@ -690,7 +690,8 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   Cut/Copy/Paste/Select All menu without a per-field handler. A field reports
   what it can take through `core.ClipboardTarget`'s `Can*` methods (part of
   the interface, so a new target cannot be taken as editable by omission); a
-  read-only one gets Copy and Select All only.
+  read-only one gets Copy and Select All only. A target copied whole embeds
+  `core.CopyOnly` for the refusing methods.
 - **A dialog sized from the terminal re-decides its layout in `Show` and
   `Relayout`**, not only its constructor: `ModalDialog.Relayout` recentres at
   the last requested size, so override it to recompute and `SetSize`.
@@ -1144,7 +1145,7 @@ tuikit/
 │               boundaries for Editor and InputField), clip_screen.go
 │               (ClipScreen: a tcell.Screen that drops writes outside a clip
 │               rect), clipboard.go (ClipboardTarget/ClipboardHost/
-│               ClipboardFocuser — the Copy/Cut/Paste
+│               ClipboardFocuser/CopyOnly — the Copy/Cut/Paste
 │               contract every widget package shares),
 │               control.go (Focusable/Enabler/Bounded/KeyHandler/
 │               MouseHandler/Overlay — the control contract hosts assert on;

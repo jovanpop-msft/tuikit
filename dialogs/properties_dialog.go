@@ -45,6 +45,7 @@ func PropertySection(caption string) PropertyRow {
 // the cursor's, so there is always a value under it when any row has one.
 type PropertiesDialog struct {
 	ModalDialog
+	core.CopyOnly
 	rows   []PropertyRow
 	scroll int
 	keyW   int
@@ -327,8 +328,8 @@ func (d *PropertiesDialog) FocusClipboardTargetAt(x, y int) bool {
 	return true
 }
 
-// HasSelection and the methods below make the dialog a read-only
-// core.ClipboardTarget: the selection is the cursor row's whole Value.
+// HasSelection and the methods below, with the embedded core.CopyOnly, make the
+// dialog a read-only core.ClipboardTarget: the selection is the cursor row's whole Value.
 func (d *PropertiesDialog) HasSelection() bool {
 	return d.visible && d.cursor >= 0 && d.cursor < len(d.rows)
 }
@@ -342,16 +343,4 @@ func (d *PropertiesDialog) SelectedText() string {
 	return d.rows[d.cursor].Value
 }
 
-// Cut returns "" and removes nothing: the dialog is read-only.
-func (d *PropertiesDialog) Cut() string { return "" }
-
-// Paste is a no-op: the dialog is read-only.
-func (d *PropertiesDialog) Paste(string) {}
-
-// SelectAll is a no-op: a row is copied whole and there is nothing to extend.
-func (d *PropertiesDialog) SelectAll() {}
-
-func (d *PropertiesDialog) CanCopy() bool      { return d.SelectedText() != "" }
-func (d *PropertiesDialog) CanCut() bool       { return false }
-func (d *PropertiesDialog) CanPaste() bool     { return false }
-func (d *PropertiesDialog) CanSelectAll() bool { return false }
+func (d *PropertiesDialog) CanCopy() bool { return d.SelectedText() != "" }

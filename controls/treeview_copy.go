@@ -10,10 +10,13 @@ func (tv *TreeView) CopyTarget() core.ClipboardTarget {
 	if tv.CopyText == nil {
 		return nil
 	}
-	return treeCopyTarget{tv}
+	return treeCopyTarget{tv: tv}
 }
 
-type treeCopyTarget struct{ tv *TreeView }
+type treeCopyTarget struct {
+	core.CopyOnly
+	tv *TreeView
+}
 
 func (t treeCopyTarget) ClipboardCopyText() (string, bool) {
 	n := t.tv.SelectedNode()
@@ -26,10 +29,4 @@ func (t treeCopyTarget) ClipboardCopyText() (string, bool) {
 func (t treeCopyTarget) CanClipboardCopy() bool { return t.tv.SelectedNode() != nil }
 func (t treeCopyTarget) HasSelection() bool     { return false }
 func (t treeCopyTarget) SelectedText() string   { return "" }
-func (t treeCopyTarget) Cut() string            { return "" }
-func (t treeCopyTarget) Paste(string)           {}
-func (t treeCopyTarget) SelectAll()             {}
 func (t treeCopyTarget) CanCopy() bool          { return t.CanClipboardCopy() }
-func (t treeCopyTarget) CanCut() bool           { return false }
-func (t treeCopyTarget) CanPaste() bool         { return false }
-func (t treeCopyTarget) CanSelectAll() bool     { return false }
