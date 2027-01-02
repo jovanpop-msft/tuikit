@@ -166,11 +166,6 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		// query editor), are the gesture's: they never re-select or re-toggle.
 		tv.gesture.Arm(ev, treeActed)
 		node := &tv.nodes[idx]
-		// A second press on the same node inside the interval is a double-click:
-		// activate rather than re-select. Recorded before the expander test so a
-		// double-click on the glyph only toggles (activating from it too would fire on
-		// the second half of an ordinary expand).
-		doubleClick := tv.clicks.Press(node.ID, ev.When())
 		// Only the own prefix toggles expand/collapse; a click
 		// elsewhere on the row reselects it, which lets a node be click-dragged into
 		// the query editor without flipping its expand state (a drag starts on the
@@ -182,21 +177,37 @@ func (tv *TreeView) handleRowMouse(ev *tcell.EventMouse) bool {
 		vcol := mx - text.X + tv.scrollX
 		prefixStart, prefixWidth := tv.prefixGeometry(*node)
 		onExpander := onContent && node.HasKids && vcol >= prefixStart && vcol < prefixStart+prefixWidth
+		onText := onContent && node.onDrawnText(vcol, prefixStart+prefixWidth, tv.scrollX, text.W)
+		// A third press on a double-click's node text, in time, is a triple-click,
+		// offered to OnTripleClick after the double-click already ran. Every press is
+		// recorded; only a double-click on the text keeps its record (the Resets
+		// below), so only the press after one pairs, and a fourth never does.
+		if tv.triples.Press(node.ID, ev.When()) && onText && tv.OnTripleClick != nil && tv.OnTripleClick(node.ID) {
+			return true
+		}
+		// A second press on the same node inside the interval is a double-click:
+		// activate rather than re-select. Recorded before the expander test so a
+		// double-click on the glyph only toggles (activating from it too would fire on
+		// the second half of an ordinary expand).
+		doubleClick := tv.clicks.Press(node.ID, ev.When())
 		if tv.sel != idx {
 			tv.sel = idx
 			tv.fireSelect()
 		}
 		if onExpander {
+			tv.triples.Reset()
 			tv.toggleExpand()
 			return true
 		}
 		// A double-click on the node's text (icon and label) is Enter: the default
 		// action, else expand/collapse. Blank row space past the label only selects,
 		// as does the blank cell a wide glyph clipped at a viewport edge leaves.
-		if doubleClick && onContent && node.onDrawnText(vcol, prefixStart+prefixWidth, tv.scrollX, text.W) {
+		if doubleClick && onText {
 			if !tv.activateSelected() {
 				tv.toggleExpand()
 			}
+		} else {
+			tv.triples.Reset()
 		}
 		return true
 	case tcell.Button2: // tcell v3: Button2 is Secondary (right-click); Button3 is Middle.

@@ -2,6 +2,7 @@ package controls
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -787,6 +788,38 @@ func TestTreeViewDoubleClickActivates(t *testing.T) {
 	clickRow(tv, 10, 1)
 	if calls != 1 {
 		t.Errorf("the click after a double-click activated again (%d calls)", calls)
+	}
+}
+
+// A third press on a double-click's node text is offered to OnTripleClick once
+// the double-click ran; a declined one stays a plain press, and a fourth press
+// pairs afresh rather than firing again.
+func TestTreeViewTripleClick(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		claim bool
+		xs    []int
+		want  []string
+	}{
+		{"claimed", true, []int{5, 5, 5}, []string{"activate", "triple"}},
+		{"fourth press", true, []int{5, 5, 5, 5}, []string{"activate", "triple"}},
+		{"declined", false, []int{5, 5, 5, 5}, []string{"activate", "triple", "activate"}},
+		{"two presses", true, []int{5, 5}, []string{"activate"}},
+		{"third past the label", true, []int{5, 5, 30}, []string{"activate"}},
+		{"expander first", true, []int{1, 5, 5}, []string{"activate", "triple"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tv := newTestTreeViewExpandable()
+			var got []string
+			tv.OnActivate = func(TreeNodeID) bool { got = append(got, "activate"); return true }
+			tv.OnTripleClick = func(TreeNodeID) bool { got = append(got, "triple"); return c.claim }
+			for _, x := range c.xs {
+				clickRow(tv, x, 1)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

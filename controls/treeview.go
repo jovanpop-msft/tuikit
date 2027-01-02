@@ -122,6 +122,9 @@ type TreeView struct {
 	// same node came back at another index). Not reset in SetNodes, unlike
 	// ListBox's: that would lose the double-click the same way.
 	clicks core.ClickTracker[TreeNodeID]
+	// triples pairs a double-click on a node's text with a third press on it into
+	// the triple-click OnTripleClick is offered.
+	triples core.ClickTracker[TreeNodeID]
 
 	// gesture is the zone the held Button1 press began in (see treeZone). Every
 	// event until the release goes to it: tcell's all-motion tracking resends
@@ -138,8 +141,12 @@ type TreeView struct {
 	// the node's text within core.DoubleClickInterval. It reports whether it handled
 	// the node; false or unset falls back to expand/collapse, which keeps Enter
 	// working on a folder.
-	OnActivate   func(nodeID TreeNodeID) bool
-	OnRightClick func(nodeID TreeNodeID, x, y int)
+	OnActivate func(nodeID TreeNodeID) bool
+	// OnTripleClick is offered a third press on a node's text within
+	// core.DoubleClickInterval of a double-click there, after the double-click
+	// already ran. Returning true claims it; false leaves it a plain press.
+	OnTripleClick func(nodeID TreeNodeID) bool
+	OnRightClick  func(nodeID TreeNodeID, x, y int)
 	// CopyText is the text Copy takes for a node; nil leaves the tree with no
 	// clipboard target (see CopyTarget).
 	CopyText func(n TreeNode) (string, bool)
